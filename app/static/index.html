@@ -517,6 +517,13 @@
           <label>Ziel-CTL vor dem Tapering (0 = aus) <input type="number" name="target_ctl" min="0" step="1"></label>
           <label>Zwift-Ordner (leer = automatisch) <input name="zwift_dir"></label>
         </div>
+        <details id="hours-history-box">
+          <summary>Verlauf der Wochenstunden</summary>
+          <p class="muted small">Jede Woche rechnet mit dem Wert, der damals galt. Ein neuer Wert oben gilt ab dieser Woche –
+            das Soll vergangener Wochen bleibt, wie es war.</p>
+          <div id="hours-history"></div>
+          <button type="button" id="btn-add-hours" class="small">+ Früheren Wert</button>
+        </details>
       </fieldset>
       <fieldset>
         <legend>Weitere Wettkämpfe – B: Mini-Taper + Erholung · C: wird durchtrainiert</legend>

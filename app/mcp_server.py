@@ -198,7 +198,7 @@ def get_analysis(section: str = "all") -> dict:
 @server.tool(annotations=READ)
 def get_settings() -> dict:
     """Einstellungen: Schwellen (ftp, lthr_run, lthr_ride, threshold_pace s/km, css s/100 m, max_hr, weight),
-    Wettkampf (goal_name, goal_date, race_type), week_hours, recovery_every, target_ctl, week_pattern, auto_sync."""
+    Wettkampf (goal_name, goal_date, race_type), week_hours (+ Verlauf week_hours_history), recovery_every, target_ctl, week_pattern, auto_sync."""
     s = _api("GET", "/api/settings")
     s.pop("race_plan", None)
     s["calendar_ics"] = f"{len(s.get('calendar_ics') or [])} Kalender hinterlegt"  # Links sind geheim
@@ -372,7 +372,7 @@ def delete_activity(activity_id: str) -> dict:
 
 
 SETTABLE = {"ftp", "lthr_run", "lthr_ride", "max_hr", "threshold_pace", "css", "weight", "sweat_rate", "goal_name", "goal_date",
-            "race_type", "week_hours", "recovery_every", "cycle_start", "taper_weeks", "target_ctl", "week_pattern",
+            "race_type", "week_hours", "week_hours_history", "recovery_every", "cycle_start", "taper_weeks", "target_ctl", "week_pattern",
             "auto_sync", "garmin_profile", "mac_calendar", "availability", "calendar_ics", "own_spacing_rules"}
 
 
@@ -380,7 +380,8 @@ SETTABLE = {"ftp", "lthr_run", "lthr_ride", "max_hr", "threshold_pace", "css", "
 def update_settings(values: dict) -> dict:
     """Einstellungen ändern, z. B. {"week_hours": 10, "target_ctl": 105} oder {"css": 86}.
     Erlaubt: ftp, lthr_run, lthr_ride, max_hr, threshold_pace (s/km), css (s/100 m), weight, sweat_rate (l/h), goal_name, goal_date,
-    race_type (ironman|half|other), week_hours, recovery_every, cycle_start (Montag der 1. Belastungswoche, "" = vom
+    race_type (ironman|half|other), week_hours (gilt ab der laufenden Woche, frühere Wochen behalten ihr Soll),
+    week_hours_history ([{"start": Montag | "" = von Anfang an, "hours": h}] – Wochenstunden früherer Wochen korrigieren), recovery_every, cycle_start (Montag der 1. Belastungswoche, "" = vom
     Wettkampf rückwärts), taper_weeks (0 = Standard), target_ctl, week_pattern, auto_sync (garmin, intervals, zwift,
     calendar), garmin_profile, mac_calendar (Name des Kalenders in der Kalender-App des Macs für Trainings),
     own_spacing_rules (True = keine 48-h-/eine-harte-pro-Tag-Regel in Vorschlägen und Plan-Brief; Abstände regelt der Nutzer).

@@ -106,6 +106,19 @@ class PatternSlot(BaseModel):
     sport: Literal[SPORTS]
 
 
+class HoursEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: str  # Montag, ab dem der Wert gilt; "" = von Anfang an
+    hours: Number
+
+    @field_validator("start")
+    @classmethod
+    def _iso_or_empty(cls, value: str) -> str:
+        if value:
+            date.fromisoformat(value)
+        return value
+
+
 class SettingsIn(BaseModel):
     """Teil-Update der Einstellungen: nur mitgeschickte Felder werden gespeichert (model_dump(exclude_unset=True)).
 
@@ -124,6 +137,7 @@ class SettingsIn(BaseModel):
     goal_name: str = None
     goal_date: str = None
     week_hours: Number = None
+    week_hours_history: list[HoursEntry] = None
     recovery_every: Annotated[int, Field(ge=0)] = None
     cycle_start: str = None
     taper_weeks: Annotated[int, Field(ge=0)] = None

@@ -1,12 +1,20 @@
 // Einstellungen: Schwellen, Wettkämpfe (A/B/C), Wochenmuster, Geräte; Verbindungsstatus und Garmin-Werte.
 import { $, api, dataChanged, meta, state, toast, withBusy } from "./core.js";
-import { escapeHtml, fmtDate, paceToSec, secToPace, sportColor } from "./format.js";
+import { escapeHtml, fmtDate, fmtHours, paceToSec, secToPace, sportColor, todayIso } from "./format.js";
 import { SLOT_TYPES, SPORT_LABEL, WEEKDAYS } from "./labels.js";
 import { openSetup } from "./setup.js";
 
 const settingsDialog = $("#settings");
 const sform = $("#settings-form");
 let pattern = {};  // Wochenmuster in Bearbeitung (erst beim Speichern übernommen)
+let hoursHistory = [];  // frühere Wochenstunden [{start, hours}] in Bearbeitung; die laufende Woche steht im Feld week_hours
+
+// Montag der laufenden Woche als JJJJ-MM-TT
+const thisMonday = () => {
+  const d = new Date(`${todayIso()}T00:00`);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.toLocaleDateString("sv-SE");
+};
 
 // iCal-Links aus einem Textfeld (einer pro Zeile); webcal:// wird serverseitig zu https://
 export const icsLinks = (text) => text.split(/\s+/).map((l) => l.trim()).filter((l) => /^(https?|webcal):\/\//i.test(l));
@@ -52,6 +60,8 @@ function openSettings() {
   sform.querySelectorAll('[name="auto_sync"]').forEach((cb) => (cb.checked = s.auto_sync.includes(cb.value)));
   pattern = structuredClone(s.week_pattern);
   renderPattern();
+  hoursHistory = (s.week_hours_history || []).filter((e) => e.start < thisMonday()).map((e) => ({ ...e }));
+  renderHoursHistory();
   settingsDialog.showModal();
 }
 
@@ -91,6 +101,19 @@ async function addRace() {
   dataChanged();
 }
 
+// --- Verlauf der Wochenstunden: frühere Werte, damit das Soll vergangener Wochen stimmt
+
+function renderHoursHistory() {
+  const current = (state.settings.week_hours_history || []).find((e) => e.start >= thisMonday());
+  const since = current ? `seit ${fmtDate(current.start, { day: "2-digit", month: "2-digit", year: "numeric" })}` : "aktuell";
+  $("#hours-history").innerHTML = hoursHistory.map((e, i) => `<div class="hours-row">
+      <span>ab</span><input type="date" data-i="${i}" data-field="start" value="${e.start}" title="leer = von Anfang an">
+      <input type="number" data-i="${i}" data-field="hours" value="${e.hours}" min="0" step="0.5"><span>h</span>
+      <button type="button" class="ghost" data-remove="${i}" title="Entfernen">✕</button></div>`).join("")
+    + `<div class="hours-row now"><span></span><span class="muted small">${since}</span>
+      <b>${fmtHours(Number(sform.week_hours.value) || 0)}</b><span class="muted small">(Feld oben)</span></div>`;
+}
+
 // --- Wochenmuster: pro Tag beliebig viele Einheiten (Sport + Typ)
 
 function renderPattern() {
@@ -122,7 +145,9 @@ async function saveSettings() {
       weight: Number(sform.weight.value) || 0, sweat_rate: Number(sform.sweat_rate.value) || 0,
       threshold_pace: paceToSec(sform.threshold_pace.value), css: paceToSec(sform.css.value),
       goal_name: sform.goal_name.value, goal_date: sform.goal_date.value, race_type: sform.race_type.value,
-      week_hours: Number(sform.week_hours.value), recovery_every: Number(sform.recovery_every.value),
+      week_hours: Number(sform.week_hours.value),
+      week_hours_history: hoursHistory.filter((e) => e.start < thisMonday()).map((e) => ({ start: e.start, hours: Number(e.hours) || 0 })),
+      recovery_every: Number(sform.recovery_every.value),
       target_ctl: Number(sform.target_ctl.value) || 0,
       cycle_start: sform.cycle_start.value, taper_weeks: Number(sform.taper_weeks.value) || 0,
       zwift_dir: sform.zwift_dir.value.trim(), mac_calendar: sform.mac_calendar.value,
@@ -182,6 +207,28 @@ export function bindSettings() {
     await api(`/api/races/${e.target.dataset.race}`, { method: "DELETE" });
     renderRaces();
     dataChanged();
+  };
+  sform.week_hours.oninput = renderHoursHistory;
+  $("#btn-add-hours").onclick = () => {
+    hoursHistory.unshift({ start: "", hours: Number(sform.week_hours.value) || 0 });
+    hoursHistory.sort((a, b) => a.start.localeCompare(b.start));
+    renderHoursHistory();
+  };
+  $("#hours-history").onchange = (e) => {
+    const { i, field } = e.target.dataset;
+    if (!field) return;
+    hoursHistory[i][field] = field === "hours" ? Number(e.target.value) : e.target.value;
+    if (field === "start" && e.target.value >= thisMonday()) {
+      toast("Frühere Werte müssen vor dieser Woche beginnen – den aktuellen Wert oben eintragen");
+      hoursHistory[i].start = "";
+    }
+    hoursHistory.sort((a, b) => a.start.localeCompare(b.start));
+    renderHoursHistory();
+  };
+  $("#hours-history").onclick = (e) => {
+    if (e.target.dataset.remove === undefined) return;
+    hoursHistory.splice(Number(e.target.dataset.remove), 1);
+    renderHoursHistory();
   };
   $("#pattern").onchange = (e) => {
     const { day, i, field } = e.target.dataset;

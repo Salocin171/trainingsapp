@@ -199,3 +199,32 @@ def test_week_summary_hard_sessions_by_time_above_threshold():
     s = volume.week_summary(SETTINGS, monday, [], workouts, date(2026, 11, 30))
     assert [h["name"] for h in s["hard_sessions"]] == ["Sweet Spot 3x12", "Schwelle 10x200"]
     assert s["intensity"]["moderate"] == 70 * 60   # Technik-Schwimmen bei 90 % CSS = mittel, nicht hart
+
+
+def test_week_hours_history_keeps_past_targets():
+    """Neues Wochenstunden-Ziel gilt ab der laufenden Woche – vergangene Wochen behalten ihr Soll."""
+    from app import db
+
+    db.save_settings({**SETTINGS, "cycle_start": "2026-11-02", "week_hours": 15}, today=date(2026, 11, 10))
+    assert db.get_settings()["week_hours_history"] == []          # unverändert → kein Verlauf nötig
+    db.save_settings({"week_hours": 17}, today=date(2026, 11, 30))
+    s = db.get_settings()
+    assert s["week_hours"] == 17
+    assert s["week_hours_history"] == [{"start": "", "hours": 15}, {"start": "2026-11-30", "hours": 17}]
+    week = lambda d: periodization.week_info(s, date.fromisoformat(d))  # noqa: E731
+    assert week("2026-11-16")["week_hours"] == 15 and week("2026-12-07")["week_hours"] == 17
+    # Belastungswoche 3 im Grundlagenblock: Wochenstunden × 1,0 × 1,05
+    assert week("2026-11-16")["target_hours"] == 15.8 and week("2026-12-14")["target_hours"] == 17.9
+
+    db.save_settings({"week_hours": 16}, today=date(2026, 12, 2))  # nochmal geändert in derselben Woche → ersetzt
+    assert db.get_settings()["week_hours_history"][-1] == {"start": "2026-11-30", "hours": 16}
+    db.save_settings({"week_hours": 15}, today=date(2026, 12, 3))  # zurück auf den alten Wert → Eintrag entfällt
+    assert db.get_settings()["week_hours_history"] == []  # nur noch ein Wert → kein Verlauf
+
+    # früheren Wert nachtragen (Tag wird auf Montag gerundet), aktueller Wert bleibt
+    db.save_settings({"week_hours_history": [{"start": "", "hours": 12}, {"start": "2026-11-11", "hours": 14}],
+                      "week_hours": 17}, today=date(2026, 12, 3))
+    s = db.get_settings()
+    assert s["week_hours_history"] == [{"start": "", "hours": 12}, {"start": "2026-11-09", "hours": 14},
+                                       {"start": "2026-11-30", "hours": 17}]
+    assert periodization.week_hours_on(s, date(2026, 11, 2)) == 12 and periodization.week_hours_on(s, date(2027, 1, 4)) == 17

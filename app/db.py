@@ -2,9 +2,10 @@
 import json
 import sqlite3
 from contextlib import closing, contextmanager
+from datetime import date
 from pathlib import Path
 
-from . import config
+from . import config, periodization
 
 DEFAULT_SETTINGS = {
     "ftp": 250,                  # Watt (Rad)
@@ -17,7 +18,8 @@ DEFAULT_SETTINGS = {
     "race_type": "ironman",      # ironman | half | other → Blocklängen (periodization.RACE_PLANS)
     "goal_name": "",             # wird im Einrichtungsdialog beim ersten Start abgefragt
     "goal_date": "",             # YYYY-MM-DD
-    "week_hours": 10,            # Stunden in einer normalen Belastungswoche
+    "week_hours": 10,            # Stunden in einer normalen Belastungswoche (gilt ab der aktuellen Woche)
+    "week_hours_history": [],    # [{"start": Montag | "" (= von Anfang an), "hours": h}] – Soll früherer Wochen
     "recovery_every": 4,         # jede n-te Woche Entlastung (0 = aus)
     "cycle_start": "",           # Montag der 1. Belastungswoche; leer = Rhythmus rückwärts vom Wettkampf
     "taper_weeks": 0,            # Taper inkl. Rennwoche; 0 = Standard der Wettkampfart (Ironman 3)
@@ -171,7 +173,22 @@ def get_settings() -> dict:
     return {**DEFAULT_SETTINGS, **_migrate_settings(stored)}
 
 
-def save_settings(values: dict) -> dict:
+def save_settings(values: dict, today: date | None = None) -> dict:
+    """Mitgeschickte Einstellungen speichern. Neue Wochenstunden gelten ab der laufenden Woche; der Verlauf
+    (week_hours_history) hält fest, was davor galt."""
+    values = dict(values)
+    if "week_hours" in values or "week_hours_history" in values:
+        current = get_settings()
+        with connect() as c:  # noch nie gespeichert (Standardwert) → kein früherer Wert für den Verlauf
+            stored = c.execute("SELECT 1 FROM settings WHERE key = 'week_hours'").fetchone()
+        week = periodization.monday(today or date.today())
+        history = periodization.normalize_hours_history(values.get("week_hours_history", current["week_hours_history"]))
+        if "week_hours" in values and (history or stored):
+            old = periodization.week_hours_on({**current, "week_hours_history": history}, week)
+            history = periodization.set_week_hours(history, old, values["week_hours"], week)
+        values["week_hours_history"] = history if len(history) > 1 else []  # ein Wert für alles = kein Verlauf
+        if history:
+            values["week_hours"] = periodization.week_hours_on({"week_hours_history": history}, week)
     with connect() as c:
         for key, value in values.items():
             if key in DEFAULT_SETTINGS:

@@ -34,14 +34,15 @@ BLOCK_FOCUS = {
     "taper": "Umfang runter, Intensität halten, frisch werden",
     "transition": "Erholen nach dem Wettkampf, nur locker und nach Gefühl",
 }
-# Anteil der Wochenstunden (Einstellung "week_hours") je Block
-BLOCK_VOLUME = {"base": 0.8, "build1": 0.9, "build2": 1.0, "peak": 1.05, "transition": 0.4}
+# Anteil der Wochenstunden (Einstellung "week_hours" bzw. Verlauf "week_hours_history") je Block.
+# Soll einer Woche = Wochenstunden × Blockanteil × Stufe im Zyklus (Belastung 0,95 → 1,0 → 1,05, Entlastung 0,6).
+BLOCK_VOLUME = {"base": 1.0, "build1": 1.0, "build2": 1.0, "peak": 1.05, "transition": 0.4}
 TAPER_VOLUME = [0.4, 0.6, 0.75]  # Rennwoche, 1 Woche vorher, 2 Wochen vorher
 RECOVERY_VOLUME = 0.6            # Entlastungswoche relativ zur Belastung im Block
 TRANSITION_WEEKS = 2             # Regenerationswochen nach dem Wettkampf
 # Hitzeakklimatisierung ~6 Wochen vor dem Renntag: weeks_out → Anzahl Hitzeeinheiten in dieser Woche.
 # (weeks_out 5 = Woche, die 6 Wochen vor dem Renntag beginnt; Rennwoche selbst ohne neue Reize)
-HEAT_SESSIONS = {5: 3, 4: 3, 3: 4, 2: 4, 1: 2}
+HEAT_SESSIONS = {5: 3, 4: 3, 3: 4, 2: 4, 1: 3, 0: 1}
 
 
 def monday(d: date) -> date:
@@ -99,16 +100,49 @@ def _block_at(plan: list, weeks_out: int) -> tuple[str, int, int | None]:
 
 
 def _load_step(cycle_week: int, cycle_len: int) -> float:
-    """Belastungswochen steigern sich innerhalb des Zyklus, z. B. 0.9 → 1.0 → 1.1."""
+    """Belastungswochen steigern sich innerhalb des Zyklus, z. B. 0.95 → 1.0 → 1.05 (±5 %)."""
     load_weeks = max(1, cycle_len - 1)
-    return 0.9 + 0.2 * (cycle_week - 1) / max(1, load_weeks - 1)
+    return 0.95 + 0.1 * (cycle_week - 1) / max(1, load_weeks - 1)
+
+
+# --- Verlauf der Wochenstunden --------------------------------------------------
+# `week_hours_history` = [{"start": Montag oder "" (= von Anfang an), "hours": h}, …]. Jede Woche rechnet mit dem
+# Wert, der damals eingestellt war – ein neues Ziel ändert also nicht nachträglich das Soll vergangener Wochen.
+
+def week_hours_on(settings: dict, week_start: date) -> int | float:
+    """Wochenstunden (Belastungswoche), die für die Woche ab `week_start` galten."""
+    history = sorted(settings.get("week_hours_history") or [], key=lambda e: e["start"])
+    if not history:
+        return settings.get("week_hours") or 0
+    valid = [e["hours"] for e in history if e["start"] <= week_start.isoformat()]
+    return valid[-1] if valid else history[0]["hours"]
+
+
+def normalize_hours_history(history: list[dict]) -> list[dict]:
+    """Starttage auf Montag, je Woche ein Eintrag (der letzte gewinnt), sortiert, Einträge ohne Änderung weg."""
+    by_start: dict[str, float] = {}
+    for e in history:
+        start = monday(date.fromisoformat(e["start"])).isoformat() if e.get("start") else ""
+        by_start[start] = int(e["hours"]) if float(e["hours"]).is_integer() else e["hours"]
+    out: list[dict] = []
+    for start in sorted(by_start):
+        if not out or out[-1]["hours"] != by_start[start]:
+            out.append({"start": start, "hours": by_start[start]})
+    return out
+
+
+def set_week_hours(history: list[dict], old_hours: float, new_hours: float, week_start: date) -> list[dict]:
+    """Neuer Wert gilt ab der Woche `week_start` (und danach); frühere Wochen behalten ihr Soll."""
+    start = monday(week_start).isoformat()
+    history = history or [{"start": "", "hours": old_hours}]  # erster Eintrag: bisheriger Wert von Anfang an
+    return normalize_hours_history([e for e in history if e["start"] < start] + [{"start": start, "hours": new_hours}])
 
 
 def week_info(settings: dict, day: date) -> dict:
     """Alles über die Trainingswoche, in der `day` liegt."""
     start = monday(day)
     n = int(settings.get("recovery_every") or 0)
-    hours = float(settings.get("week_hours") or 0)
+    hours = week_hours_on(settings, start)
     race = race_date(settings)
     info = {
         "week_start": start.isoformat(), "block": "base", "block_week": None, "block_weeks": None,
@@ -147,6 +181,7 @@ def week_info(settings: dict, day: date) -> dict:
     info.update(_cycle_number(settings, start, info["cycle_week"], n))
     info["block_name"] = BLOCK_NAMES[info["block"]]
     info["focus"] = BLOCK_FOCUS[info["block"]]
+    info["week_hours"] = hours
     info["target_hours"] = round(hours * volume, 1)
     return info
 

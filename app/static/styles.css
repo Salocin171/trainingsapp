@@ -238,6 +238,9 @@ legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 /* Wettkämpfe */
 .fc-event.race { --sport: var(--text); font-weight: 600; }
 .fc-event.race-A { --sport: var(--danger); }
+#hours-history-box { margin-top: 10px; }
+#hours-history-box summary { cursor: pointer; font-size: 13px; }
+.hours-row { display: grid; grid-template-columns: 20px 150px 80px auto auto; gap: 8px; align-items: center; font-size: 13px; padding: 2px 0; justify-content: start; }
 .race-row { display: grid; grid-template-columns: 24px 90px 1fr auto auto; gap: 8px; align-items: center; font-size: 13px; padding: 2px 0; }
 .race-add { margin-top: 8px; }
 .race-add #race-name { flex: 1; min-width: 160px; }
