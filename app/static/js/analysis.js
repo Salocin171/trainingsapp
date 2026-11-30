@@ -10,6 +10,10 @@ let data = null;          // letzte Antwort von /api/analysis
 let tab = "metrics";      // zuletzt gewählter Reiter
 
 async function openAnalysis(refresh = false) {
+  // Renntag-Planung rechnet Schwimmen, Rad und Laufen – nur beim Triathlon
+  const raceTabButton = analysisDialog.querySelector('[data-tab="race"]');
+  raceTabButton.hidden = (state.settings.main_sport || "triathlon") !== "triathlon";
+  if (tab === "race" && raceTabButton.hidden) tab = "metrics";
   analysisDialog.showModal();
   $("#analysis-body").innerHTML = `<p class="muted">Lade Daten …</p>`;
   try {

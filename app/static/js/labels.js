@@ -1,7 +1,22 @@
 // Bezeichnungen und feste Zuordnungen der Oberfläche.
 
 export const SPORT_LABEL = {
-  swim: "Schwimmen", ride: "Rad", run: "Laufen", strength: "Stabi / Kraft", mobility: "Dehnen / Yoga", other: "Sonstiges",
+  swim: "Schwimmen", ride: "Rad", run: "Laufen", row: "Rudern", strength: "Stabi / Kraft", mobility: "Dehnen / Yoga",
+  other: "Sonstiges",
+};
+// Schwerpunkt (Einstellung main_sport) → Ausdauersportarten, die die App plant und deren Schwellen sie braucht
+export const MAIN_SPORT_SPORTS = { triathlon: ["swim", "ride", "run"], run: ["run"], ride: ["ride"], row: ["row"] };
+// Wettkampfarten je Schwerpunkt (Gruppen aus races.DISTANCES)
+export const RACE_GROUP = { triathlon: "tri", run: "run", ride: "ride", row: "row" };
+// Uhr / Radcomputer → wie die Einheiten in die App kommen
+export const PLATFORMS = {
+  garmin: { label: "Garmin", via: "direkt verbunden" },
+  polar: { label: "Polar", via: "über intervals.icu" },
+  suunto: { label: "Suunto", via: "über intervals.icu" },
+  coros: { label: "Coros", via: "über intervals.icu" },
+  wahoo: { label: "Wahoo", via: "über intervals.icu" },
+  other: { label: "Andere Uhr oder App", via: "Datei hochladen" },
+  none: { label: "Keine Uhr", via: "von Hand eintragen" },
 };
 export const KIND_LABEL = {
   warmup: "Einwärmen", interval: "Intervall", recovery: "Erholung", steady: "Konstant", cooldown: "Ausfahren",
@@ -10,10 +25,10 @@ export const SUGGESTION_LABEL = { rest: "Ruhetag", race: "Wettkampf" };
 export const WEEKDAYS = [["mon", "Mo"], ["tue", "Di"], ["wed", "Mi"], ["thu", "Do"], ["fri", "Fr"], ["sat", "Sa"], ["sun", "So"]];
 export const SLOT_TYPES = { recovery: "Regeneration", easy: "Locker", hard: "Hart", long: "Lang" };
 
-export const DEFAULT_TARGET = { ride: "power", run: "pace", swim: "pace" };
+export const DEFAULT_TARGET = { ride: "power", run: "pace", swim: "pace", row: "pace" };
 // Ziel je Schritt (überschreibt das Ziel des Workouts): kurze Namen für die Auswahl im Schritt
 export const TARGET_SHORT = { power: "Watt", pace: "Pace", hr: "Puls" };
-export const TARGETS_FOR = { ride: ["power", "hr"], run: ["pace", "hr", "power"], swim: ["pace", "hr"] };
+export const TARGETS_FOR = { ride: ["power", "hr"], run: ["pace", "hr", "power"], swim: ["pace", "hr"], row: ["pace", "hr"] };
 
 // Anstrengung (modifizierte Borg-Skala 0–10, wie TrainingPeaks) und Befinden 1–5
 export const RPE_LABEL = ["Ruhe", "sehr, sehr leicht", "leicht", "moderat", "etwas schwer", "schwer", "schwer+",

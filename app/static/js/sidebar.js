@@ -3,7 +3,7 @@ import { $, api, dataChanged, reportSync, state, toast, withBusy } from "./core.
 import { refetchEvents, setBlockColor, setCycleStart, updateCalendarSize } from "./calendar.js";
 import { escapeHtml, fmtDate, fmtHours, fmtMin, isoWeek, sportColor, todayIso } from "./format.js";
 import { renderGoals } from "./goals.js";
-import { SPORT_LABEL, SUGGESTION_LABEL } from "./labels.js";
+import { MAIN_SPORT_SPORTS, SPORT_LABEL, SUGGESTION_LABEL } from "./labels.js";
 import { workoutStats } from "./workout.js";
 
 export function initSidebarToggle() {
@@ -36,6 +36,8 @@ export async function refreshSidebar() {
   renderBlock(st);
   renderWeeks(weeks);
   renderGoals(goals);
+  // Vorschläge abgeschaltet (Einstellungen → Vorschläge): Karte weg, im Kalender erscheint nichts
+  $("#suggestions-card").hidden = rec.suggestions === false;
   renderSuggestions(rec.days);
   refetchEvents();
 }
@@ -93,6 +95,8 @@ function renderBlock(st) {
 }
 
 function renderWeeks(weeks) {
+  const sports = MAIN_SPORT_SPORTS[state.settings.main_sport] || MAIN_SPORT_SPORTS.triathlon;
+  $("#weeks-label").textContent = sports.map((s) => SPORT_LABEL[s]).join(" · ");
   const max = Math.max(1, ...weeks.map((w) => Math.max(w.target_hours, w.done_hours + w.planned_hours)));
   $("#weeks").innerHTML = weeks.map((w, i) => {
     const pct = (h) => (h / max) * 100;

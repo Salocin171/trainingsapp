@@ -9,8 +9,10 @@ const form = $("#editor-form");
 let current = null;  // das Workout im Editor (Schritte werden direkt darin geändert)
 
 export function openEditor(workout) {
+  // Neues Workout: Sportart des Schwerpunkts (beim Triathlon Rad)
+  const sport = { run: "run", ride: "ride", row: "row" }[state.settings.main_sport] || "ride";
   current = {
-    sport: "ride", target: "power", name: "Neues Workout", description: "", steps: [], status: "planned",
+    sport, target: DEFAULT_TARGET[sport], name: "Neues Workout", description: "", steps: [], status: "planned",
     ...structuredClone(workout),
   };
   const w = current;

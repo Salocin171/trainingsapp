@@ -19,7 +19,8 @@ export function workoutStats(w) {
   let duration = 0, tss = 0;
   for (const s of flatten(w.steps || [])) {
     duration += s.duration;
-    const intensity = (Number(s.low) + Number(s.high)) / 200;
+    let intensity = (Number(s.low) + Number(s.high)) / 200;
+    if (w.sport === "row" && stepTarget(s, w.target) === "pace") intensity **= 3;  // Leistung ~ Tempo³ (wie app/workouts.py)
     tss += (s.duration / 3600) * intensity ** 2 * 100;
   }
   if (isFlat(w.sport)) tss = (duration / 3600) * meta.flat_tss_per_hour[w.sport];
@@ -31,15 +32,15 @@ export function workoutStats(w) {
 function absoluteTarget(pct, sport, target) {
   const st = state.settings;
   if (target === "power") return Math.round((st.ftp * pct) / 100);
-  if (target === "hr") return Math.round(((sport === "ride" ? st.lthr_ride : st.lthr_run) * pct) / 100);
-  return secToPace((sport === "swim" ? st.css : st.threshold_pace) / (pct / 100));  // mehr % = schneller
+  if (target === "hr") return Math.round(({ ride: st.lthr_ride, row: st.lthr_row }[sport] || st.lthr_run) * pct / 100);
+  return secToPace(({ swim: st.css, row: st.row_pace }[sport] || st.threshold_pace) / (pct / 100));  // mehr % = schneller
 }
 
 // Zielbereich eines Schritts in Watt / bpm / Pace, z. B. „210–230 W“
 export function absoluteRange(s, sport, workoutTarget) {
   const target = stepTarget(s, workoutTarget);
   if (["strength", "mobility"].includes(sport) || !(Number(s.low) || Number(s.high))) return "";
-  const unit = target === "power" ? "W" : target === "hr" ? "bpm" : sport === "swim" ? "/100 m" : "/km";
+  const unit = target === "power" ? "W" : target === "hr" ? "bpm" : { swim: "/100 m", row: "/500 m" }[sport] || "/km";
   const lo = absoluteTarget(Number(s.low), sport, target), hi = absoluteTarget(Number(s.high), sport, target);
   return `${lo === hi ? lo : `${lo}–${hi}`} ${unit}`;
 }

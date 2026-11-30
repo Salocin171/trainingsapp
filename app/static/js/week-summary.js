@@ -6,7 +6,7 @@ import { SPORT_LABEL } from "./labels.js";
 
 const box = $("#week-summary");
 let token = 0;  // nur die Antwort zur zuletzt angezeigten Woche zeigen
-const DISTANCE_SPORTS = ["swim", "run"];  // Hauptwert in km; sonst Stunden
+const DISTANCE_SPORTS = ["swim", "run", "row"];  // Hauptwert in km; sonst Stunden
 const WEEKDAY = (iso) => new Date(`${iso}T12:00`).toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "");
 
 // → true, wenn die Übersicht vorher zu sehen war (Breite des Kalenders ändert sich)

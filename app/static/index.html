@@ -22,7 +22,7 @@
       <button id="btn-timer" title="Intervall-Timer für Kraft/Stabi">⏱ Timer</button>
       <button id="btn-analysis">Analyse</button>
       <button id="btn-plan">Plan importieren</button>
-      <button id="btn-import">Aktivitäten importieren</button>
+      <button id="btn-import" title="Laden, Datei hochladen oder von Hand eintragen">Aktivitäten</button>
       <button id="btn-settings">Einstellungen</button>
     </div>
   </header>
@@ -50,7 +50,7 @@
       </section>
 
       <section class="card">
-        <h2>Wochenstunden <span class="label">Schwimmen · Rad · Laufen</span></h2>
+        <h2>Wochenstunden <span class="label" id="weeks-label">Schwimmen · Rad · Laufen</span></h2>
         <div id="weeks" class="weeks"></div>
         <div id="week-sports" class="week-sports"></div>
       </section>
@@ -76,7 +76,7 @@
         <ul id="warnings" class="notes"></ul>
       </section>
 
-      <section class="card">
+      <section class="card" id="suggestions-card">
         <div class="row-between">
           <h2>Vorschläge</h2>
           <button id="btn-accept-all" class="small">Alle übernehmen</button>
@@ -103,13 +103,13 @@
         <label>Sport
           <select name="sport">
             <option value="swim">Schwimmen</option><option value="ride">Rad</option><option value="run">Laufen</option>
-            <option value="strength">Stabi / Kraft</option><option value="mobility">Dehnen / Yoga</option>
-            <option value="other">Sonstiges</option>
+            <option value="row">Rudern</option><option value="strength">Stabi / Kraft</option>
+            <option value="mobility">Dehnen / Yoga</option><option value="other">Sonstiges</option>
           </select>
         </label>
         <label>Ziel
           <select name="target">
-            <option value="power">% FTP (Watt)</option><option value="pace">% Schwellentempo / CSS</option>
+            <option value="power">% FTP (Watt)</option><option value="pace">% Schwellentempo / CSS / Split</option>
             <option value="hr">% LTHR (Puls)</option>
           </select>
         </label>
@@ -147,7 +147,7 @@
       <fieldset class="row" id="sync-box">
         <legend>Auf Geräte senden</legend>
         <label class="inline"><input type="checkbox" value="garmin"> Garmin</label>
-        <label class="inline"><input type="checkbox" value="intervals"> Wahoo (via intervals.icu)</label>
+        <label class="inline"><input type="checkbox" value="intervals"> intervals.icu (Wahoo u. a.)</label>
         <label class="inline"><input type="checkbox" value="zwift"> Zwift</label>
         <label class="inline mac-only"><input type="checkbox" value="calendar"> Kalender</label>
         <span id="sync-state" class="muted"></span>
@@ -205,96 +205,179 @@
     </form>
   </dialog>
 
-  <!-- Einrichtung beim ersten Start -->
-  <dialog id="setup-dialog">
-    <form method="dialog" id="setup-form">
-      <div class="row-between">
-        <h2>Willkommen in der Trainingsapp</h2>
-        <button value="cancel" class="ghost" aria-label="Schließen">✕</button>
+  <!-- Einrichtung beim ersten Start: fünf Schritte -->
+  <dialog id="setup-dialog" class="sheet onboarding" aria-labelledby="setup-title">
+    <form method="dialog" id="setup-form" class="sheet-form">
+      <div class="sheet-body">
+        <div class="sheet-side">
+          <p class="sheet-brand"><img src="/static/logo.png" alt=""> Trainingsapp einrichten</p>
+          <ol class="steps" id="setup-steps">
+            <li data-step="sport"><span>Sport</span></li>
+            <li data-step="watch"><span>Uhr</span></li>
+            <li data-step="values"><span>Deine Werte</span></li>
+            <li data-step="goal"><span>Ziel</span></li>
+            <li data-step="times"><span>Zeiten &amp; Start</span></li>
+          </ol>
+          <p class="sheet-note">Alles lässt sich später unter Einstellungen ändern. Deine Daten bleiben auf diesem Computer.</p>
+        </div>
+
+        <div class="sheet-panels">
+          <section data-panel="sport">
+            <h2 id="setup-title">Was trainierst du?</h2>
+            <p class="lead">Danach richten sich das Wochenmuster, die Schwellenwerte und die Wettkämpfe, die du auswählen kannst.</p>
+            <div class="choices sports" role="radiogroup" aria-label="Sportart">
+              <label class="choice">
+                <input type="radio" name="main_sport" value="triathlon">
+                <span class="stripe"><i class="sport-swim"></i><i class="sport-ride"></i><i class="sport-run"></i></span>
+                <span class="choice-text"><b>Triathlon</b><small>Schwimmen, Rad und Laufen, vom Sprint bis zur Langdistanz</small></span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="main_sport" value="run">
+                <span class="stripe"><i class="sport-run"></i></span>
+                <span class="choice-text"><b>Laufen</b><small>5 km, 10 km, Halbmarathon, Marathon oder Ultra</small></span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="main_sport" value="ride">
+                <span class="stripe"><i class="sport-ride"></i></span>
+                <span class="choice-text"><b>Radfahren</b><small>Radmarathon, Zeitfahren oder einfach mehr Kilometer</small></span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="main_sport" value="row">
+                <span class="stripe"><i class="sport-row"></i></span>
+                <span class="choice-text"><b>Rudern</b><small>Ergometer und Boot, 2000 m bis Langstrecke</small></span>
+              </label>
+            </div>
+            <p class="hint">Kraft und Dehnen plant die App bei jeder Sportart mit ein.</p>
+          </section>
+
+          <section data-panel="watch" hidden>
+            <h2>Womit zeichnest du dein Training auf?</h2>
+            <p class="lead">Aus deinen Einheiten berechnet die App Fitness, Ermüdung und Form und gleicht sie mit dem Plan ab.</p>
+            <div class="choices platforms" id="setup-platforms" role="radiogroup" aria-label="Uhr oder Radcomputer"></div>
+
+            <div class="platform-detail" data-platform="garmin" hidden>
+              <p>Die App übernimmt FTP, Schwellen, Max-Puls und Gewicht und lädt deine Aktivitäten des letzten Jahres.
+                Dein Passwort wird nicht gespeichert, nur die Anmeldung auf diesem Computer.</p>
+              <div class="grid" id="setup-garmin-login">
+                <label>E-Mail <input type="email" name="garmin_email" autocomplete="username"></label>
+                <label>Passwort <input type="password" name="garmin_password" autocomplete="current-password"></label>
+                <label id="setup-mfa" hidden>Code aus der E-Mail / App <input name="garmin_code" inputmode="numeric" autocomplete="one-time-code"></label>
+              </div>
+              <div class="row">
+                <button type="button" id="btn-setup-garmin">Mit Garmin verbinden</button>
+                <span id="setup-garmin-state" class="muted small" role="status"></span>
+              </div>
+            </div>
+
+            <div class="platform-detail" data-platform="intervals" hidden>
+              <p>Für <b class="platform-name">deine Uhr</b> gibt es keine direkte Verbindung. Den Weg übernimmt
+                <a href="https://intervals.icu" target="_blank" rel="noopener">intervals.icu</a>, ein kostenloser Dienst, der
+                deine Einheiten automatisch von der Uhr holt:</p>
+              <ol class="howto">
+                <li>Bei intervals.icu ein Konto anlegen.</li>
+                <li>Dort unter <i>Settings → Connections</i> <span class="platform-name">deine Uhr</span> verbinden.</li>
+                <li>Unter <i>Settings → Developer Settings</i> einen API-Key erzeugen und mit deiner Athleten-ID (beginnt mit „i“) hier eintragen.</li>
+              </ol>
+              <div class="grid" id="setup-intervals-login">
+                <label>API-Key <input type="password" name="intervals_api_key" autocomplete="off"></label>
+                <label>Athleten-ID <input name="intervals_athlete_id" placeholder="i12345" autocomplete="off"></label>
+              </div>
+              <div class="row">
+                <button type="button" id="btn-setup-intervals">Verbinden</button>
+                <span id="setup-intervals-state" class="muted small" role="status"></span>
+              </div>
+              <p class="hint">Kein Konto anlegen? Dann exportierst du Einheiten als Datei und lädst sie unter „Aktivitäten“ hoch.</p>
+            </div>
+
+            <div class="platform-detail" data-platform="other" hidden>
+              <p>Exportiere deine Einheiten als FIT-, GPX- oder TCX-Datei (das können fast alle Uhren und Apps) und lade sie
+                oben unter <b>Aktivitäten → Datei hochladen</b> hoch. Mehrere Dateien auf einmal gehen auch.</p>
+            </div>
+
+            <div class="platform-detail" data-platform="none" hidden>
+              <p>Trag deine Einheiten nach dem Training oben unter <b>Aktivitäten → Von Hand eintragen</b> ein: Dauer,
+                Strecke und wie anstrengend es war. Mit Durchschnittspuls wird die Belastung genauer, ohne schätzt die App
+                sie aus der Anstrengung.</p>
+            </div>
+          </section>
+
+          <section data-panel="values" hidden>
+            <h2>Deine Werte</h2>
+            <p class="lead">Aus den Schwellen rechnet die App Zonen, Watt und Tempo. Unbekannt? Vorschlag stehen lassen und später einen Test machen.</p>
+            <div class="grid">
+              <label>Gewicht (kg) <input type="number" name="weight" step="0.1" min="30" max="200" required></label>
+              <label>Max-Puls <input type="number" name="max_hr" min="120" max="230"></label>
+              <label data-sport="ride">FTP Rad (Watt) <input type="number" name="ftp" min="50" max="600"></label>
+              <label data-sport="ride">LTHR Rad (bpm) <input type="number" name="lthr_ride" min="100" max="220"></label>
+              <label data-sport="run">Schwellentempo Laufen (min/km) <input name="threshold_pace" placeholder="4:30"></label>
+              <label data-sport="run">LTHR Laufen (bpm) <input type="number" name="lthr_run" min="100" max="220"></label>
+              <label data-sport="swim">CSS Schwimmen (min/100 m) <input name="css" placeholder="1:45"></label>
+              <label data-sport="row">Schwellentempo Rudern (min/500 m) <input name="row_pace" placeholder="2:05"></label>
+              <label data-sport="row">LTHR Rudern (bpm) <input type="number" name="lthr_row" min="100" max="220"></label>
+            </div>
+            <label class="inline"><input type="checkbox" name="plant_based"> Ich ernähre mich vegetarisch oder vegan (Hinweise mit pflanzlichem Protein)</label>
+          </section>
+
+          <section data-panel="goal" hidden>
+            <h2>Worauf trainierst du hin?</h2>
+            <p class="lead">Mit einem Wettkampf plant die App die Blöcke rückwärts bis zum Renntag, mit Tapering davor.</p>
+            <div class="segmented" role="radiogroup" aria-label="Saisonziel">
+              <label><input type="radio" name="goal_mode" value="race"><span>Auf einen Wettkampf</span></label>
+              <label><input type="radio" name="goal_mode" value="none"><span>Ohne Wettkampf</span></label>
+            </div>
+            <div class="grid" data-goal="race">
+              <label class="wide">Wettkampf <input name="goal_name" placeholder="z. B. Frankfurt Marathon"></label>
+              <label>Datum <input type="date" name="goal_date"></label>
+              <label class="span2">Art <select name="race_type"></select></label>
+            </div>
+            <p class="hint" data-goal="none">Ohne Wettkampf plant die App im Belastungsrhythmus (z. B. drei Wochen steigern, eine
+              Woche entlasten) und lässt das Tapering weg. Einen Wettkampf kannst du jederzeit eintragen.</p>
+            <div class="grid">
+              <label>Stunden pro normaler Trainingswoche <input type="number" name="week_hours" min="1" max="30" step="0.5"></label>
+            </div>
+          </section>
+
+          <section data-panel="times" hidden>
+            <h2>Wann kannst du trainieren?</h2>
+            <p class="lead">Optional. Damit verteilt eine KI beim Planen eines Blocks die Einheiten in deine freien Zeiten.</p>
+            <label>Feste Zeiten und Wünsche <textarea name="availability" rows="2"
+              placeholder="z. B. Mo–Fr erst ab 17 Uhr · Schwimmbad nur Di und Do 6:30–8 Uhr · So frei"></textarea></label>
+            <label>Kalender mit Terminen (iCal-Links, einer pro Zeile) <textarea name="calendar_ics" rows="2"
+              placeholder="webcal://p…-caldav.icloud.com/published/2/…"></textarea></label>
+            <label class="mac-only">Trainings eintragen in Kalender <select name="mac_calendar" class="mac-calendar"></select></label>
+            <details class="small muted ics-help"><summary>Wo finde ich den iCal-Link?</summary>
+              <b>iCloud</b>: Kalender-App → Rechtsklick auf den Kalender → Teilen → „Öffentlicher Kalender“ → Link kopieren.
+              <b>Outlook</b>: Einstellungen → Kalender → Freigegebene Kalender → „Kalender veröffentlichen“ → ICS-Link. Der Link
+              bleibt auf diesem Computer; an die KI gehen nur die belegten Uhrzeiten, keine Termintitel.</details>
+
+            <div id="setup-autostart" class="autostart">
+              <h3>Automatisch starten</h3>
+              <p class="muted small">Die App startet dann beim Anmelden von selbst im Hintergrund, ohne Fenster, und nach einem
+                Absturz neu. Öffnen kannst du sie im Browser unter <a href="/">127.0.0.1:8765</a> oder per Doppelklick auf
+                <code class="mac-only">Trainingsapp.command</code><code class="win-only">Trainingsapp.bat</code>.
+                Eingerichtet wird für diesen Ordner: <code id="autostart-folder"></code>.</p>
+              <details class="small muted"><summary>Mehr dazu</summary>
+                Verschiebst du den Ordner, richtet <code class="mac-only">Trainingsapp.command</code><code class="win-only">Trainingsapp.bat</code>
+                den Dienst beim nächsten Start selbst neu ein. Beim Einrichten startet die App einmal kurz neu; läuft sie gerade
+                in einem <span class="mac-only">Terminal</span><span class="win-only">Fenster</span>, schließt es sich.
+                Abschalten: <span class="mac-only">im Terminal <code>./autostart.command off</code></span><span class="win-only">im
+                App-Ordner in der Eingabeaufforderung <code>Autostart.bat off</code></span>.</details>
+              <div class="row">
+                <button type="button" id="btn-autostart">Autostart einrichten</button>
+                <span id="autostart-state" class="muted small" role="status"></span>
+              </div>
+            </div>
+          </section>
+        </div>
       </div>
-      <p class="muted">Einmal kurz einrichten – alles lässt sich später unter <b>Einstellungen</b> ändern.
-        Deine Daten bleiben auf diesem Computer (Ordner <code>data/</code>), nichts davon landet bei GitHub.</p>
 
-      <fieldset>
-        <legend>1 · Garmin verbinden (optional)</legend>
-        <p class="muted small">Übernimmt FTP, Schwellen, Max-Puls und Gewicht und lädt deine Aktivitäten des letzten Jahres
-          (für Fitness/Form). Das Passwort wird nicht gespeichert, nur die Anmeldung auf diesem Computer.</p>
-        <div class="grid" id="setup-garmin-login">
-          <label>E-Mail <input type="email" name="garmin_email" autocomplete="username"></label>
-          <label>Passwort <input type="password" name="garmin_password" autocomplete="current-password"></label>
-          <label id="setup-mfa" hidden>Code aus der E-Mail / App <input name="garmin_code" inputmode="numeric" autocomplete="one-time-code"></label>
-        </div>
-        <div class="row">
-          <button type="button" id="btn-setup-garmin">Mit Garmin verbinden</button>
-          <span id="setup-garmin-state" class="muted small"></span>
-        </div>
-      </fieldset>
-
-      <fieldset>
-        <legend>2 · Du und deine Schwellen</legend>
-        <p class="muted small">Unbekannt? Vorschlag stehen lassen und später einen Test machen – die App rechnet Zonen,
-          Watt und Pace daraus.</p>
-        <div class="grid">
-          <label>Gewicht (kg) <input type="number" name="weight" step="0.1" min="30" max="200" required></label>
-          <label>Max-Puls <input type="number" name="max_hr" min="120" max="230"></label>
-          <label>FTP Rad (Watt) <input type="number" name="ftp" min="50" max="600"></label>
-          <label>LTHR Rad (bpm) <input type="number" name="lthr_ride" min="100" max="220"></label>
-          <label>LTHR Laufen (bpm) <input type="number" name="lthr_run" min="100" max="220"></label>
-          <label>Schwellentempo Laufen (min/km) <input name="threshold_pace" placeholder="4:30"></label>
-          <label>CSS Schwimmen (min/100 m) <input name="css" placeholder="1:45"></label>
-        </div>
-        <label class="inline"><input type="checkbox" name="plant_based"> Ich ernähre mich vegetarisch/vegan (Hinweise mit pflanzlichem Protein)</label>
-      </fieldset>
-
-      <fieldset>
-        <legend>3 · Dein Saisonziel</legend>
-        <div class="grid">
-          <label class="wide">Wettkampf <input name="goal_name" placeholder="z. B. Ironman Hamburg"></label>
-          <label>Datum <input type="date" name="goal_date"></label>
-          <label>Art <select name="race_type"></select></label>
-          <label>Stunden pro normaler Trainingswoche <input type="number" name="week_hours" min="2" max="30" step="0.5"></label>
-        </div>
-        <p class="muted small">Daraus plant die App die Blöcke bis zum Wettkampf.</p>
-      </fieldset>
-
-      <fieldset>
-        <legend>4 · Wann kannst du trainieren? (optional)</legend>
-        <p class="muted small">Ein festes Wochenmuster brauchst du nicht: Beim Planen eines Blocks verteilt die KI die
-          Einheiten in deine freien Zeiten. Beides lässt sich später im Import-Dialog und in den Einstellungen ändern.</p>
-        <label>Feste Zeiten und Wünsche <textarea name="availability" rows="3"
-          placeholder="z. B. Mo–Fr erst ab 17 Uhr · Schwimmbad nur Di und Do 6:30–8 Uhr · Sa lange Radausfahrt mit Verein · So frei"></textarea></label>
-        <label>Kalender mit Terminen (iCal-Links, einer pro Zeile) <textarea name="calendar_ics" rows="2"
-          placeholder="webcal://p…-caldav.icloud.com/published/2/…"></textarea></label>
-        <label class="mac-only">Trainings eintragen in Kalender <select name="mac_calendar" class="mac-calendar"></select></label>
-        <details class="small muted ics-help"><summary>Wo finde ich den iCal-Link?</summary>
-          <b>iCloud</b>: Kalender-App → Rechtsklick auf den Kalender →
-          Teilen → „Öffentlicher Kalender“ → Link kopieren. · <b>Outlook</b>: Einstellungen → Kalender → Freigegebene
-          Kalender → „Kalender veröffentlichen“ → ICS-Link. Der Link ist geheim – er bleibt nur auf diesem Computer; an die KI
-          gehen nur die belegten Uhrzeiten, keine Termintitel.</details>
-      </fieldset>
-
-      <fieldset id="setup-autostart">
-        <legend>5 · Automatisch starten (empfohlen)</legend>
-        <p class="muted small">Richtet die Trainingsapp als Hintergrunddienst auf diesem Computer ein: Sie startet dann von
-          selbst, sobald du dich anmeldest – ohne Fenster – und nach einem Absturz automatisch neu. Öffnen kannst du sie
-          danach jederzeit im Browser unter <a href="/">127.0.0.1:8765</a> (am besten als Lesezeichen) oder per Doppelklick
-          auf <code class="mac-only">Trainingsapp.command</code><code class="win-only">Trainingsapp.bat</code>.</p>
-        <p class="muted small">Eingerichtet wird für genau diesen App-Ordner: <code id="autostart-folder"></code>. Verschiebst
-          du den Ordner später, richtet <code class="mac-only">Trainingsapp.command</code><code class="win-only">Trainingsapp.bat</code>
-          den Dienst beim nächsten Start selbst neu ein. Beim Einrichten startet die App einmal kurz neu; läuft sie gerade
-          in einem <span class="mac-only">Terminal</span><span class="win-only">Fenster</span>, schließt es sich.
-          Abschalten: <span class="mac-only">im Terminal <code>./autostart.command off</code></span><span class="win-only">im
-          App-Ordner in der Eingabeaufforderung <code>Autostart.bat off</code></span>.</p>
-        <div class="row">
-          <button type="button" id="btn-autostart">Autostart einrichten</button>
-          <span id="autostart-state" class="muted small"></span>
-        </div>
-      </fieldset>
-
-      <div class="row-between">
-        <button type="button" id="btn-setup-skip" class="ghost small">Später</button>
-        <button type="button" id="btn-setup-save" class="primary">Los geht's</button>
-      </div>
+      <footer class="sheet-foot">
+        <button type="button" id="btn-setup-skip" class="ghost small">Später einrichten</button>
+        <span class="grow"></span>
+        <button type="button" id="btn-setup-back">Zurück</button>
+        <button type="button" id="btn-setup-next" class="primary">Weiter</button>
+        <button type="button" id="btn-setup-save" class="primary" hidden>Fertig, los geht's</button>
+      </footer>
     </form>
   </dialog>
 
@@ -365,7 +448,7 @@
         <label>Sport
           <select name="sport">
             <option value="all">Alle</option><option value="swim">Schwimmen</option><option value="ride">Rad</option>
-            <option value="run">Laufen</option><option value="strength">Stabi / Kraft</option>
+            <option value="run">Laufen</option><option value="row">Rudern</option><option value="strength">Stabi / Kraft</option>
             <option value="mobility">Dehnen / Yoga</option>
           </select>
         </label>
@@ -480,96 +563,259 @@
     </form>
   </dialog>
 
-  <!-- Einstellungen -->
-  <dialog id="settings">
-    <form method="dialog" id="settings-form">
+  <!-- Aktivitäten: laden, Datei hochladen, von Hand eintragen -->
+  <dialog id="activities-dialog" aria-labelledby="activities-title">
+    <form method="dialog" id="activities-form">
       <div class="row-between">
-        <h2>Einstellungen</h2>
+        <h2 id="activities-title">Aktivitäten</h2>
         <button value="cancel" class="ghost" aria-label="Schließen">✕</button>
       </div>
-      <fieldset>
-        <legend>Schwellen</legend>
-        <div class="grid">
-          <label>FTP Rad (Watt) <input type="number" name="ftp"></label>
-          <label>LTHR Rad (bpm) <input type="number" name="lthr_ride"></label>
-          <label>LTHR Laufen (bpm) <input type="number" name="lthr_run"></label>
-          <label>Schwellentempo Laufen (min/km) <input name="threshold_pace" placeholder="4:30"></label>
-          <label>CSS Schwimmen (min/100 m) <input name="css" placeholder="1:26"></label>
-          <label>Max-Puls <input type="number" name="max_hr"></label>
-          <label>Gewicht (kg) <input type="number" name="weight" step="0.1" min="0"></label>
-          <label title="Gewicht vorher − nachher + getrunkene Menge, geteilt durch die Stunden">Schweißrate (l/h, 0 = unbekannt)
-            <input type="number" name="sweat_rate" step="0.05" min="0" max="4"></label>
-        </div>
-        <label class="inline"><input type="checkbox" name="plant_based"> Vegetarisch/vegan (Ernährungshinweise mit pflanzlichem Protein)</label>
-        <label class="inline"><input type="checkbox" name="garmin_profile"> FTP, LTHR Rad/Laufen, Max-Puls und Schwellentempo bei jedem Öffnen von Garmin übernehmen</label>
-        <span id="garmin-profile-at" class="muted small"></span>
-      </fieldset>
-      <fieldset>
-        <legend>Wettkampf &amp; Umfang</legend>
-        <div class="grid">
-          <label>Wettkampf <input name="goal_name" placeholder="z. B. Ironman Hamburg"></label>
-          <label>Datum <input type="date" name="goal_date"></label>
-          <label>Art <select name="race_type"></select></label>
-          <label>Wochenstunden (Belastungswoche) <input type="number" name="week_hours" min="0" step="0.5"></label>
-          <label>Entlastung jede n-te Woche <input type="number" name="recovery_every" min="0"></label>
-          <label>Zyklusstart (Montag 1. Belastungswoche, leer = vom Wettkampf rückwärts) <input type="date" name="cycle_start"></label>
-          <label>Taper-Wochen inkl. Rennwoche (0 = Standard) <input type="number" name="taper_weeks" min="0" max="4"></label>
-          <label>Ziel-CTL vor dem Tapering (0 = aus) <input type="number" name="target_ctl" min="0" step="1"></label>
-          <label>Zwift-Ordner (leer = automatisch) <input name="zwift_dir"></label>
-        </div>
-        <details id="hours-history-box">
-          <summary>Verlauf der Wochenstunden</summary>
-          <p class="muted small">Jede Woche rechnet mit dem Wert, der damals galt. Ein neuer Wert oben gilt ab dieser Woche –
-            das Soll vergangener Wochen bleibt, wie es war.</p>
-          <div id="hours-history"></div>
-          <button type="button" id="btn-add-hours" class="small">+ Früheren Wert</button>
-        </details>
-      </fieldset>
-      <fieldset>
-        <legend>Weitere Wettkämpfe – B: Mini-Taper + Erholung · C: wird durchtrainiert</legend>
-        <div id="races"></div>
-        <div class="row race-add">
-          <input id="race-name" placeholder="Name, z. B. 70.3 Kraichgau">
-          <input id="race-date" type="date">
-          <select id="race-priority"><option value="B">B</option><option value="C">C</option></select>
-          <select id="race-type"></select>
-          <button type="button" id="btn-add-race" class="small">+ Hinzufügen</button>
-        </div>
-        <p id="race-type-hint" class="muted small"></p>
-      </fieldset>
-      <fieldset class="row">
-        <legend>Automatisch senden beim Speichern</legend>
-        <label class="inline"><input type="checkbox" name="auto_sync" value="garmin"> Garmin</label>
-        <label class="inline"><input type="checkbox" name="auto_sync" value="intervals"> intervals.icu / Wahoo</label>
-        <label class="inline"><input type="checkbox" name="auto_sync" value="zwift"> Zwift (nur Rad/Lauf)</label>
-        <label class="inline mac-only"><input type="checkbox" name="auto_sync" value="calendar"> Kalender</label>
-        <label class="inline mac-only">in <select name="mac_calendar" class="mac-calendar"></select></label>
-        <button type="button" id="btn-bulk-calendar" class="small mac-only" title="Trägt fehlende Termine ein und korrigiert vorhandene">Geplante Workouts jetzt eintragen / aktualisieren</button>
-        <p class="muted small wide-note mac-only">Kalender = die Kalender-App dieses Macs. Liegt der gewählte Kalender bei iCloud oder
-          einem anderen Konto, landen die Trainings automatisch auch dort und auf dem iPhone.</p>
-      </fieldset>
-      <fieldset>
-        <legend>Verfügbarkeit für die Planung</legend>
-        <label>Feste Zeiten und Wünsche <textarea name="availability" rows="2"
-          placeholder="z. B. Mo–Fr erst ab 17 Uhr · Schwimmbad nur Di und Do 6:30–8 Uhr"></textarea></label>
-        <label>Kalender mit Terminen (iCal-Links, einer pro Zeile) <textarea name="calendar_ics" rows="2"
-          placeholder="webcal://p…-caldav.icloud.com/published/2/…"></textarea></label>
-        <details class="small muted ics-help"><summary>Wo finde ich den iCal-Link?</summary>
-          <b>iCloud</b>: Kalender-App → Rechtsklick auf den Kalender →
-          Teilen → „Öffentlicher Kalender“ → Link kopieren. · <b>Outlook</b>: Einstellungen → Kalender → Freigegebene
-          Kalender → „Kalender veröffentlichen“ → ICS-Link. Der Link ist geheim – er bleibt nur auf diesem Computer; an die KI
-          gehen nur die belegten Uhrzeiten, keine Termintitel.</details>
-      </fieldset>
-      <fieldset>
-        <legend>Wochenmuster (optional) – Einheiten pro Tag (keine = Ruhetag)</legend>
-        <p class="muted small">Grundlage für die Vorschläge in der Seitenleiste. Weicht es vom Standard ab, bekommt es auch
-          die KI als Orientierung; sonst verteilt sie die Einheiten selbst in deine freien Zeiten.</p>
-        <div id="pattern"></div>
-      </fieldset>
-      <div class="row-between">
-        <button type="button" id="btn-open-setup" class="small">Einrichtung / Garmin verbinden …</button>
-        <button type="button" id="btn-save-settings" class="primary">Speichern</button>
+      <div class="tabs" id="activities-tabs">
+        <button type="button" data-atab="sync">Laden</button>
+        <button type="button" data-atab="file">Datei hochladen</button>
+        <button type="button" data-atab="manual">Von Hand eintragen</button>
       </div>
+
+      <section data-apanel="sync">
+        <p id="sync-sources" class="muted"></p>
+        <div class="row" id="sync-run">
+          <label class="inline">Zeitraum
+            <select id="sync-days"><option value="14">2 Wochen</option><option value="90">3 Monate</option>
+              <option value="365" selected>1 Jahr</option></select></label>
+          <button type="button" id="btn-sync-now" class="primary">Jetzt laden</button>
+        </div>
+      </section>
+
+      <section data-apanel="file" hidden>
+        <label class="dropzone" id="dropzone">
+          <input type="file" id="activity-files" accept=".fit,.gpx,.tcx" multiple>
+          <b>FIT-, GPX- oder TCX-Dateien hierher ziehen</b>
+          <span class="muted small">oder klicken und auswählen – mehrere auf einmal gehen auch</span>
+        </label>
+        <div class="row">
+          <label class="inline">Sportart <select id="file-sport"><option value="">aus der Datei erkennen</option></select></label>
+        </div>
+        <ul id="file-results" class="file-results"></ul>
+        <p class="hint">Dieselbe Datei zweimal hochzuladen legt nichts doppelt an. Kommt dieselbe Einheit zusätzlich über
+          Garmin oder intervals.icu, lösch eine davon mit Klick auf die Aktivität.</p>
+      </section>
+
+      <section data-apanel="manual" hidden>
+        <div class="grid" id="manual-fields">
+          <label>Datum <input type="date" name="m_date"></label>
+          <label>Sportart <select name="m_sport"></select></label>
+          <label>Uhrzeit (optional) <input type="time" name="m_time"></label>
+          <label>Dauer (Minuten) <input type="number" name="m_minutes" min="1" max="1440" step="1"></label>
+          <label>Strecke (km, optional) <input type="number" name="m_km" min="0" step="0.1"></label>
+          <label>Ø Puls (optional) <input type="number" name="m_avg_hr" min="30" max="250"></label>
+          <label>Anstrengung (RPE) <select name="m_rpe"></select></label>
+          <label>Befinden <select name="m_feel"></select></label>
+          <label>Name (optional) <input name="m_name" placeholder="z. B. Lauf am Fluss"></label>
+          <label class="wide">Notiz <input name="m_note" placeholder="Wie lief's?"></label>
+        </div>
+        <p class="hint" id="manual-hint">Mit Durchschnittspuls rechnet die App die Belastung aus dem Puls, sonst schätzt sie sie aus der Anstrengung.</p>
+        <div class="row-between">
+          <span></span>
+          <button type="button" id="btn-manual-save" class="primary">Eintragen</button>
+        </div>
+      </section>
+    </form>
+  </dialog>
+
+  <!-- Rückfrage beim Schließen mit ungespeicherten Änderungen -->
+  <dialog id="discard-dialog" class="confirm" aria-labelledby="discard-title" aria-describedby="discard-text">
+    <form method="dialog">
+      <h2 id="discard-title">Änderungen verwerfen?</h2>
+      <p id="discard-text" class="muted"></p>
+      <div class="confirm-actions">
+        <button value="discard" class="danger">Verwerfen</button>
+        <span class="grow"></span>
+        <button value="keep" autofocus>Weiter bearbeiten</button>
+        <button value="save" class="primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Einstellungen: Bereiche links, Speichern immer sichtbar -->
+  <dialog id="settings" class="sheet" aria-labelledby="settings-title">
+    <form method="dialog" id="settings-form" class="sheet-form">
+      <header class="sheet-head">
+        <h2 id="settings-title">Einstellungen</h2>
+        <button type="button" class="ghost" data-close aria-label="Schließen">✕</button>
+      </header>
+      <div class="sheet-body">
+        <nav class="sheet-nav" id="settings-nav" aria-label="Bereiche">
+          <button type="button" data-section="sport">Sport &amp; Ziel</button>
+          <button type="button" data-section="body">Körper &amp; Schwellen</button>
+          <button type="button" data-section="plan">Periodisierung</button>
+          <button type="button" data-section="races">Weitere Wettkämpfe</button>
+          <button type="button" data-section="suggest">Vorschläge</button>
+          <button type="button" data-section="devices">Uhr &amp; Geräte</button>
+          <button type="button" data-section="times">Trainingszeiten</button>
+        </nav>
+
+        <div class="sheet-panels">
+          <section data-panel="sport">
+            <h3>Sport &amp; Ziel</h3>
+            <p class="lead">Danach richten sich Wochenmuster, Schwellen und die Wettkampfarten.</p>
+            <div class="field">
+              <span class="field-label">Schwerpunkt</span>
+              <div class="segmented" role="radiogroup" aria-label="Schwerpunkt">
+                <label><input type="radio" name="main_sport" value="triathlon"><span>Triathlon</span></label>
+                <label><input type="radio" name="main_sport" value="run"><span>Laufen</span></label>
+                <label><input type="radio" name="main_sport" value="ride"><span>Radfahren</span></label>
+                <label><input type="radio" name="main_sport" value="row"><span>Rudern</span></label>
+              </div>
+            </div>
+            <div class="field">
+              <span class="field-label">Saisonziel</span>
+              <div class="segmented" role="radiogroup" aria-label="Saisonziel">
+                <label><input type="radio" name="goal_mode" value="race"><span>Auf einen Wettkampf</span></label>
+                <label><input type="radio" name="goal_mode" value="none"><span>Ohne Wettkampf</span></label>
+              </div>
+            </div>
+            <div class="grid" data-goal="race">
+              <label>Wettkampf <input name="goal_name" placeholder="z. B. Ironman Hamburg"></label>
+              <label>Datum <input type="date" name="goal_date"></label>
+              <label>Art <select name="race_type"></select></label>
+            </div>
+            <p class="hint" data-goal="none">Ohne Wettkampf plant die App im Belastungsrhythmus und lässt das Tapering weg.</p>
+            <div class="grid">
+              <label>Wochenstunden (Belastungswoche) <input type="number" name="week_hours" min="0" step="0.5"></label>
+            </div>
+            <p class="hint" id="pattern-hint" hidden></p>
+          </section>
+
+          <section data-panel="body" hidden>
+            <h3>Körper &amp; Schwellen</h3>
+            <p class="lead">Grundlage für Zonen, Watt, Tempo und die Ernährung je Einheit.</p>
+            <div class="grid">
+              <label>Gewicht (kg) <input type="number" name="weight" step="0.1" min="0"></label>
+              <label title="Gewicht vorher − nachher + getrunkene Menge, geteilt durch die Stunden">Schweißrate (l/h, 0 = unbekannt)
+                <input type="number" name="sweat_rate" step="0.05" min="0" max="4"></label>
+              <label>Max-Puls <input type="number" name="max_hr"></label>
+              <label data-sport="ride">FTP Rad (Watt) <input type="number" name="ftp"></label>
+              <label data-sport="ride">LTHR Rad (bpm) <input type="number" name="lthr_ride"></label>
+              <label data-sport="run">Schwellentempo Laufen (min/km) <input name="threshold_pace" placeholder="4:30"></label>
+              <label data-sport="run">LTHR Laufen (bpm) <input type="number" name="lthr_run"></label>
+              <label data-sport="swim">CSS Schwimmen (min/100 m) <input name="css" placeholder="1:26"></label>
+              <label data-sport="row">Schwellentempo Rudern (min/500 m) <input name="row_pace" placeholder="2:05"></label>
+              <label data-sport="row">LTHR Rudern (bpm) <input type="number" name="lthr_row"></label>
+            </div>
+            <label class="inline"><input type="checkbox" id="show-all-thresholds"> Schwellen aller Sportarten zeigen</label>
+            <label class="inline"><input type="checkbox" name="plant_based"> Vegetarisch/vegan (Ernährungshinweise mit pflanzlichem Protein)</label>
+            <label class="inline" data-garmin><input type="checkbox" name="garmin_profile"> FTP, LTHR, Max-Puls und Schwellentempo bei jedem Öffnen von Garmin übernehmen</label>
+            <span id="garmin-profile-at" class="muted small" data-garmin></span>
+          </section>
+
+          <section data-panel="plan" hidden>
+            <h3>Periodisierung</h3>
+            <p class="lead">Belastungsrhythmus, Tapering und Fitnessziel.</p>
+            <div class="grid">
+              <label>Entlastung jede n-te Woche (0 = nie) <input type="number" name="recovery_every" min="0"></label>
+              <label title="Montag der ersten Belastungswoche">Zyklusstart (leer = vom Wettkampf rückwärts) <input type="date" name="cycle_start"></label>
+              <label>Taper-Wochen inkl. Rennwoche (0 = Standard) <input type="number" name="taper_weeks" min="0" max="4"></label>
+              <label>Ziel-CTL vor dem Tapering (0 = aus) <input type="number" name="target_ctl" min="0" step="1"></label>
+            </div>
+            <label class="inline"><input type="checkbox" name="heat_training"> Hitzetraining ab 6 Wochen vor dem Wettkampf vorschlagen (für ein Rennen im Sommer)</label>
+            <details id="hours-history-box">
+              <summary>Verlauf der Wochenstunden</summary>
+              <p class="muted small">Jede Woche rechnet mit dem Wert, der damals galt. Ein neuer Wert unter „Sport &amp; Ziel“
+                gilt ab dieser Woche, das Soll vergangener Wochen bleibt, wie es war.</p>
+              <div id="hours-history"></div>
+              <button type="button" id="btn-add-hours" class="small">+ Früheren Wert</button>
+            </details>
+          </section>
+
+          <section data-panel="races" hidden>
+            <h3>Weitere Wettkämpfe</h3>
+            <p class="lead">B: mit Mini-Taper und Erholung danach. C: wird durchtrainiert. Wird sofort gespeichert.</p>
+            <div id="races"></div>
+            <div class="row race-add">
+              <input id="race-name" placeholder="Name, z. B. Stadtlauf" aria-label="Name">
+              <input id="race-date" type="date" aria-label="Datum">
+              <select id="race-priority" aria-label="Priorität"><option value="B">B</option><option value="C">C</option></select>
+              <select id="race-type" aria-label="Art"></select>
+              <button type="button" id="btn-add-race" class="small">+ Hinzufügen</button>
+            </div>
+            <p id="race-type-hint" class="muted small"></p>
+          </section>
+
+          <section data-panel="suggest" hidden>
+            <h3>Vorschläge</h3>
+            <p class="lead">Die App schlägt für freie Tage Einheiten vor, mit Begründung. Wer seinen Plan selbst schreibt, kann sie abschalten.</p>
+            <label class="switch"><input type="checkbox" name="suggestions" role="switch">
+              <span><b>Trainingsvorschläge anzeigen</b><small>in der Seitenleiste und blass im Kalender. Periodisierung, Wochen-Soll und Warnungen bleiben auch ohne.</small></span></label>
+            <label class="switch"><input type="checkbox" name="own_spacing_rules" role="switch">
+              <span><b>Abstände harter Einheiten selbst regeln</b><small>keine 48-Stunden-Regel und keine Grenze von einer harten Einheit pro Tag</small></span></label>
+            <div class="field" id="pattern-field">
+              <div class="row-between">
+                <span class="field-label">Wochenmuster: Einheiten pro Tag, keine = Ruhetag</span>
+                <button type="button" id="btn-default-pattern" class="small"></button>
+              </div>
+              <div id="pattern"></div>
+            </div>
+          </section>
+
+          <section data-panel="devices" hidden>
+            <h3>Uhr &amp; Geräte</h3>
+            <p class="lead">Woher deine Einheiten kommen und wohin geplante Workouts gehen.</p>
+            <div class="grid">
+              <label>Uhr / Radcomputer <select name="watch_platform"></select></label>
+            </div>
+            <div class="device-row" data-device="garmin">
+              <div><b>Garmin</b> <span id="garmin-state" class="muted small"></span></div>
+              <button type="button" id="btn-garmin-connect" class="small">Verbinden …</button>
+            </div>
+            <div class="device-row" data-device="intervals">
+              <div><b>intervals.icu</b> <span id="intervals-state" class="muted small"></span>
+                <p class="muted small">Holt Einheiten von Polar, Suunto, Coros, Wahoo u. a. und gibt geplante Workouts an Wahoo weiter.</p></div>
+              <div class="grid">
+                <label>API-Key <input type="password" name="intervals_api_key" autocomplete="off"></label>
+                <label>Athleten-ID <input name="intervals_athlete_id" placeholder="i12345" autocomplete="off"></label>
+                <button type="button" id="btn-intervals-check" class="small">Verbindung prüfen</button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="field-label">Beim Speichern eines Workouts automatisch senden an</span>
+              <div class="row">
+                <label class="inline"><input type="checkbox" name="auto_sync" value="garmin"> Garmin</label>
+                <label class="inline"><input type="checkbox" name="auto_sync" value="intervals"> intervals.icu</label>
+                <label class="inline"><input type="checkbox" name="auto_sync" value="zwift"> Zwift (nur Rad/Lauf)</label>
+                <label class="inline mac-only"><input type="checkbox" name="auto_sync" value="calendar"> Kalender</label>
+              </div>
+            </div>
+            <div class="grid">
+              <label>Zwift-Ordner (leer = automatisch) <input name="zwift_dir"></label>
+              <label class="mac-only">Kalender für Trainings <select name="mac_calendar" class="mac-calendar"></select></label>
+            </div>
+            <div class="row mac-only">
+              <button type="button" id="btn-bulk-calendar" class="small" title="Trägt fehlende Termine ein und korrigiert vorhandene">Geplante Workouts jetzt eintragen</button>
+              <span class="muted small">Kalender = die Kalender-App dieses Macs. Liegt er bei iCloud, landen die Trainings auch auf dem iPhone.</span>
+            </div>
+          </section>
+
+          <section data-panel="times" hidden>
+            <h3>Trainingszeiten</h3>
+            <p class="lead">Für den KI-Auftrag beim Planen eines Blocks: wann du kannst und welche Termine schon belegt sind.</p>
+            <label>Feste Zeiten und Wünsche <textarea name="availability" rows="3"
+              placeholder="z. B. Mo–Fr erst ab 17 Uhr · Schwimmbad nur Di und Do 6:30–8 Uhr"></textarea></label>
+            <label>Kalender mit Terminen (iCal-Links, einer pro Zeile) <textarea name="calendar_ics" rows="3"
+              placeholder="webcal://p…-caldav.icloud.com/published/2/…"></textarea></label>
+            <details class="small muted ics-help"><summary>Wo finde ich den iCal-Link?</summary>
+              <b>iCloud</b>: Kalender-App → Rechtsklick auf den Kalender → Teilen → „Öffentlicher Kalender“ → Link kopieren.
+              <b>Outlook</b>: Einstellungen → Kalender → Freigegebene Kalender → „Kalender veröffentlichen“ → ICS-Link. Der Link
+              bleibt auf diesem Computer; an die KI gehen nur die belegten Uhrzeiten, keine Termintitel.</details>
+          </section>
+        </div>
+      </div>
+      <footer class="sheet-foot">
+        <button type="button" id="btn-open-setup" class="ghost small">Einrichtung erneut durchgehen</button>
+        <span class="grow"></span>
+        <span id="settings-dirty" class="dirty" role="status" hidden>Nicht gespeichert</span>
+        <button type="button" data-close>Abbrechen</button>
+        <button type="button" id="btn-save-settings" class="primary">Speichern</button>
+      </footer>
     </form>
   </dialog>
 

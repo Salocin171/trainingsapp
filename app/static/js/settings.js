@@ -1,13 +1,29 @@
-// Einstellungen: Schwellen, Wettkämpfe (A/B/C), Wochenmuster, Geräte; Verbindungsstatus und Garmin-Werte.
+// Einstellungen in Bereichen (Sport & Ziel, Schwellen, Periodisierung, Wettkämpfe, Vorschläge, Geräte, Zeiten).
+// Speichern bleibt unten immer sichtbar; wer mit Änderungen schließt, wird gefragt, ob sie verworfen werden sollen.
 import { $, api, dataChanged, meta, state, toast, withBusy } from "./core.js";
 import { escapeHtml, fmtDate, fmtHours, paceToSec, secToPace, sportColor, todayIso } from "./format.js";
-import { SLOT_TYPES, SPORT_LABEL, WEEKDAYS } from "./labels.js";
+import { MAIN_SPORT_SPORTS, PLATFORMS, RACE_GROUP, SLOT_TYPES, SPORT_LABEL, WEEKDAYS } from "./labels.js";
+import { guardClose, showPanel } from "./sheet.js";
 import { openSetup } from "./setup.js";
 
 const settingsDialog = $("#settings");
 const sform = $("#settings-form");
-let pattern = {};  // Wochenmuster in Bearbeitung (erst beim Speichern übernommen)
+let pattern = {};       // Wochenmuster in Bearbeitung (erst beim Speichern übernommen)
 let hoursHistory = [];  // frühere Wochenstunden [{start, hours}] in Bearbeitung; die laufende Woche steht im Feld week_hours
+let baseline = {};      // Werte beim Öffnen – Vergleich für „Nicht gespeichert“ und die Rückfrage beim Schließen
+let guard = { request: async () => settingsDialog.close(), close: () => settingsDialog.close() };
+
+// In welchem Bereich ein Wert steht (Punkt an der Navigation, Text der Rückfrage)
+const SECTION_KEYS = {
+  sport: ["main_sport", "goal_name", "goal_date", "race_type", "week_hours"],
+  body: ["weight", "sweat_rate", "max_hr", "ftp", "lthr_ride", "lthr_run", "lthr_row", "threshold_pace", "css",
+    "row_pace", "plant_based", "garmin_profile"],
+  plan: ["recovery_every", "cycle_start", "taper_weeks", "target_ctl", "heat_training", "week_hours_history"],
+  suggest: ["suggestions", "own_spacing_rules", "week_pattern"],
+  devices: ["watch_platform", "intervals_api_key", "intervals_athlete_id", "auto_sync", "zwift_dir", "mac_calendar"],
+  times: ["availability", "calendar_ics"],
+};
+const sectionLabel = (key) => settingsDialog.querySelector(`[data-section="${key}"]`).textContent;
 
 // Montag der laufenden Woche als JJJJ-MM-TT
 const thisMonday = () => {
@@ -16,11 +32,33 @@ const thisMonday = () => {
   return d.toLocaleDateString("sv-SE");
 };
 
+const radio = (form, name) => form.querySelector(`[name="${name}"]:checked`)?.value || "";
+const setRadio = (form, name, value) => form.querySelectorAll(`[name="${name}"]`).forEach((r) => (r.checked = r.value === value));
+
 // iCal-Links aus einem Textfeld (einer pro Zeile); webcal:// wird serverseitig zu https://
 export const icsLinks = (text) => text.split(/\s+/).map((l) => l.trim()).filter((l) => /^(https?|webcal):\/\//i.test(l));
 
-export const raceTypeOptions = () =>
-  Object.entries(meta.race_types).map(([k, l]) => `<option value="${k}">${escapeHtml(l)}</option>`).join("");
+// Wettkampfarten als <optgroup>: die Gruppe der eigenen Sportart zuerst, die anderen danach (nichts geht verloren)
+const GROUP_LABEL = { tri: "Triathlon", run: "Laufen", ride: "Radfahren", row: "Rudern", other: "Sonstiges" };
+export function raceTypeOptions(mainSport) {
+  const first = RACE_GROUP[mainSport] || "tri";
+  const groups = [first, ...Object.keys(GROUP_LABEL).filter((g) => g !== first)];
+  return groups.map((g) => {
+    const types = state.raceTypes.filter((t) => (t.group || "other") === g);
+    return types.length ? `<optgroup label="${GROUP_LABEL[g]}">${types.map((t) =>
+      `<option value="${t.key}">${escapeHtml(t.label)}</option>`).join("")}</optgroup>` : "";
+  }).join("");
+}
+
+// Schwellenfelder nur für die Sportarten des Schwerpunkts (Werte bleiben erhalten, nur ausgeblendet)
+export function showThresholds(form, mainSport, all = false) {
+  const sports = MAIN_SPORT_SPORTS[mainSport] || MAIN_SPORT_SPORTS.triathlon;
+  form.querySelectorAll("[data-sport]").forEach((el) => (el.hidden = !all && !sports.includes(el.dataset.sport)));
+}
+
+// Wochenmuster unverändert = einer der Standards → darf beim Wechsel der Sportart mitwechseln
+export const isDefaultPattern = (p) =>
+  Object.values(meta.default_patterns || {}).some((d) => JSON.stringify(d) === JSON.stringify(p));
 
 // Kalender der Kalender-App zur Auswahl; beim ersten Mal fragt macOS nach der Berechtigung (nur auf dem Mac)
 export async function fillCalendarSelect(select, current) {
@@ -36,33 +74,126 @@ export async function fillCalendarSelect(select, current) {
   }
 }
 
-function openSettings() {
-  const s = state.settings;
-  fillCalendarSelect(sform.mac_calendar, s.mac_calendar);
-  sform.race_type.innerHTML = raceTypeOptions();
-  $("#race-type").innerHTML = state.raceTypes.map((t) => `<option value="${t.key}">${escapeHtml(t.label)}</option>`).join("");
-  $("#race-type").value = "run_half";
-  renderRaceTypeHint();
-  renderRaces();
-  for (const key of ["ftp", "lthr_run", "lthr_ride", "max_hr", "weight", "sweat_rate", "goal_name", "goal_date", "race_type", "week_hours",
-    "recovery_every", "cycle_start", "taper_weeks", "target_ctl", "zwift_dir"]) {
-    sform[key].value = s[key] ?? "";
+// --- Öffnen, Werte sammeln, Änderungen erkennen
+
+function collect() {
+  const f = sform;
+  return {
+    main_sport: radio(f, "main_sport") || "triathlon",
+    goal_name: f.goal_name.value.trim(),
+    goal_date: radio(f, "goal_mode") === "race" ? f.goal_date.value : "",
+    race_type: f.race_type.value,
+    week_hours: Number(f.week_hours.value),
+    weight: Number(f.weight.value) || 0, sweat_rate: Number(f.sweat_rate.value) || 0, max_hr: Number(f.max_hr.value),
+    ftp: Number(f.ftp.value), lthr_ride: Number(f.lthr_ride.value), lthr_run: Number(f.lthr_run.value),
+    lthr_row: Number(f.lthr_row.value),
+    threshold_pace: paceToSec(f.threshold_pace.value), css: paceToSec(f.css.value), row_pace: paceToSec(f.row_pace.value),
+    plant_based: f.plant_based.checked, garmin_profile: f.garmin_profile.checked,
+    recovery_every: Number(f.recovery_every.value), cycle_start: f.cycle_start.value,
+    taper_weeks: Number(f.taper_weeks.value) || 0, target_ctl: Number(f.target_ctl.value) || 0,
+    heat_training: f.heat_training.checked,
+    week_hours_history: hoursHistory.filter((e) => e.start < thisMonday()).map((e) => ({ start: e.start, hours: Number(e.hours) || 0 })),
+    suggestions: f.suggestions.checked, own_spacing_rules: f.own_spacing_rules.checked, week_pattern: pattern,
+    watch_platform: f.watch_platform.value,
+    intervals_api_key: f.intervals_api_key.value.trim(), intervals_athlete_id: f.intervals_athlete_id.value.trim(),
+    auto_sync: [...f.querySelectorAll('[name="auto_sync"]:checked')].map((cb) => cb.value),
+    zwift_dir: f.zwift_dir.value.trim(), mac_calendar: f.mac_calendar.value,
+    availability: f.availability.value.trim(), calendar_ics: icsLinks(f.calendar_ics.value),
+  };
+}
+
+// Bereiche mit Änderungen (Schlüssel aus SECTION_KEYS)
+function changedSections() {
+  const now = collect();
+  return Object.entries(SECTION_KEYS)
+    .filter(([, keys]) => keys.some((k) => JSON.stringify(now[k]) !== JSON.stringify(baseline[k])))
+    .map(([section]) => section);
+}
+
+function updateDirty() {
+  const changed = changedSections();
+  settingsDialog.querySelectorAll("[data-section]").forEach((b) => b.classList.toggle("changed", changed.includes(b.dataset.section)));
+  $("#settings-dirty").hidden = !changed.length;
+  $("#btn-save-settings").disabled = !changed.length;
+  return changed;
+}
+
+function fill(s) {
+  const f = sform;
+  setRadio(f, "main_sport", s.main_sport || "triathlon");
+  setRadio(f, "goal_mode", s.goal_date ? "race" : "none");
+  f.race_type.innerHTML = raceTypeOptions(s.main_sport);
+  for (const key of ["goal_name", "goal_date", "race_type", "week_hours", "weight", "sweat_rate", "max_hr", "ftp",
+    "lthr_ride", "lthr_run", "lthr_row", "recovery_every", "cycle_start", "taper_weeks", "target_ctl", "zwift_dir",
+    "intervals_api_key", "intervals_athlete_id"]) {
+    f[key].value = s[key] ?? "";
   }
-  sform.threshold_pace.value = secToPace(s.threshold_pace);
-  sform.css.value = secToPace(s.css);
-  sform.garmin_profile.checked = s.garmin_profile;
-  sform.plant_based.checked = s.plant_based;
-  sform.availability.value = s.availability || "";
-  sform.calendar_ics.value = (s.calendar_ics || []).join("\n");
+  f.threshold_pace.value = secToPace(s.threshold_pace);
+  f.css.value = secToPace(s.css);
+  f.row_pace.value = secToPace(s.row_pace);
+  for (const key of ["plant_based", "garmin_profile", "heat_training", "suggestions", "own_spacing_rules"]) f[key].checked = Boolean(s[key]);
+  f.watch_platform.innerHTML = `<option value="">– nicht gewählt –</option>` +
+    Object.entries(PLATFORMS).map(([k, p]) => `<option value="${k}">${escapeHtml(p.label)} (${p.via})</option>`).join("");
+  f.watch_platform.value = s.watch_platform || "";
+  f.availability.value = s.availability || "";
+  f.calendar_ics.value = (s.calendar_ics || []).join("\n");
+  f.querySelectorAll('[name="auto_sync"]').forEach((cb) => (cb.checked = s.auto_sync.includes(cb.value)));
   $("#garmin-profile-at").textContent = s.garmin_profile_at
     ? `zuletzt übernommen: ${new Date(s.garmin_profile_at).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" })}`
     : "";
-  sform.querySelectorAll('[name="auto_sync"]').forEach((cb) => (cb.checked = s.auto_sync.includes(cb.value)));
   pattern = structuredClone(s.week_pattern);
-  renderPattern();
   hoursHistory = (s.week_hours_history || []).filter((e) => e.start < thisMonday()).map((e) => ({ ...e }));
+  $("#show-all-thresholds").checked = false;
+  $("#pattern-hint").hidden = true;
+}
+
+function renderDependent() {
+  const main = radio(sform, "main_sport") || "triathlon";
+  showThresholds(sform, main, $("#show-all-thresholds").checked);
+  const race = radio(sform, "goal_mode") === "race";
+  sform.querySelectorAll('[data-goal="race"]').forEach((el) => (el.hidden = !race));
+  sform.querySelectorAll('[data-goal="none"]').forEach((el) => (el.hidden = race));
+  const garmin = sform.watch_platform.value === "garmin" || state.connected?.garmin;
+  sform.querySelectorAll("[data-garmin]").forEach((el) => (el.hidden = !garmin));
+  $("#btn-default-pattern").textContent = `Standard für ${meta.main_sports?.[main] || main} laden`;
+  $("#garmin-state").textContent = state.connected?.garmin ? "verbunden" : "nicht verbunden";
+  $("#btn-garmin-connect").textContent = state.connected?.garmin ? "Neu verbinden …" : "Verbinden …";
+  $("#intervals-state").textContent = state.connected?.intervals ? "verbunden" : "nicht eingerichtet";
+}
+
+function openSettings(section = "sport") {
+  const s = state.settings;
+  fill(s);
+  fillCalendarSelect(sform.mac_calendar, s.mac_calendar);
+  $("#race-type").innerHTML = raceTypeOptions(s.main_sport);
+  $("#race-type").value = { run: "run_10k", ride: "ride", row: "row_2k" }[s.main_sport] || "run_half";
+  renderRaceTypeHint();
+  renderRaces();
+  renderPattern();
   renderHoursHistory();
+  renderDependent();
+  showPanel(settingsDialog, section);
+  baseline = collect();
+  updateDirty();
   settingsDialog.showModal();
+}
+
+// Schwerpunkt gewechselt: Wettkampfarten neu sortieren, Wochenmuster mitnehmen, wenn es nie angepasst wurde
+function onMainSportChange() {
+  const main = radio(sform, "main_sport");
+  const current = sform.race_type.value;
+  sform.race_type.innerHTML = raceTypeOptions(main);
+  sform.race_type.value = current;
+  const label = meta.main_sports?.[main] || main;
+  const hint = $("#pattern-hint");
+  if (isDefaultPattern(pattern)) {
+    pattern = structuredClone(meta.default_patterns[main]);
+    renderPattern();
+    hint.textContent = `Das Wochenmuster wird auf den Standard für ${label} umgestellt (unter „Vorschläge“).`;
+  } else {
+    hint.textContent = `Dein eigenes Wochenmuster bleibt. Unter „Vorschläge“ kannst du den Standard für ${label} laden.`;
+  }
+  hint.hidden = false;
 }
 
 // --- Weitere Wettkämpfe (B/C) – werden sofort gespeichert
@@ -87,8 +218,8 @@ async function renderRaces() {
   $("#races").innerHTML = races.length ? races.map((r) => `<div class="race-row">
       <b>${r.priority}</b><span>${fmtDate(r.date, { day: "2-digit", month: "2-digit", year: "numeric" })}</span>
       <span>${escapeHtml(r.name)}</span><span class="muted small" title="${recoveryText(r.race_type, r.priority)}">${escapeHtml(label(r.race_type))}</span>
-      <button type="button" class="ghost" data-race="${r.id}" title="Entfernen">✕</button></div>`).join("")
-    : `<p class="muted small">Keine. Das A-Rennen ist der Wettkampf oben.</p>`;
+      <button type="button" class="ghost" data-race="${r.id}" title="Entfernen" aria-label="${escapeHtml(r.name)} entfernen">✕</button></div>`).join("")
+    : `<p class="muted small">Noch keine. Das Saisonziel steht unter „Sport &amp; Ziel“.</p>`;
 }
 
 async function addRace() {
@@ -111,7 +242,7 @@ function renderHoursHistory() {
       <input type="number" data-i="${i}" data-field="hours" value="${e.hours}" min="0" step="0.5"><span>h</span>
       <button type="button" class="ghost" data-remove="${i}" title="Entfernen">✕</button></div>`).join("")
     + `<div class="hours-row now"><span></span><span class="muted small">${since}</span>
-      <b>${fmtHours(Number(sform.week_hours.value) || 0)}</b><span class="muted small">(Feld oben)</span></div>`;
+      <b>${fmtHours(Number(sform.week_hours.value) || 0)}</b><span class="muted small">(Sport &amp; Ziel)</span></div>`;
 }
 
 // --- Wochenmuster: pro Tag beliebig viele Einheiten (Sport + Typ)
@@ -126,38 +257,19 @@ function renderPattern() {
       <div class="slots">
         ${(pattern[day] || []).map((slot, i) => `
           <span class="slot" style="border-color:${sportColor(slot.sport)}">
-            <select data-day="${day}" data-i="${i}" data-field="sport">${options(sports, slot.sport)}</select>
-            <select data-day="${day}" data-i="${i}" data-field="type"
+            <select data-day="${day}" data-i="${i}" data-field="sport" aria-label="Sportart">${options(sports, slot.sport)}</select>
+            <select data-day="${day}" data-i="${i}" data-field="type" aria-label="Art"
               ${["strength", "mobility"].includes(slot.sport) ? "hidden" : ""}>${options(SLOT_TYPES, slot.type)}</select>
-            <button type="button" class="ghost" data-day="${day}" data-remove="${i}" title="Entfernen">✕</button>
+            <button type="button" class="ghost" data-day="${day}" data-remove="${i}" title="Entfernen" aria-label="Einheit entfernen">✕</button>
           </span>`).join("") || `<span class="muted small">Ruhetag</span>`}
-        <button type="button" class="small" data-add="${day}">+</button>
+        <button type="button" class="small" data-add="${day}" aria-label="Einheit am ${label} hinzufügen">+</button>
       </div>
     </div>`).join("");
 }
 
 async function saveSettings() {
-  state.settings = await api("/api/settings", {
-    method: "PUT",
-    body: {
-      ftp: Number(sform.ftp.value), lthr_run: Number(sform.lthr_run.value), lthr_ride: Number(sform.lthr_ride.value),
-      max_hr: Number(sform.max_hr.value),
-      weight: Number(sform.weight.value) || 0, sweat_rate: Number(sform.sweat_rate.value) || 0,
-      threshold_pace: paceToSec(sform.threshold_pace.value), css: paceToSec(sform.css.value),
-      goal_name: sform.goal_name.value, goal_date: sform.goal_date.value, race_type: sform.race_type.value,
-      week_hours: Number(sform.week_hours.value),
-      week_hours_history: hoursHistory.filter((e) => e.start < thisMonday()).map((e) => ({ start: e.start, hours: Number(e.hours) || 0 })),
-      recovery_every: Number(sform.recovery_every.value),
-      target_ctl: Number(sform.target_ctl.value) || 0,
-      cycle_start: sform.cycle_start.value, taper_weeks: Number(sform.taper_weeks.value) || 0,
-      zwift_dir: sform.zwift_dir.value.trim(), mac_calendar: sform.mac_calendar.value,
-      garmin_profile: sform.garmin_profile.checked, plant_based: sform.plant_based.checked,
-      availability: sform.availability.value.trim(), calendar_ics: icsLinks(sform.calendar_ics.value),
-      auto_sync: [...sform.querySelectorAll('[name="auto_sync"]:checked')].map((cb) => cb.value),
-      week_pattern: pattern,
-    },
-  });
-  settingsDialog.close();
+  state.settings = await api("/api/settings", { method: "PUT", body: collect() });
+  guard.close();
   toast("Einstellungen gespeichert");
   dataChanged();
   refreshStatus();
@@ -167,10 +279,10 @@ async function saveSettings() {
 
 export async function refreshStatus() {
   const s = state.connected = await api("/api/status");
-  const names = { garmin: "Garmin", intervals: "intervals.icu → Wahoo", zwift: "Zwift", calendar: "Kalender" };
+  const names = { garmin: "Garmin", intervals: "intervals.icu", zwift: "Zwift", calendar: "Kalender" };
   if (!meta.mac_calendar) delete names.calendar;
   $("#status").innerHTML = Object.entries(names)
-    .map(([k, l]) => `<span class="pill ${s[k] ? "on" : ""}" title="${l}: ${s[k] ? "verbunden" : "nicht eingerichtet – siehe README"}">${s[k] ? "●" : "○"}<span class="pill-label"> ${l}</span></span>`)
+    .map(([k, l]) => `<span class="pill ${s[k] ? "on" : ""}" title="${l}: ${s[k] ? "verbunden" : "nicht eingerichtet – siehe Einstellungen → Uhr & Geräte"}">${s[k] ? "●" : "○"}<span class="pill-label"> ${l}</span></span>`)
     .join("");
 }
 
@@ -189,13 +301,60 @@ export async function refreshFromGarmin() {
   }
 }
 
+// intervals.icu-Zugang prüfen und speichern; danach das letzte Jahr im Hintergrund laden
+export async function connectIntervals(apiKey, athleteId) {
+  const saved = await api("/api/setup/intervals", { method: "POST", body: { api_key: apiKey, athlete_id: athleteId } });
+  state.settings = { ...state.settings, intervals_api_key: saved.intervals_api_key, intervals_athlete_id: saved.intervals_athlete_id };
+  await refreshStatus();
+  api("/api/import/intervals?days=365", { method: "POST" })
+    .then((r) => { toast(`${r.imported} Aktivitäten von intervals.icu geladen`); dataChanged(); })
+    .catch((e) => toast(`Import: ${e.message}`, 8000));
+}
+
+// Einstellungen verlassen, um die Einrichtung zu öffnen – mit Rückfrage, falls etwas geändert wurde
+async function leaveForSetup(step) {
+  const before = settingsDialog.open;
+  await guard.request();
+  if (before && !settingsDialog.open) openSetup(step);
+}
+
 export function bindSettings() {
-  $("#btn-settings").onclick = openSettings;
-  $("#btn-open-setup").onclick = () => { settingsDialog.close(); openSetup(); };
+  $("#btn-settings").onclick = () => openSettings();
+  guard = guardClose(settingsDialog, {
+    changes: () => changedSections().map(sectionLabel),
+    save: saveSettings,
+  });
+  $("#settings-nav").onclick = (e) => {
+    const b = e.target.closest("[data-section]");
+    if (b) showPanel(settingsDialog, b.dataset.section);
+  };
+  sform.addEventListener("input", updateDirty);
+  sform.addEventListener("keydown", (e) => {  // Enter in einem Feld schickt das Formular nicht ab (würde schließen)
+    if (e.key === "Enter" && e.target.tagName === "INPUT") e.preventDefault();
+  });
+  sform.addEventListener("change", (e) => {
+    if (e.target.name === "main_sport") onMainSportChange();
+    if (["main_sport", "goal_mode", "watch_platform"].includes(e.target.name) || e.target.id === "show-all-thresholds") renderDependent();
+    updateDirty();
+  });
+  $("#btn-open-setup").onclick = () => leaveForSetup("sport");
+  $("#btn-garmin-connect").onclick = () => leaveForSetup("watch");
   $("#btn-save-settings").onclick = withBusy($("#btn-save-settings"), saveSettings);
+  $("#btn-intervals-check").onclick = withBusy($("#btn-intervals-check"), async () => {
+    await connectIntervals(sform.intervals_api_key.value, sform.intervals_athlete_id.value);
+    // gespeichert: zählt nicht mehr als ungespeicherte Änderung
+    baseline = { ...baseline, intervals_api_key: sform.intervals_api_key.value.trim(), intervals_athlete_id: sform.intervals_athlete_id.value.trim() };
+    renderDependent();
+    updateDirty();
+    toast("intervals.icu verbunden – das letzte Jahr wird im Hintergrund geladen");
+  });
   $("#btn-add-race").onclick = withBusy($("#btn-add-race"), addRace);
   $("#btn-bulk-calendar").onclick = withBusy($("#btn-bulk-calendar"), async () => {
-    if (sform.mac_calendar.value !== state.settings.mac_calendar) await saveSettings();  // gewählten Kalender erst speichern
+    if (sform.mac_calendar.value !== state.settings.mac_calendar) {  // gewählten Kalender erst speichern
+      state.settings = await api("/api/settings", { method: "PUT", body: { mac_calendar: sform.mac_calendar.value } });
+      baseline = { ...baseline, mac_calendar: sform.mac_calendar.value };
+      updateDirty();
+    }
     const res = await api("/api/sync/bulk", { method: "POST", body: { target: "calendar", resend: true } });
     toast(`${res.sent} Workouts im Kalender eingetragen bzw. aktualisiert` + (res.errors.length ? ` – Probleme: ${res.errors.join(" | ")}` : ""),
       res.errors.length ? 10000 : 4000);
@@ -203,32 +362,36 @@ export function bindSettings() {
   });
   $("#race-type").onchange = $("#race-priority").onchange = renderRaceTypeHint;
   $("#races").onclick = async (e) => {
-    if (!e.target.dataset.race) return;
-    await api(`/api/races/${e.target.dataset.race}`, { method: "DELETE" });
+    const b = e.target.closest("[data-race]");
+    if (!b) return;
+    await api(`/api/races/${b.dataset.race}`, { method: "DELETE" });
     renderRaces();
     dataChanged();
   };
-  sform.week_hours.oninput = renderHoursHistory;
+  sform.week_hours.addEventListener("input", renderHoursHistory);
   $("#btn-add-hours").onclick = () => {
     hoursHistory.unshift({ start: "", hours: Number(sform.week_hours.value) || 0 });
     hoursHistory.sort((a, b) => a.start.localeCompare(b.start));
     renderHoursHistory();
+    updateDirty();
   };
   $("#hours-history").onchange = (e) => {
     const { i, field } = e.target.dataset;
     if (!field) return;
     hoursHistory[i][field] = field === "hours" ? Number(e.target.value) : e.target.value;
     if (field === "start" && e.target.value >= thisMonday()) {
-      toast("Frühere Werte müssen vor dieser Woche beginnen – den aktuellen Wert oben eintragen");
+      toast("Frühere Werte müssen vor dieser Woche beginnen – den aktuellen Wert unter „Sport & Ziel“ eintragen");
       hoursHistory[i].start = "";
     }
     hoursHistory.sort((a, b) => a.start.localeCompare(b.start));
     renderHoursHistory();
   };
   $("#hours-history").onclick = (e) => {
-    if (e.target.dataset.remove === undefined) return;
-    hoursHistory.splice(Number(e.target.dataset.remove), 1);
+    const b = e.target.closest("[data-remove]");
+    if (!b) return;
+    hoursHistory.splice(Number(b.dataset.remove), 1);
     renderHoursHistory();
+    updateDirty();
   };
   $("#pattern").onchange = (e) => {
     const { day, i, field } = e.target.dataset;
@@ -237,10 +400,18 @@ export function bindSettings() {
     if (field === "sport") renderPattern();
   };
   $("#pattern").onclick = (e) => {
-    const { add, day, remove } = e.target.dataset;
-    if (add) (pattern[add] ||= []).push({ type: "easy", sport: "ride" });
-    else if (remove !== undefined) pattern[day].splice(Number(remove), 1);
-    else return;
+    const b = e.target.closest("[data-add], [data-remove]");
+    if (!b) return;
+    const { add, day, remove } = b.dataset;
+    const main = radio(sform, "main_sport");
+    if (add) (pattern[add] ||= []).push({ type: "easy", sport: main === "triathlon" ? "ride" : MAIN_SPORT_SPORTS[main]?.[0] || "ride" });
+    else pattern[day].splice(Number(remove), 1);
     renderPattern();
+    updateDirty();
+  };
+  $("#btn-default-pattern").onclick = () => {
+    pattern = structuredClone(meta.default_patterns[radio(sform, "main_sport") || "triathlon"]);
+    renderPattern();
+    updateDirty();
   };
 }

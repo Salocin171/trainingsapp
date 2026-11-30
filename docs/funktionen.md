@@ -2,6 +2,53 @@
 
 Wie die App rechnet und was die einzelnen Teile der Oberfläche tun. Kurzfassung in der [README](../README.md).
 
+## Sportarten und Einrichtung
+
+Beim ersten Start führt die **Einrichtung** in fünf Schritten durch: Sport, Uhr, Werte, Ziel, Zeiten & Autostart.
+Später: *Einstellungen → Einrichtung erneut durchgehen*.
+
+- **Schwerpunkt** (`main_sport`): Triathlon, Laufen, Radfahren oder Rudern. Danach richten sich das Standard-Wochenmuster
+  (`db.DEFAULT_PATTERNS`), welche Schwellen abgefragt werden, die Wettkampfarten in der Auswahl, der Blockfokus, die
+  Hinweise im wettkampfspezifischen Block und der KI-Auftrag (Rolle, Schwellen, Zonen, typische Woche). Ein nie
+  angepasstes Wochenmuster wechselt beim Umstellen mit; ein eigenes bleibt. Koppelläufe gibt es nur beim Triathlon,
+  die Renntag-Planung (Analyse) ebenso.
+- **Rudern** ist eine eigene Sportart: Tempo in % der Schwellengeschwindigkeit (Split pro 500 m, Einstellung
+  `row_pace`), Puls in % von `lthr_row`. Weil die Leistung etwa mit der dritten Potenz der Geschwindigkeit steigt,
+  liegen die Zonen enger (`templates.ZONES["row"]`) und der TSS rechnet mit (% Tempo)³ als Intensität. An Garmin geht
+  Rudern als „Sonstiges“ mit Puls-Zielen, die Splits stehen in der Beschreibung; an intervals.icu als „Rowing“.
+- **Ohne Wettkampf**: kein Renndatum – die App plant im Belastungsrhythmus (z. B. 3 Wochen steigern, 1 Woche
+  entlasten), ohne Tapering, mit allgemeinem Fokus.
+- **Uhr**: Garmin ist direkt angebunden. Polar, Suunto, Coros und Wahoo kommen über
+  [intervals.icu](https://intervals.icu) (dort die Uhr verbinden, API-Key und Athleten-ID in der App eintragen). Alles
+  andere als FIT-, GPX- oder TCX-Datei, oder ohne Uhr von Hand.
+
+## Aktivitäten ohne Garmin
+
+Knopf **Aktivitäten** oben:
+
+- **Laden** von Garmin und/oder intervals.icu (2 Wochen, 3 Monate oder 1 Jahr).
+- **Datei hochladen** (FIT, GPX, TCX; mehrere auf einmal, auch per Drag & Drop) – [`app/activity_files.py`](../app/activity_files.py).
+  Sportart, Dauer (Bewegungszeit), Strecke, Puls und Leistung aus der Datei; Normalized Power aus den Messpunkten,
+  falls die Datei keine mitbringt. TSS: Wert aus der Datei, sonst aus NP (Rad), sonst aus dem Puls (hrTSS), sonst
+  pauschal. Dieselbe Datei zweimal legt nichts doppelt an. Die Sportart lässt sich überschreiben (z. B. GPX ohne Angabe).
+- **Von Hand eintragen**: Datum, Sportart, Dauer, optional Strecke, Ø Puls, Anstrengung (RPE), Befinden, Notiz. TSS aus
+  dem Puls, sonst geschätzt aus der Anstrengung (RPE 5 ≈ IF 0,75; Tabelle `RPE_IF`). RPE, Befinden und Notiz fließen wie
+  bei importierten Aktivitäten in die Vorschläge ein.
+
+Abschnitte (Runden) gibt es nur für Aktivitäten von Garmin.
+
+## Einstellungen
+
+In Bereichen: Sport & Ziel · Körper & Schwellen · Periodisierung · Weitere Wettkämpfe · Vorschläge · Uhr & Geräte ·
+Trainingszeiten. *Speichern* bleibt unten immer sichtbar und ist nur aktiv, wenn sich etwas geändert hat; ein Punkt an
+der Navigation zeigt, in welchem Bereich. Wer mit Änderungen schließt (✕, Abbrechen, Esc), wird gefragt: *Verwerfen*,
+*Weiter bearbeiten* oder *Speichern*. Weitere Wettkämpfe werden sofort gespeichert.
+
+- **Trainingsvorschläge** lassen sich abschalten (`suggestions`): Seitenleiste und Kalender zeigen dann keine Vorschläge,
+  Periodisierung, Wochen-Soll, Warnungen und Wettkampf-Konflikte bleiben.
+- **Hitzetraining** (`heat_training`) ist ein Schalter unter Periodisierung – für ein Rennen im Sommer. Datenbanken aus
+  älteren Versionen behalten es eingeschaltet, neue starten ohne.
+
 ## Workouts
 
 - **Klick auf einen Tag** → neues Workout. Vorlage wählen (Grundlage, Sweet Spot, Schwelle, VO2max …), Schritte
@@ -109,6 +156,15 @@ und Laufpause hängen von der Distanz ab ([`app/races.py`](../app/races.py)):
 | Ultralauf | 7 Tage | 21 (4) Tage | 7 Tage |
 | Triathlon Sprint / Olympisch | 2 / 3 Tage | 2 / 4 (0 / 1) Tage | – / 1 Tag |
 | 70.3 / Ironman | 4 / 10 Tage | 7 / 21 (2 / 4) Tage | 3 / 7 Tage |
+| Radrennen, Zeitfahren / Radmarathon | 2 / 4 Tage | 3 / 5 (1 / 1) Tage | – |
+| Rudern 2000 m / Langstrecke | 3 / 3 Tage | 2 / 3 (0 / 1) Tage | – |
+
+Als **Saisonziel** (A-Rennen) bestimmt die Wettkampfart auch die Blocklängen (`periodization.RACE_PLANS`), in Wochen
+Taper + wettkampfspezifisch + Aufbau 2 + Aufbau 1, davor Grundlage: 5 km, 10 km und Sprint 1 + 4 + 4 + 4; Halbmarathon,
+Olympisch, Radrennen, Rudern und „Anderer Wettkampf“ 2 + 4 + 5 + 5; Marathon und Ultra 3 + 6 + 6 + 6; Radmarathon und
+70.3 2 + 6 + 6 + 6; Ironman 3 + 8 + 8 + 8.
+Darmtraining-Stufen in der Ernährung (bis 120 g/h) gibt es nur vor langen Wettkämpfen (Ironman, 70.3, Marathon,
+Ultra, Radmarathon).
 
 In der Laufpause schlägt die App lockeres Rad statt Laufen vor; nach der Regenerationsphase steigt der Umfang von 70 %
 auf 90 %, harte Einheiten erst nach Ende der Erholung.
@@ -132,7 +188,7 @@ Bewusst regelbasiert und nachvollziehbar, jeder Vorschlag hat eine Begründung. 
      die Taper-Länge.
    - **Wochenstunden** (Schwimmen + Rad + Laufen) = eingestellte Stunden × Blockfaktor × Wochenfaktor. Stabi und Dehnen
      kommen obendrauf.
-   - **Hitzetraining** ab ca. 6 Wochen vor dem Rennen: 3–4 lockere Rad-/Laufeinheiten pro Woche, in der Woche vor dem
+   - **Hitzetraining** (Schalter in den Einstellungen) ab ca. 6 Wochen vor dem Rennen: 3–4 lockere Rad-/Laufeinheiten pro Woche, in der Woche vor dem
      Rennen 2, in der Rennwoche keine.
 2. **Wochenmuster**: pro Tag beliebig viele Einheiten (Sport + Typ). Geplante Workouts und heute erledigte Aktivitäten
    belegen passende Einheiten, die freien bekommen Vorschläge. Die Wochenstunden werden nach Gewicht (Typ × Sport)
@@ -145,7 +201,7 @@ Bewusst regelbasiert und nachvollziehbar, jeder Vorschlag hat eine Begründung. 
    - Entlastungswoche: Intensität raus
    - keine Intensität bei TSB < −25, nur Regeneration bei TSB < −35
    - heute lockerer bei niedriger Trainingsbereitschaft oder schlechter HRV (Garmin)
-   - Koppellauf nach dem langen Rad ab Aufbau 2; Verpflegungshinweis (60–90 g KH/h) bei langen Einheiten ab Aufbau 2
+   - Koppellauf nach dem langen Rad ab Aufbau 2 (nur Triathlon); Verpflegungshinweis (60–90 g KH/h) bei langen Einheiten ab Aufbau 2
    - Rennwoche: kein Stabi in den letzten 10 Tagen, Aktivierung 3 Tage und 1 Tag vorher, Ruhetag 2 Tage vorher
 5. **Warnungen**: zu schnelle Rampe (> 8 CTL/Woche), kein Ruhetag in 7 Tagen, mehr als 25 % intensive Ausdauerzeit.
 

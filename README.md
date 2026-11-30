@@ -1,9 +1,11 @@
 # Trainingsapp
 
-Trainingsplanung für Triathlon und Ironman, lokal auf deinem Computer: Kalender mit mehreren Einheiten pro Tag,
-Workout-Editor, Periodisierung bis zum Wettkampf, Vorschläge mit Begründung, Ernährung je Einheit, Auswertung – und
-Übertragung auf **Garmin**, **Wahoo** (über intervals.icu), **Zwift** und die **Kalender-App** (Mac). Claude kann die
-App per MCP bedienen.
+Trainingsplanung für Triathlon, Laufen, Radfahren und Rudern – mit Wettkampf (5 km bis Ironman, Radmarathon, 2000 m
+Rudern) oder ohne. Lokal auf deinem Computer: Kalender mit mehreren Einheiten pro Tag, Workout-Editor, Periodisierung
+bis zum Wettkampf, Vorschläge mit Begründung (abschaltbar), Ernährung je Einheit, Auswertung. Aktivitäten kommen von
+**Garmin**, über **intervals.icu** (Polar, Suunto, Coros, Wahoo …), als **FIT/GPX/TCX-Datei** oder von Hand; Workouts
+gehen an **Garmin**, **Wahoo** (über intervals.icu), **Zwift** und die **Kalender-App** (Mac). Claude kann die App per
+MCP bedienen.
 
 Für **macOS** und **Windows**. Läuft als kleiner Python-Server, bedient wird sie im Browser.
 
@@ -19,8 +21,9 @@ Für **macOS** und **Windows**. Läuft als kleiner Python-Server, bedient wird s
 2. **Starten:** **`Trainingsapp.command` doppelklicken.** Beim ersten Mal wird alles eingerichtet. Fehlt Python 3.12+,
    öffnet sich python.org: „macOS 64-bit universal2 installer“ laden, installieren, erneut doppelklicken.
    (Blockiert macOS den Start: Rechtsklick → Öffnen.)
-3. **Einrichten:** Im Browser öffnet sich **„Willkommen“**: Garmin verbinden (optional, holt Schwellenwerte und das
-   letzte Trainingsjahr), Gewicht und Schwellen prüfen, Saisonziel eintragen. Später: *Einstellungen → Einrichtung*.
+3. **Einrichten:** Im Browser führt die Einrichtung durch fünf Schritte: Sportart, Uhr (Garmin direkt; Polar, Suunto,
+   Coros, Wahoo über intervals.icu; sonst Datei oder von Hand), Gewicht und Schwellen, Saisonziel (oder ohne
+   Wettkampf), Trainingszeiten und Autostart. Später: *Einstellungen → Einrichtung erneut durchgehen*.
    Tipp: In Safari *Ablage → Zum Dock hinzufügen* – dann ist die App ein eigenes Programm im Dock.
 4. **Autostart** (empfohlen, v. a. für Claude): in der Einrichtung **„Autostart einrichten“**. Die App läuft dann
    im Hintergrund und startet beim Anmelden. Log: `~/Library/Logs/trainingsapp.log`, entfernen: `./autostart.command off`.
@@ -38,7 +41,7 @@ App einmal `Update.command` doppelklicken.
    *Weitere Informationen → Trotzdem ausführen*. Fehlt Python 3.12+, öffnet sich python.org: „Download Python“, im
    Installer unten **„Add python.exe to PATH“** anhaken, „Install Now“, dann erneut doppelklicken. Beim ersten Mal wird
    alles eingerichtet (ca. eine Minute), danach öffnet sich der Browser.
-3. **Einrichten:** wie auf dem Mac (Garmin, Schwellen, Saisonziel). Tipp: In Edge *⋯ → Apps → Diese Website als App
+3. **Einrichten:** wie auf dem Mac (Sportart, Uhr, Schwellen, Saisonziel). Tipp: In Edge *⋯ → Apps → Diese Website als App
    installieren* – dann ist die App ein eigenes Programm im Startmenü.
 4. **Autostart** (empfohlen): in der Einrichtung **„Autostart einrichten“** oder `Autostart.bat` doppelklicken. Die App
    läuft dann ohne Fenster im Hintergrund und startet beim Anmelden. Log: `%LOCALAPPDATA%\Trainingsapp\trainingsapp.log`,
@@ -64,19 +67,26 @@ kopieren), Garmin-Anmeldung in `~/.trainingsapp/` (Windows:
 | Ziel | Weg | Einrichtung |
 |---|---|---|
 | **Garmin** (Uhr / Edge) | Workout im Garmin-Connect-Kalender, das Gerät lädt es beim Sync | Einrichtungsdialog, oder `.venv/bin/python -m app.garmin_login` (Windows: `.venv\Scripts\python.exe -m app.garmin_login`) |
-| **Wahoo** | über [intervals.icu](https://intervals.icu) (kostenlos) | intervals.icu: Wahoo verbinden, „Upload planned workouts“ an. API-Key + Athleten-ID in `.env` (Vorlage `.env.example`) |
+| **Wahoo** | über [intervals.icu](https://intervals.icu) (kostenlos) | intervals.icu: Wahoo verbinden, „Upload planned workouts“ an. API-Key + Athleten-ID unter *Einstellungen → Uhr & Geräte* (oder in `.env`, Vorlage `.env.example`) |
 | **Zwift** | `.zwo`-Datei, erscheint unter *Custom Workouts* | nichts – der Ordner wird gefunden, auch unter OneDrive (sonst in den Einstellungen setzen); macOS fragt evtl. nach Zugriff auf *Dokumente* → Erlauben |
 | **Kalender** (iCloud, Outlook …) – nur Mac | ganztägige Termine über die Kalender-App des Macs | *Einstellungen → Automatisch senden → Kalender* und Kalender wählen; macOS-Abfrage „… möchte Kalender steuern“ mit OK bestätigen |
 
 Einmal übertragene Workouts werden bei jeder Änderung aktualisiert und beim Löschen auch dort entfernt.
 
+**Aktivitäten** (erledigte Einheiten) holt die App von Garmin oder intervals.icu – dort lassen sich **Polar, Suunto,
+Coros und Wahoo** verbinden. Ohne diese Wege: oben *Aktivitäten → Datei hochladen* (FIT, GPX, TCX) oder *Von Hand
+eintragen*.
+
 ## Was die App kann
 
+- **Sportarten**: Triathlon, Laufen, Radfahren, Rudern – je mit eigenem Wochenmuster, eigenen Schwellen und
+  Wettkampfarten; Saisonziel mit oder ohne Wettkampf.
 - **Kalender** mit Belastungsblöcken, Monats-, Block-, Wochen- und Listenansicht; Drag & Drop zum Verschieben.
 - **Wochenübersicht** unter der Wochenansicht: km und Stunden je Sport, Soll, Intensität, harte Einheiten, Form am Sonntag.
 - **Workout-Editor** mit Vorlagen, Wiederholungen und Zielen je Schritt (Watt, Pace, Puls); **Zirkel-Timer** für Stabi.
 - **Periodisierung und Vorschläge**: Blöcke rückwärts vom Wettkampf, Belastungs-/Entlastungswochen, Soll-Stunden,
-  Hitzetraining, Regeln für harte Einheiten, B-/C-Wettkämpfe mit Mini-Taper und Erholung.
+  Hitzetraining (optional), Regeln für harte Einheiten, B-/C-Wettkämpfe mit Mini-Taper und Erholung. Vorschläge
+  lassen sich abschalten.
 - **Plan vs. Ist**: importierte Aktivitäten werden den Workouts zugeordnet (Compliance-Farben), RPE und Befinden fließen
   in die Vorschläge ein.
 - **Abschnitte** jeder Einheit: Zwischenzeiten, Pace/Watt und Puls je Intervall, verglichen mit dem Ziel aus dem Plan.
@@ -135,7 +145,8 @@ app/
   sync/             Garmin, intervals.icu, Zwift, Kalender-App – je push() / remove()
   …                 Fachlogik als reine Funktionen ohne Datenbank:
                     workouts, templates, load, periodization, recommend, compliance, feedback,
-                    volume, nutrition, analysis, races, conflicts, plan_import, plan_prompt, availability
+                    volume, nutrition, analysis, races, conflicts, plan_import, plan_prompt, availability,
+                    activity_files (FIT/GPX/TCX und von Hand)
   mcp_server.py     MCP-Server für Claude (nutzt die HTTP-API)
   static/
     index.html, styles.css

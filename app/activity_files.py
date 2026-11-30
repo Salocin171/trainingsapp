@@ -128,8 +128,8 @@ def parse_fit(data: bytes, settings: dict, source_id: str) -> dict:
                             power.append((t, float(w)))
                         if hr := frame.get_value("heart_rate", fallback=None):
                             heart.append(float(hr))
-    except Exception as e:  # noqa: BLE001 – kaputte oder andere Datei
-        raise FileError(f"FIT-Datei nicht lesbar: {e}") from None
+    except Exception:  # noqa: BLE001 – kaputte oder andere Datei
+        raise FileError("Die Datei ist keine lesbare FIT-Datei. Exportiere die Aktivität erneut als FIT, GPX oder TCX.") from None
     if session is None:
         raise FileError("Die FIT-Datei enthält keine Aktivität (z. B. ein Workout oder eine Strecke).")
 

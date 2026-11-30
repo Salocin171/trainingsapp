@@ -48,7 +48,8 @@ export function openFeedback(a, plan, dayWorkouts = []) {
   fform.feel.value = fb.feel ?? "";
   fform.note.value = fb.note || "";
   feedbackDialog.showModal();
-  if (["swim", "ride", "run"].includes(a.sport)) showActivityLaps($("#feedback-laps"), a.id);
+  // Runden gibt es nur bei Garmin; Dateien und von Hand eingetragene Einheiten haben keine
+  if (["swim", "ride", "run"].includes(a.sport) && a.id.startsWith("garmin:")) showActivityLaps($("#feedback-laps"), a.id);
   else $("#feedback-laps").innerHTML = "";
 }
 
