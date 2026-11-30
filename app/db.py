@@ -14,8 +14,16 @@ DEFAULT_SETTINGS = {
     "max_hr": 190,
     "threshold_pace": 300,       # Laufen: Sekunden pro km an der Schwelle (5:00/km)
     "css": 105,                  # Schwimmen: Critical Swim Speed in Sekunden pro 100 m (1:45)
+    "row_pace": 125,             # Rudern: Schwellentempo in Sekunden pro 500 m (2:05)
+    "lthr_row": 165,             # Laktatschwellen-Puls Rudern (bpm)
+    "main_sport": "triathlon",   # Schwerpunkt: triathlon | run | ride | row → Wochenmuster, Felder, Texte
+    "watch_platform": "",        # Uhr/Radcomputer: garmin | polar | suunto | coros | wahoo | other | none ("" = nie gewählt)
+    "intervals_api_key": "",     # intervals.icu (Polar, Suunto, Coros, Wahoo …); leer = Wert aus .env
+    "intervals_athlete_id": "",  # z. B. i12345; leer = Wert aus .env
+    "suggestions": True,         # Trainingsvorschläge in Seitenleiste und Kalender anzeigen
+    "heat_training": False,      # Hitzetraining ~6 Wochen vor dem Rennen vorschlagen (ältere Datenbanken: an)
     "zwift_dir": "",             # leer = automatisch ~/Documents/Zwift/Workouts/<id>
-    "race_type": "ironman",      # ironman | half | other → Blocklängen (periodization.RACE_PLANS)
+    "race_type": "ironman",      # Schlüssel aus races.DISTANCES → Blocklängen (periodization.RACE_PLANS)
     "goal_name": "",             # wird im Einrichtungsdialog beim ersten Start abgefragt
     "goal_date": "",             # YYYY-MM-DD
     "week_hours": 10,            # Stunden in einer normalen Belastungswoche (gilt ab der aktuellen Woche)
@@ -50,6 +58,45 @@ DEFAULT_SETTINGS = {
         "sun": [{"type": "long", "sport": "run"}, {"type": "easy", "sport": "mobility"}],
     },
 }
+
+
+# Standard-Wochenmuster je Schwerpunkt (Einrichtung bzw. „Standard für … laden“ in den Einstellungen).
+# Triathlon = DEFAULT_SETTINGS["week_pattern"].
+def _slot(type_: str, sport: str) -> dict:
+    return {"type": type_, "sport": sport}
+
+
+DEFAULT_PATTERNS = {
+    "triathlon": DEFAULT_SETTINGS["week_pattern"],
+    "run": {
+        "mon": [_slot("easy", "mobility")],
+        "tue": [_slot("hard", "run"), _slot("easy", "strength")],
+        "wed": [_slot("easy", "run")],
+        "thu": [_slot("hard", "run")],
+        "fri": [_slot("easy", "strength")],
+        "sat": [_slot("easy", "run")],
+        "sun": [_slot("long", "run"), _slot("easy", "mobility")],
+    },
+    "ride": {
+        "mon": [_slot("easy", "mobility")],
+        "tue": [_slot("hard", "ride"), _slot("easy", "strength")],
+        "wed": [_slot("easy", "ride")],
+        "thu": [_slot("hard", "ride")],
+        "fri": [_slot("easy", "strength")],
+        "sat": [_slot("long", "ride")],
+        "sun": [_slot("easy", "ride"), _slot("easy", "mobility")],
+    },
+    "row": {
+        "mon": [_slot("easy", "mobility")],
+        "tue": [_slot("hard", "row"), _slot("easy", "strength")],
+        "wed": [_slot("easy", "row")],
+        "thu": [_slot("hard", "row")],
+        "fri": [_slot("easy", "strength")],
+        "sat": [_slot("long", "row")],
+        "sun": [_slot("easy", "row"), _slot("easy", "mobility")],
+    },
+}
+MAIN_SPORTS = {"triathlon": "Triathlon", "run": "Laufen", "ride": "Radfahren", "row": "Rudern"}
 
 
 # Standard-Wochenmuster der ersten Version (eine Einheit pro Tag, ohne Schwimmen)
@@ -149,6 +196,8 @@ def init_db() -> None:
                 conn.execute(f"ALTER TABLE activities ADD COLUMN {column} {kind}")
         # Neue Installation: Einrichtungsdialog zeigen. Ältere Datenbanken ohne Eintrag gelten als eingerichtet.
         conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES ('setup_done', ?)", ("false" if new else "true",))
+        # Vor dem Schalter gab es Hitzetraining immer – ältere Datenbanken behalten es, neue starten ohne
+        conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES ('heat_training', ?)", ("false" if new else "true",))
     _initialized = _db_path
 
 
@@ -285,6 +334,12 @@ def delete_activity(activity_id: str) -> bool:
             c.execute("DELETE FROM cache WHERE key = ?", (f"laps:{activity_id}",))
             c.execute("INSERT OR IGNORE INTO deleted_activities(id) VALUES (?)", (activity_id,))
     return found
+
+
+def undelete_activity(activity_id: str) -> None:
+    """Gelöschte Aktivität wieder zulassen (z. B. dieselbe Datei bewusst erneut hochgeladen)."""
+    with connect() as c:
+        c.execute("DELETE FROM deleted_activities WHERE id = ?", (activity_id,))
 
 
 def get_feedback(activity_id: str) -> dict:

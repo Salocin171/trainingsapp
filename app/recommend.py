@@ -19,12 +19,13 @@ from .workouts import estimate_tss
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 WEEKDAY_DE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 ENDURANCE = templates.ENDURANCE_SPORTS
-SPORT_DE = {"swim": "Schwimmen", "ride": "Rad", "run": "Laufen", "strength": "Stabi", "mobility": "Dehnen/Yoga"}
+SPORT_DE = {"swim": "Schwimmen", "ride": "Rad", "run": "Laufen", "row": "Rudern", "strength": "Stabi",
+            "mobility": "Dehnen/Yoga"}
 TYPE_DE = {"recovery": "Regeneration", "easy": "locker", "hard": "hart", "long": "lang"}
 
 # Anteil einer Einheit an den Wochenstunden: Typ × Sportart
 TYPE_WEIGHT = {"recovery": 0.5, "easy": 1.0, "hard": 1.1, "long": 2.2}
-SPORT_WEIGHT = {"swim": 0.7, "ride": 1.3, "run": 0.8}
+SPORT_WEIGHT = {"swim": 0.7, "ride": 1.3, "run": 0.8, "row": 1.0}
 # Feste Dauer (Minuten) für Stabi/Kraft je Block und für Dehnen/Yoga
 STRENGTH_MINUTES = {"base": 45, "build1": 40, "build2": 35, "peak": 30, "taper": 20, "transition": 30}
 MOBILITY_MINUTES = 25
@@ -42,12 +43,32 @@ POOR_HRV = {"LOW", "POOR", "UNBALANCED"}
 HEAT_NOTE = ("\n\nHitzetraining: Indoor ohne Ventilator bzw. mit einer Lage mehr, locker bleiben (Puls zählt, "
              "nicht Watt/Tempo). Mit Elektrolyten trinken, vorher/nachher wiegen. "
              "Alternative: 20–30 min Sauna direkt nach dem Training.")
+# Hinweise je Schwerpunkt (main_sport) für den wettkampfspezifischen Block und die Rennwoche
+PEAK_HINT = {
+    "triathlon": "Wettkampfspezifisch: Freiwasser mit Neo schwimmen, Rennrad in Aeroposition, "
+                 "Verpflegung und Material wie im Rennen testen.",
+    "run": "Wettkampfspezifisch: Wettkampftempo üben, Schuhe und Verpflegung wie im Rennen testen.",
+    "ride": "Wettkampfspezifisch: Wettkampftempo und Position üben, Verpflegung und Material wie im Rennen testen.",
+    "row": "Wettkampfspezifisch: Renneinteilung (Start, Streckenschlag, Endspurt) und Wettkampftempo üben.",
+}
+RACE_WEEK_HINT = {
+    "triathlon": "Rennwoche: Material checken, Rad zum Check-in vorbereiten, ab 2 Tage vorher "
+                 "Kohlenhydrate laden (8–10 g pro kg Körpergewicht), viel schlafen.",
+    "long": "Rennwoche: Material checken, ab 2 Tage vorher Kohlenhydrate laden (8–10 g pro kg Körpergewicht), "
+            "viel schlafen.",
+    "short": "Rennwoche: Material checken, kohlenhydratreich essen, viel schlafen.",
+}
 NUTRITION_NOTE = ("\n\nVerpflegung wie im Rennen üben: 60–90 g Kohlenhydrate pro Stunde, Getränke und Gels "
                   "aus dem Wettkampf testen.")
 
 
 def slots_for(settings: dict, day: date) -> list[dict]:
     return list(settings["week_pattern"].get(WEEKDAYS[day.weekday()], []))
+
+
+def has_sport(settings: dict, sport: str) -> bool:
+    """Kommt die Sportart im Wochenmuster vor?"""
+    return any(slot["sport"] == sport for slots in (settings.get("week_pattern") or {}).values() for slot in slots)
 
 
 def _open_slots(slots: list[dict], taken_sports: list[str]) -> list[dict]:
@@ -145,12 +166,12 @@ def analyze(series: list[dict], activities: list[dict], wellness: dict, settings
     if week["heat"]:
         hints.append(f"Hitzeakklimatisierung: {week['heat_sessions']} Hitzeeinheiten diese Woche "
                      "(locker, Indoor ohne Ventilator oder Sauna nach dem Training).")
+    main = settings.get("main_sport") or "triathlon"
     if week["block"] == "peak":
-        hints.append("Wettkampfspezifisch: Freiwasser mit Neo schwimmen, Rennrad in Aeroposition, "
-                     "Verpflegung und Material wie im Rennen testen.")
+        hints.append(PEAK_HINT.get(main, PEAK_HINT["triathlon"]))
     if week["race_week"]:
-        hints.append("Rennwoche: Material checken, Rad zum Check-in vorbereiten, ab 2 Tage vorher "
-                     "Kohlenhydrate laden (8–10 g pro kg Körpergewicht), viel schlafen.")
+        hints.append(RACE_WEEK_HINT["triathlon" if main == "triathlon" else
+                                    "long" if race_rules.is_long(settings.get("race_type")) else "short"])
 
     return {
         "ctl": current["ctl"], "atl": current["atl"], "tsb": current["tsb"],
@@ -194,6 +215,8 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
     last_day = today + timedelta(days=horizon - 1)
     race = periodization.race_date(settings)
     planned = [w for w in workouts if w.get("status") != "done" and w["date"] >= today.isoformat()]
+    triathlon = (settings.get("main_sport") or "triathlon") == "triathlon"
+    rides = has_sport(settings, "ride")  # Laufpause: lockeres Rad nur für Leute, die auch Rad fahren
 
     taken_by_day: dict[str, list[str]] = {}
     for w in workouts:
@@ -255,8 +278,8 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
             sport, slot_type = slot["sport"], slot["type"]
             reasons = []
             if effect and effect["type"] == "after" and sport == "run" and effect["days"] <= effect["no_run"]:
-                if any(s["sport"] == "ride" for s in slots):
-                    continue  # Laufpause, Rad ist an dem Tag ohnehin geplant
+                if any(s["sport"] == "ride" for s in slots) or not rides:
+                    continue  # Laufpause: Rad ist an dem Tag ohnehin geplant bzw. wird nie gefahren
                 sport, slot_type = "ride", "recovery"
                 reasons.append(f"Laufpause nach {race_name} (Tag {effect['days']}/{effect['no_run']}) – Rad statt Laufen")
             minutes = _fixed_minutes(slot, block) if sport == slot["sport"] else None
@@ -366,7 +389,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
                                 "workout": {**workout, "date": iso}, "tss": tss, "reasons": reasons})
 
             # Koppellauf nach langer Radeinheit, wenn an dem Tag kein Lauf vorgesehen ist
-            if (sport == "ride" and kind in ("long", "race_pace") and block in BRICK_MINUTES
+            if (triathlon and sport == "ride" and kind in ("long", "race_pace") and block in BRICK_MINUTES
                     and not any(s["sport"] == "run" for s in slots) and "run" not in taken_by_day.get(iso, [])):
                 brick = {**templates.build("brick", "run", BRICK_MINUTES[block]), "date": iso}
                 brick_tss = estimate_tss(brick)

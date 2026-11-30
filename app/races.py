@@ -24,19 +24,24 @@ class Distance:
     rest: int        # Tage nur Regeneration danach
     recovery: int    # Tage ohne harte Einheiten danach (inkl. rest)
     no_run: int = 0  # Tage Laufpause danach
+    group: str = "other"  # Sportart für die Auswahl: tri | run | ride | row | other
+    long: bool = False    # lange Belastung (> ca. 2,5 h): Darmtraining in der Ernährung ab 16 Wochen vorher
 
 
 DISTANCES = {
-    "run_5k": Distance("Lauf 5 km", taper=2, rest=0, recovery=2),
-    "run_10k": Distance("Lauf 10 km", taper=3, rest=1, recovery=3),
-    "run_half": Distance("Halbmarathon", taper=4, rest=1, recovery=7, no_run=2),
-    "run_marathon": Distance("Marathon", taper=7, rest=3, recovery=14, no_run=5),
-    "run_ultra": Distance("Ultralauf (über 42 km)", taper=7, rest=4, recovery=21, no_run=7),
-    "tri_sprint": Distance("Triathlon Sprint", taper=2, rest=0, recovery=2),
-    "tri_olympic": Distance("Triathlon Olympisch", taper=3, rest=1, recovery=4, no_run=1),
-    "half": Distance("Ironman 70.3 (Mitteldistanz)", taper=4, rest=2, recovery=7, no_run=3),
-    "ironman": Distance("Ironman (Langdistanz)", taper=10, rest=4, recovery=21, no_run=7),
-    "ride": Distance("Radrennen / Zeitfahren", taper=2, rest=1, recovery=3),
+    "run_5k": Distance("Lauf 5 km", taper=2, rest=0, recovery=2, group="run"),
+    "run_10k": Distance("Lauf 10 km", taper=3, rest=1, recovery=3, group="run"),
+    "run_half": Distance("Halbmarathon", taper=4, rest=1, recovery=7, no_run=2, group="run"),
+    "run_marathon": Distance("Marathon", taper=7, rest=3, recovery=14, no_run=5, group="run", long=True),
+    "run_ultra": Distance("Ultralauf (über 42 km)", taper=7, rest=4, recovery=21, no_run=7, group="run", long=True),
+    "tri_sprint": Distance("Triathlon Sprint", taper=2, rest=0, recovery=2, group="tri"),
+    "tri_olympic": Distance("Triathlon Olympisch", taper=3, rest=1, recovery=4, no_run=1, group="tri"),
+    "half": Distance("Ironman 70.3 (Mitteldistanz)", taper=4, rest=2, recovery=7, no_run=3, group="tri", long=True),
+    "ironman": Distance("Ironman (Langdistanz)", taper=10, rest=4, recovery=21, no_run=7, group="tri", long=True),
+    "ride": Distance("Radrennen / Zeitfahren", taper=2, rest=1, recovery=3, group="ride"),
+    "ride_granfondo": Distance("Radmarathon / Gran Fondo", taper=4, rest=1, recovery=5, group="ride", long=True),
+    "row_2k": Distance("Rudern 2000 m (Ergometer / Regatta)", taper=3, rest=0, recovery=2, group="row"),
+    "row_long": Distance("Rudern Langstrecke (ab 5 km)", taper=3, rest=1, recovery=3, group="row"),
     "other": Distance("Anderer Wettkampf", taper=3, rest=1, recovery=3),
 }
 C_TAPER_MAX = 2        # C-Wettkampf: höchstens 2 Tage locker davor
@@ -58,8 +63,13 @@ def profile(race: dict) -> dict:
 
 def catalog() -> list[dict]:
     """Für die Oberfläche: alle Distanzen mit Erholungswerten für B und C."""
-    return [{"key": k, "label": d.label, "B": profile({"race_type": k, "priority": "B"}),
+    return [{"key": k, "label": d.label, "group": d.group, "B": profile({"race_type": k, "priority": "B"}),
              "C": profile({"race_type": k, "priority": "C"})} for k, d in DISTANCES.items()]
+
+
+def is_long(race_type: str | None) -> bool:
+    """Lange Wettkampfbelastung (Ironman, 70.3, Marathon, Ultra, Radmarathon) – dafür lohnt sich Darmtraining."""
+    return DISTANCES.get(race_type or "other", DISTANCES["other"]).long
 
 
 def effect(day: date, races: list[dict]) -> dict | None:

@@ -37,21 +37,21 @@ def target_text(workout: dict, step: dict, settings: dict) -> str:
     if target == "power":
         lo, hi, unit = round(settings["ftp"] * low / 100), round(settings["ftp"] * high / 100), " W"
     elif target == "hr":
-        lthr = settings["lthr_ride"] if sport == "ride" else settings["lthr_run"]
+        lthr = settings["lthr_ride"] if sport == "ride" else settings["lthr_row"] if sport == "row" else settings["lthr_run"]
         lo, hi, unit = round(lthr * low / 100), round(lthr * high / 100), " bpm"
     else:  # mehr % = schneller
-        base = settings["css"] if sport == "swim" else settings["threshold_pace"]
+        base, unit = {"swim": ("css", " /100 m"), "row": ("row_pace", " /500 m")}.get(sport, ("threshold_pace", " /km"))
+        base = settings[base]
         lo, hi = _pace(base / (low / 100)), _pace(base / (high / 100))
-        unit = " /100 m" if sport == "swim" else " /km"
     return f"{lo}{unit}" if lo == hi else f"{lo}–{hi}{unit}"
 
 
-def _step_lines(workout: dict, steps: list[dict], settings: dict, indent: str = "") -> list[str]:
+def step_lines(workout: dict, steps: list[dict], settings: dict, indent: str = "") -> list[str]:
     lines = []
     for s in steps:
         if s.get("kind") == "repeat":
             lines.append(f"{indent}{s['count']}×")
-            lines += _step_lines(workout, s.get("steps", []), settings, indent + "   ")
+            lines += step_lines(workout, s.get("steps", []), settings, indent + "   ")
         else:
             minutes = s["duration"] / 60
             duration = f"{minutes:g} min" if minutes >= 1 else f"{s['duration']} s"
@@ -80,7 +80,7 @@ def event_text(workout: dict, settings: dict) -> tuple[str, str]:
         name if short != name else "",  # im Titel gekürzt → hier vollständig
         workout.get("description", ""),
         "",
-        *_step_lines(workout, workout.get("steps", []), settings),
+        *step_lines(workout, workout.get("steps", []), settings),
         "",
         f"Geplant mit der Trainingsapp · {duration} · {round(estimate_tss(workout))} TSS",
     ])).strip()

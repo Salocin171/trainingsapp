@@ -35,11 +35,13 @@ server = MCPServer(
     name="trainingsapp",
     title="Trainingsapp",
     instructions=(
-        "Persönliche Triathlon-Trainingsapp (Vorbereitung auf das Saisonziel aus den Einstellungen). Daten: geplante Workouts, importierte "
-        "Garmin-Aktivitäten, Belastung (CTL/ATL/TSB), Periodisierung bis zum Wettkampf, Vorschläge mit Begründung. "
-        "Sportarten: swim, ride, run, strength (Stabi), mobility (Dehnen/Yoga). Intensitäten in % von FTP (Rad), "
-        "Schwellentempo (Laufen) bzw. CSS (Schwimmen). Vor Änderungen am Plan zuerst get_status und get_calendar "
-        "lesen. Workouts nur an Geräte senden (send_to), wenn der Nutzer das möchte."
+        "Persönliche Trainingsapp für Triathlon, Laufen, Rad und Rudern (Schwerpunkt: main_sport in den Einstellungen; "
+        "Vorbereitung auf das Saisonziel oder allgemeine Fitness ohne Wettkampf). Daten: geplante Workouts, importierte "
+        "Aktivitäten (Garmin, intervals.icu, Dateien, von Hand), Belastung (CTL/ATL/TSB), Periodisierung bis zum "
+        "Wettkampf, Vorschläge mit Begründung. Sportarten: swim, ride, run, row (Rudern), strength (Stabi), mobility "
+        "(Dehnen/Yoga). Intensitäten in % von FTP (Rad), Schwellentempo (Laufen), CSS (Schwimmen) bzw. "
+        "Schwellentempo pro 500 m (Rudern). Vor Änderungen am Plan zuerst get_status und get_calendar lesen. "
+        "Workouts nur an Geräte senden (send_to), wenn der Nutzer das möchte."
     ),
 )
 
@@ -197,10 +199,13 @@ def get_analysis(section: str = "all") -> dict:
 
 @server.tool(annotations=READ)
 def get_settings() -> dict:
-    """Einstellungen: Schwellen (ftp, lthr_run, lthr_ride, threshold_pace s/km, css s/100 m, max_hr, weight),
-    Wettkampf (goal_name, goal_date, race_type), week_hours (+ Verlauf week_hours_history), recovery_every, target_ctl, week_pattern, auto_sync."""
+    """Einstellungen: main_sport (triathlon|run|ride|row), Schwellen (ftp, lthr_run, lthr_ride, lthr_row,
+    threshold_pace s/km, css s/100 m, row_pace s/500 m, max_hr, weight), Wettkampf (goal_name, goal_date, race_type;
+    ohne goal_date = allgemeine Fitness), week_hours (+ Verlauf week_hours_history), recovery_every, target_ctl,
+    week_pattern, auto_sync, suggestions (Vorschläge an/aus), heat_training."""
     s = _api("GET", "/api/settings")
     s.pop("race_plan", None)
+    s.pop("intervals_api_key", None)  # geheim
     s["calendar_ics"] = f"{len(s.get('calendar_ics') or [])} Kalender hinterlegt"  # Links sind geheim
     return {**s, "b_c_races": _api("GET", "/api/races")}
 
@@ -371,7 +376,8 @@ def delete_activity(activity_id: str) -> dict:
     return _api("DELETE", f"/api/activities/{quote(activity_id, safe='')}")
 
 
-SETTABLE = {"ftp", "lthr_run", "lthr_ride", "max_hr", "threshold_pace", "css", "weight", "sweat_rate", "goal_name", "goal_date",
+SETTABLE = {"ftp", "lthr_run", "lthr_ride", "lthr_row", "max_hr", "threshold_pace", "css", "row_pace", "main_sport",
+            "suggestions", "heat_training", "weight", "sweat_rate", "goal_name", "goal_date",
             "race_type", "week_hours", "week_hours_history", "recovery_every", "cycle_start", "taper_weeks", "target_ctl", "week_pattern",
             "auto_sync", "garmin_profile", "mac_calendar", "availability", "calendar_ics", "own_spacing_rules"}
 
@@ -379,8 +385,9 @@ SETTABLE = {"ftp", "lthr_run", "lthr_ride", "max_hr", "threshold_pace", "css", "
 @server.tool(annotations=WRITE)
 def update_settings(values: dict) -> dict:
     """Einstellungen ändern, z. B. {"week_hours": 10, "target_ctl": 105} oder {"css": 86}.
-    Erlaubt: ftp, lthr_run, lthr_ride, max_hr, threshold_pace (s/km), css (s/100 m), weight, sweat_rate (l/h), goal_name, goal_date,
-    race_type (ironman|half|other), week_hours (gilt ab der laufenden Woche, frühere Wochen behalten ihr Soll),
+    Erlaubt: ftp, lthr_run, lthr_ride, lthr_row, max_hr, threshold_pace (s/km), css (s/100 m), row_pace (s/500 m),
+    main_sport (triathlon|run|ride|row), suggestions (bool), heat_training (bool), weight, sweat_rate (l/h), goal_name,
+    goal_date ("" = ohne Wettkampf), race_type (Schlüssel wie bei add_race), week_hours (gilt ab der laufenden Woche, frühere Wochen behalten ihr Soll),
     week_hours_history ([{"start": Montag | "" = von Anfang an, "hours": h}] – Wochenstunden früherer Wochen korrigieren), recovery_every, cycle_start (Montag der 1. Belastungswoche, "" = vom
     Wettkampf rückwärts), taper_weeks (0 = Standard), target_ctl, week_pattern, auto_sync (garmin, intervals, zwift,
     calendar), garmin_profile, mac_calendar (Name des Kalenders in der Kalender-App des Macs für Trainings),
@@ -397,7 +404,7 @@ def update_settings(values: dict) -> dict:
 def add_race(name: str, date: str, priority: str = "B", race_type: str = "other") -> dict:
     """Weiteren Wettkampf eintragen. priority: B (Mini-Taper + Erholung) oder C (durchtrainieren, kürzere Erholung).
     race_type: run_5k, run_10k, run_half, run_marathon, run_ultra, tri_sprint, tri_olympic, half (70.3), ironman,
-    ride, other – bestimmt Taper, Erholungstage und Laufpause. Das A-Rennen ist goal_name/goal_date in den Einstellungen."""
+    ride, ride_granfondo, row_2k, row_long, other – bestimmt Taper, Erholungstage und Laufpause. Das A-Rennen ist goal_name/goal_date in den Einstellungen."""
     return _api("POST", "/api/races", json={"name": name, "date": date, "priority": priority, "race_type": race_type})
 
 

@@ -1,8 +1,8 @@
 """Einstellungen, Verbindungen, Import, Analyse, Einrichtung, Autostart und Updates."""
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from .. import autostart, config, db, periodization, plan_import, services, updater
-from ..schemas import GarminLoginIn, SettingsIn
+from ..schemas import GarminLoginIn, IntervalsSetupIn, ManualActivityIn, SettingsIn
 from ..sync import TARGETS
 from ..workouts import FLAT_TSS_PER_HOUR
 
@@ -17,6 +17,8 @@ def meta():
         "circuit_limits": plan_import.CIRCUIT_LIMITS,
         "exercise_limits": plan_import.EXERCISE_LIMITS,
         "race_types": periodization.RACE_TYPES,
+        "main_sports": db.MAIN_SPORTS,
+        "default_patterns": db.DEFAULT_PATTERNS,
         # Kalender-App (AppleScript) gibt es nur auf dem Mac – die Oberfläche blendet sie sonst aus
         "platform": "mac" if config.IS_MAC else "windows" if config.IS_WINDOWS else "other",
         "mac_calendar": config.IS_MAC,
@@ -62,6 +64,17 @@ def import_data(source: str, days: int = 120):
     return {"imported": services.import_activities(source, days)}
 
 
+@router.post("/activities/file")
+async def upload_activity(request: Request, name: str, sport: str = ""):
+    """FIT-, GPX- oder TCX-Datei als Aktivität speichern. Die Datei kommt als roher Body (kein Formular nötig)."""
+    return services.import_file(name, await request.body(), sport)
+
+
+@router.post("/activities/manual")
+def add_manual_activity(body: ManualActivityIn):
+    return services.add_manual_activity(body.model_dump())
+
+
 @router.get("/analysis")
 def get_analysis(refresh: bool = False):
     """Efficiency Factor, Zonen, Leistungskurve (aus importierten Aktivitäten) und Garmin-Kennzahlen (gecacht)."""
@@ -73,6 +86,11 @@ def get_analysis(refresh: bool = False):
 @router.post("/setup/garmin")
 def setup_garmin(body: GarminLoginIn):
     return services.setup_garmin(body.email, body.password, body.code)
+
+
+@router.post("/setup/intervals")
+def setup_intervals(body: IntervalsSetupIn):
+    return services.setup_intervals(body.api_key, body.athlete_id)
 
 
 @router.get("/setup/autostart")

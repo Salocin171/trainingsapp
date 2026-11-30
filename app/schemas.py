@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .races import DISTANCES
 from .sync import TARGETS
 from .workouts import SPORTS
 
@@ -80,7 +81,7 @@ class RaceIn(BaseModel):
 class GoalIn(BaseModel):
     id: int | None = None
     name: str = ""
-    sport: str = "all"     # all | swim | ride | run | strength | mobility
+    sport: str = "all"     # all | swim | ride | run | row | strength | mobility
     metric: str = "hours"  # hours | km
     period: str = "week"   # week | month | year | custom
     target: float
@@ -89,6 +90,31 @@ class GoalIn(BaseModel):
 
 
 # --- Einrichtung & Einstellungen --------------------------------------------
+
+
+class ManualActivityIn(BaseModel):
+    """Einheit von Hand eintragen (ohne Uhr). TSS aus Puls, sonst aus der Anstrengung."""
+    date: str
+    sport: Literal[SPORTS]
+    minutes: Annotated[float, Field(gt=0, le=24 * 60)]
+    name: str = ""
+    time: str = ""                                          # HH:MM, optional
+    km: Annotated[float, Field(ge=0, le=1000)] | None = None
+    avg_hr: Annotated[float, Field(ge=30, le=250)] | None = None
+    rpe: Annotated[float, Field(ge=0, le=10)] | None = None
+    feel: Annotated[int, Field(ge=1, le=5)] | None = None
+    note: str = ""
+
+    @field_validator("date")
+    @classmethod
+    def _iso_date(cls, value: str) -> str:
+        date.fromisoformat(value)
+        return value
+
+
+class IntervalsSetupIn(BaseModel):
+    api_key: str
+    athlete_id: str
 
 
 class GarminLoginIn(BaseModel):
@@ -132,8 +158,16 @@ class SettingsIn(BaseModel):
     max_hr: Number = None
     threshold_pace: Number = None
     css: Number = None
+    row_pace: Number = None
+    lthr_row: Number = None
+    main_sport: Literal["triathlon", "run", "ride", "row"] = None
+    watch_platform: Literal["", "garmin", "polar", "suunto", "coros", "wahoo", "other", "none"] = None
+    intervals_api_key: str = None
+    intervals_athlete_id: str = None
+    suggestions: bool = None
+    heat_training: bool = None
     zwift_dir: str = None
-    race_type: Literal["ironman", "half", "other"] = None
+    race_type: Literal[tuple(DISTANCES)] = None
     goal_name: str = None
     goal_date: str = None
     week_hours: Number = None

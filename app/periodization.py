@@ -15,13 +15,23 @@ Anpassen: Blocklängen in RACE_PLANS, Umfang in BLOCK_VOLUME, Hitzetraining in H
 """
 from datetime import date, timedelta
 
-# Blöcke rückwärts vom Wettkampf: (Schlüssel, Länge in Wochen); None = alles davor
+from . import races
+
+# Blöcke rückwärts vom Wettkampf: (Schlüssel, Länge in Wochen); None = alles davor.
+# Schlüssel wie races.DISTANCES (die Wettkampfart des Saisonziels); fehlt einer, gilt "other".
+_SHORT = [("taper", 1), ("peak", 4), ("build2", 4), ("build1", 4), ("base", None)]       # 5 km, 10 km, Sprint
+_MIDDLE = [("taper", 2), ("peak", 4), ("build2", 5), ("build1", 5), ("base", None)]      # Halbmarathon, Olympisch …
+_LONG = [("taper", 3), ("peak", 6), ("build2", 6), ("build1", 6), ("base", None)]        # Marathon, Ultra
 RACE_PLANS = {
     "ironman": [("taper", 3), ("peak", 8), ("build2", 8), ("build1", 8), ("base", None)],
     "half": [("taper", 2), ("peak", 6), ("build2", 6), ("build1", 6), ("base", None)],
-    "other": [("taper", 2), ("peak", 4), ("build2", 5), ("build1", 5), ("base", None)],
+    "other": _MIDDLE,
+    "tri_sprint": _SHORT, "tri_olympic": _MIDDLE,
+    "run_5k": _SHORT, "run_10k": _SHORT, "run_half": _MIDDLE, "run_marathon": _LONG, "run_ultra": _LONG,
+    "ride": _MIDDLE, "ride_granfondo": [("taper", 2), ("peak", 6), ("build2", 6), ("build1", 6), ("base", None)],
+    "row_2k": _MIDDLE, "row_long": _MIDDLE,
 }
-RACE_TYPES = {"ironman": "Ironman (Langdistanz)", "half": "Ironman 70.3 (Mitteldistanz)", "other": "Anderer Wettkampf"}
+RACE_TYPES = {k: d.label for k, d in races.DISTANCES.items()}
 BLOCK_NAMES = {
     "base": "Grundlage", "build1": "Aufbau 1", "build2": "Aufbau 2", "peak": "Wettkampfspezifisch",
     "taper": "Tapering", "transition": "Regeneration",
@@ -34,13 +44,34 @@ BLOCK_FOCUS = {
     "taper": "Umfang runter, Intensität halten, frisch werden",
     "transition": "Erholen nach dem Wettkampf, nur locker und nach Gefühl",
 }
+# Abweichender Fokus je Schwerpunkt-Sportart (Einstellung main_sport); was fehlt, kommt aus BLOCK_FOCUS
+SPORT_FOCUS = {
+    "run": {"build2": "Längere Schwellen- und Tempoläufe, langer Lauf wächst",
+            "peak": "Wettkampftempo, lange Läufe mit Tempoanteil, Verpflegung üben"},
+    "ride": {"build2": "Längere Schwellenblöcke, lange Ausfahrten wachsen",
+             "peak": "Wettkampftempo, lange Ausfahrten, Verpflegung und Position üben"},
+    "row": {"base": "Aerobe Grundlage (UT2), Technik, Kraft/Stabi aufbauen",
+            "build2": "Längere Schwellenintervalle, Umfang steigt weiter",
+            "peak": "Wettkampftempo und Renneinteilung, kurze harte Intervalle"},
+}
+# Ohne Wettkampf (kein Datum) gibt es keinen Taper – der Grundlagen-Block bekommt einen allgemeinen Fokus
+NO_RACE_FOCUS = "Allgemeine Fitness: Umfang im Belastungsrhythmus, etwas Intensität, Kraft/Stabi"
+
+
+def focus(block: str, settings: dict) -> str:
+    if block == "base" and not settings.get("goal_date"):
+        return NO_RACE_FOCUS
+    return SPORT_FOCUS.get(settings.get("main_sport") or "", {}).get(block) or BLOCK_FOCUS[block]
+
+
 # Anteil der Wochenstunden (Einstellung "week_hours" bzw. Verlauf "week_hours_history") je Block.
 # Soll einer Woche = Wochenstunden × Blockanteil × Stufe im Zyklus (Belastung 0,95 → 1,0 → 1,05, Entlastung 0,6).
 BLOCK_VOLUME = {"base": 1.0, "build1": 1.0, "build2": 1.0, "peak": 1.05, "transition": 0.4}
 TAPER_VOLUME = [0.4, 0.6, 0.75]  # Rennwoche, 1 Woche vorher, 2 Wochen vorher
 RECOVERY_VOLUME = 0.6            # Entlastungswoche relativ zur Belastung im Block
 TRANSITION_WEEKS = 2             # Regenerationswochen nach dem Wettkampf
-# Hitzeakklimatisierung ~6 Wochen vor dem Renntag: weeks_out → Anzahl Hitzeeinheiten in dieser Woche.
+# Hitzeakklimatisierung ~6 Wochen vor dem Renntag, nur mit der Einstellung heat_training (z. B. für ein Sommerrennen):
+# weeks_out → Anzahl Hitzeeinheiten in dieser Woche.
 # (weeks_out 5 = Woche, die 6 Wochen vor dem Renntag beginnt; Rennwoche selbst ohne neue Reize)
 HEAT_SESSIONS = {5: 3, 4: 3, 3: 4, 2: 4, 1: 3, 0: 1}
 
@@ -166,7 +197,7 @@ def week_info(settings: dict, day: date) -> dict:
             cycle = _cycle(settings, start, weeks_out, taper_len, n)
             if cycle:
                 info.update(cycle_week=cycle[0], recovery=cycle[1])
-        if weeks_out in HEAT_SESSIONS:
+        if weeks_out in HEAT_SESSIONS and settings.get("heat_training"):
             info.update(heat=True, heat_sessions=HEAT_SESSIONS[weeks_out])
     elif weeks_out is not None and -weeks_out <= TRANSITION_WEEKS:
         info["block"] = "transition"
@@ -180,7 +211,7 @@ def week_info(settings: dict, day: date) -> dict:
         volume *= RECOVERY_VOLUME if info["recovery"] else _load_step(info["cycle_week"], n)
     info.update(_cycle_number(settings, start, info["cycle_week"], n))
     info["block_name"] = BLOCK_NAMES[info["block"]]
-    info["focus"] = BLOCK_FOCUS[info["block"]]
+    info["focus"] = focus(info["block"], settings)
     info["week_hours"] = hours
     info["target_hours"] = round(hours * volume, 1)
     return info

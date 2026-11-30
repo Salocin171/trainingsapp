@@ -1,6 +1,6 @@
 """Workout-Vorlagen. Jede Vorlage baut Schritte für eine Gesamtdauer in Minuten.
 
-Intensitäten in % von FTP (Rad), % der Schwellengeschwindigkeit (Lauf) bzw. % der
+Intensitäten in % von FTP (Rad), % der Schwellengeschwindigkeit (Lauf, Rudern) bzw. % der
 CSS-Geschwindigkeit (Schwimmen). Kraft/Stabi und Dehnen/Yoga haben kein Intensitätsziel (0 %).
 Eigene Vorlagen: Funktion schreiben und in TEMPLATES eintragen.
 """
@@ -8,7 +8,7 @@ from typing import Callable, NamedTuple
 
 from .workouts import estimate_tss, intensity_factor, repeat, step
 
-ENDURANCE_SPORTS = ("swim", "ride", "run")
+ENDURANCE_SPORTS = ("swim", "ride", "run", "row")
 
 ZONES = {
     "ride": {"rec": (45, 55), "endu": (65, 75), "race": (70, 76), "tempo": (82, 88), "ss": (88, 93),
@@ -18,15 +18,19 @@ ZONES = {
     # Pause beim Schwimmen = stehen am Beckenrand → kein Ziel
     "swim": {"rec": (70, 78), "endu": (80, 88), "race": (88, 92), "tempo": (90, 94), "ss": (94, 97),
              "thr": (98, 102), "vo2": (103, 108), "open": (100, 105), "off": (0, 0)},
+    # Rudern in % der Schwellengeschwindigkeit (Split /500 m). Die Leistung steigt etwa mit der dritten Potenz der
+    # Geschwindigkeit – die Zonen liegen deshalb enger beieinander als beim Laufen.
+    "row": {"rec": (78, 84), "endu": (84, 90), "race": (96, 100), "tempo": (90, 94), "ss": (93, 97),
+            "thr": (98, 101), "vo2": (102, 106), "open": (102, 106), "off": (75, 80)},
 }
 # Intervalle je Sport: (Belastung min, Pause min, min. Wiederholungen, max. Wiederholungen)
 INTERVALS = {
-    "tempo": {"ride": (15, 5, 2, 4), "run": (12, 3, 2, 4), "swim": (6, 0.5, 3, 8)},
-    "sweetspot": {"ride": (12, 5, 2, 5), "run": (10, 3, 2, 5), "swim": (5, 0.5, 3, 8)},
-    "threshold": {"ride": (8, 4, 3, 6), "run": (6, 2, 3, 6), "swim": (4, 0.5, 4, 10)},
-    "vo2max": {"ride": (4, 4, 4, 7), "run": (3, 3, 4, 7), "swim": (1.5, 0.75, 6, 12)},
-    "openers": {"ride": (1, 3, 3, 4), "run": (1, 2, 3, 4), "swim": (0.75, 0.75, 4, 6)},
-    "race_pace": {"ride": (30, 5, 2, 5), "run": (15, 3, 2, 4), "swim": (8, 0.5, 2, 5)},
+    "tempo": {"ride": (15, 5, 2, 4), "run": (12, 3, 2, 4), "swim": (6, 0.5, 3, 8), "row": (12, 3, 2, 4)},
+    "sweetspot": {"ride": (12, 5, 2, 5), "run": (10, 3, 2, 5), "swim": (5, 0.5, 3, 8), "row": (10, 3, 2, 4)},
+    "threshold": {"ride": (8, 4, 3, 6), "run": (6, 2, 3, 6), "swim": (4, 0.5, 4, 10), "row": (8, 3, 3, 5)},
+    "vo2max": {"ride": (4, 4, 4, 7), "run": (3, 3, 4, 7), "swim": (1.5, 0.75, 6, 12), "row": (2, 2, 5, 8)},
+    "openers": {"ride": (1, 3, 3, 4), "run": (1, 2, 3, 4), "swim": (0.75, 0.75, 4, 6), "row": (1, 2, 3, 4)},
+    "race_pace": {"ride": (30, 5, 2, 5), "run": (15, 3, 2, 4), "swim": (8, 0.5, 2, 5), "row": (10, 3, 2, 4)},
 }
 
 
@@ -35,7 +39,7 @@ def _z(sport: str, name: str) -> tuple[float, float]:
 
 
 def _warm_cool(sport: str) -> tuple[int, int]:
-    return (10, 5) if sport == "swim" else (15, 10)
+    return (10, 5) if sport in ("swim", "row") else (15, 10)
 
 
 def _with_intervals(kind: str, zone: str):
@@ -134,6 +138,7 @@ SPORT_LIMITS = {
     ("endurance", "swim"): (30, 75), ("endurance", "run"): (30, 100),
     ("long", "swim"): (45, 90), ("long", "run"): (60, 150), ("long", "ride"): (90, 360),
     ("race_pace", "swim"): (40, 75), ("race_pace", "run"): (45, 120), ("race_pace", "ride"): (90, 300),
+    ("endurance", "row"): (30, 90), ("long", "row"): (60, 120), ("race_pace", "row"): (40, 90),
 }
 
 DESCRIPTIONS = {
@@ -153,6 +158,8 @@ DESCRIPTIONS = {
                 "Ruhig atmen, nichts erzwingen.",
 }
 SWIM_HINT = " Pausen am Beckenrand. Ziel in % der CSS-Geschwindigkeit."
+ROW_HINT = " Ziel in % der Schwellengeschwindigkeit (Split pro 500 m)."
+SPORT_HINT = {"swim": SWIM_HINT, "row": ROW_HINT}
 
 
 def limits(kind: str, sport: str) -> tuple[int, int]:
@@ -161,7 +168,7 @@ def limits(kind: str, sport: str) -> tuple[int, int]:
 
 
 def default_target(sport: str) -> str:
-    return {"ride": "power", "run": "pace", "swim": "pace"}.get(sport, "hr")
+    return {"ride": "power", "run": "pace", "swim": "pace", "row": "pace"}.get(sport, "hr")
 
 
 def build(kind: str, sport: str, minutes: int) -> dict:
@@ -170,7 +177,7 @@ def build(kind: str, sport: str, minutes: int) -> dict:
         sport = t.sports[0]
     lo, hi = limits(kind, sport)
     minutes = max(lo, min(hi, int(minutes)))
-    description = DESCRIPTIONS[kind] + (SWIM_HINT if sport == "swim" else "")
+    description = DESCRIPTIONS[kind] + SPORT_HINT.get(sport, "")
     workout = {
         "sport": sport,
         "name": t.name,

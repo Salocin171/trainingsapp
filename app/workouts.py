@@ -3,9 +3,9 @@
 Ein Workout ist ein dict:
     {
       "date": "2026-10-25",
-      "sport": "swim" | "ride" | "run" | "strength" (Stabi/Kraft) | "mobility" (Dehnen/Yoga) | "other",
+      "sport": "swim" | "ride" | "run" | "row" (Rudern) | "strength" (Stabi/Kraft) | "mobility" (Dehnen/Yoga) | "other",
       "name": "...", "description": "...",
-      "target": "power" | "pace" | "hr",   # % von FTP / Schwellentempo bzw. CSS / LTHR des Sports
+      "target": "power" | "pace" | "hr",   # % von FTP / Schwellentempo, CSS bzw. Ruder-Schwelle / LTHR des Sports
       "steps": [ Schritt, ... ],
       "status": "planned" | "done", "actual_tss": None,
       "sync": {"garmin": {...}, "intervals": {...}, "zwift": {...}}
@@ -22,7 +22,7 @@ import re
 from collections.abc import Iterator
 
 STEP_KINDS = ("warmup", "interval", "recovery", "steady", "cooldown")
-SPORTS = ("swim", "ride", "run", "strength", "mobility", "other")
+SPORTS = ("swim", "ride", "run", "row", "strength", "mobility", "other")
 # Ohne Intensitätsziel: TSS pauschal pro Stunde
 FLAT_TSS_PER_HOUR = {"strength": 40, "mobility": 10}
 TARGETS = ("power", "pace", "hr")
@@ -56,12 +56,18 @@ def total_duration(steps: list[dict]) -> int:
 
 
 def estimate_tss(workout: dict) -> float:
-    """TSS ≈ Σ Stunden × IF² × 100, IF = mittlere Zielintensität des Schritts."""
+    """TSS ≈ Σ Stunden × IF² × 100, IF = mittlere Zielintensität des Schritts.
+
+    Rudern nach Tempo: Die Leistung wächst etwa mit der dritten Potenz der Bootsgeschwindigkeit, deshalb
+    IF = (% der Schwellengeschwindigkeit)³ – 90 % Tempo entsprechen so ca. 73 % der Schwellenleistung."""
     if workout.get("sport") in FLAT_TSS_PER_HOUR:
         return round(total_duration(workout.get("steps", [])) / 3600 * FLAT_TSS_PER_HOUR[workout["sport"]], 1)
     tss = 0.0
+    rowing = workout.get("sport") == "row"
     for s in flatten(workout.get("steps", [])):
         intensity = (float(s.get("low", 0)) + float(s.get("high", s.get("low", 0)))) / 200
+        if rowing and step_target(workout, s) == "pace":
+            intensity **= 3
         tss += s.get("duration", 0) / 3600 * intensity**2 * 100
     return round(tss, 1)
 
@@ -73,7 +79,8 @@ def intensity_factor(workout: dict) -> float:
 
 # „8 km“, „8–10 km“, „9,5 km“, „3200 m“ im Namen – nicht „5×400 m“ (Teilstrecke einer Wiederholung)
 DISTANCE_IN_NAME = re.compile(r"(?<![\dx×.,])\s?(\d+(?:[.,]\d+)?)(?:\s*[–-]\s*(\d+(?:[.,]\d+)?))?\s*(km|m)\b", re.I)
-PACE_BASE = {"run": ("threshold_pace", 1000), "swim": ("css", 100)}  # Schwelle in s pro km bzw. 100 m
+# Schwelle in s pro km (Laufen), 100 m (Schwimmen) bzw. 500 m (Rudern)
+PACE_BASE = {"run": ("threshold_pace", 1000), "swim": ("css", 100), "row": ("row_pace", 500)}
 
 
 def distance_from_name(name: str | None) -> float | None:

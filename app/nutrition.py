@@ -12,6 +12,10 @@ Grundlage ist die geprüfte Kohlenhydrat-Logik aus dem Skill "tri-ernaehrung":
     Langer Lauf                               45–60 → 75–90 (letzte 12 Wochen)
     Lockerer Lauf                             0
     Schwimmen ab 75 min                       0–30
+    Rudern ab 90 min bzw. intensiv ab 75 min  30–60
+
+    Die Stufen "letzte 12 Wochen" gelten nur vor langen Wettkämpfen (races.is_long: Ironman, 70.3, Marathon,
+    Ultra, Radmarathon) – vor einem 10-km-Lauf braucht es kein Darmtraining.
 
     Vorher:  1–1,5 g/kg (locker), 1–2 g/kg (Intervalle), 2–3 g/kg (lange Radeinheit), 2–3 h vorher.
              Frühe Einheiten (Start vor 9 Uhr): 0,5–1 g/kg 60–90 min vorher, Vorabend KH-betont.
@@ -34,13 +38,15 @@ Startzeiten kommen aus dem Namen ("08:00 · Rad …").
 import re
 from datetime import date, timedelta
 
+from .races import is_long
 from .workouts import flatten, total_duration
 
 DEFAULT_WEIGHT = 75.0
-ENDURANCE = ("ride", "run", "swim")
-# Ab dieser Intensität (% der Schwelle) zählt ein Abschnitt als hart bzw. Sweet Spot/Tempo
-HARD = {"ride": 95, "run": 95}
-TEMPO = {"ride": 84, "run": 88}
+ENDURANCE = ("ride", "run", "swim", "row")
+# Ab dieser Intensität (% der Schwelle) zählt ein Abschnitt als hart bzw. Sweet Spot/Tempo.
+# Rudern in % der Geschwindigkeit: die Zonen liegen enger (siehe templates.ZONES).
+HARD = {"ride": 95, "run": 95, "row": 98}
+TEMPO = {"ride": 84, "run": 88, "row": 93}
 
 KIND_LABEL = {
     "race_pace": "Renntempo", "long": "Lange Einheit", "quality": "Intensive Einheit", "easy": "Lockere Einheit",
@@ -110,14 +116,14 @@ def classify(workout: dict) -> str:
             tempo += s.get("duration", 0)
     if hard >= 6 * 60 or tempo >= 20 * 60:
         return "quality"
-    if (sport == "ride" and minutes >= 150) or (sport == "run" and minutes >= 80):
+    if (sport == "ride" and minutes >= 150) or (sport == "run" and minutes >= 80) or (sport == "row" and minutes >= 90):
         return "long"
     return "easy"
 
 
 def is_key_session(workout: dict) -> bool:
-    """Qualitätseinheit, vor der die Speicher voll sein sollen (Rad/Lauf: intensiv, lang oder Renntempo)."""
-    return workout.get("sport") in ("ride", "run") and classify(workout) in ("quality", "long", "race_pace")
+    """Qualitätseinheit, vor der die Speicher voll sein sollen (Rad/Lauf/Rudern: intensiv, lang oder Renntempo)."""
+    return workout.get("sport") in ("ride", "run", "row") and classify(workout) in ("quality", "long", "race_pace")
 
 
 def weeks_to_race(day: date, settings: dict) -> float | None:
@@ -167,6 +173,10 @@ def during_rate(workout: dict, kind: str, weeks: float | None, key_session_follo
         if minutes >= 75:
             return 0, 30, "Lange Schwimmeinheit: z. B. Iso am Beckenrand."
         return 0, 0, "Kurze Schwimmeinheit: keine Verpflegung nötig."
+    if sport == "row":
+        if kind == "long" or (kind in ("quality", "race_pace") and minutes > 75):
+            return 30, 60, "Lange Rudereinheit: Iso oder Gel in den Pausen."
+        return 0, 0, "Bis 90 min Rudern: keine Verpflegung nötig."
     return 0, 0, ""
 
 
@@ -249,6 +259,7 @@ def plan(workout: dict, settings: dict, day_workouts: list[dict] | None = None,
     hours = seconds / 3600
     day = date.fromisoformat(workout["date"]) if workout.get("date") else date.today()
     weeks = weeks_to_race(day, settings)
+    race_weeks = weeks if is_long(settings.get("race_type")) else None  # Rennphase-Stufen nur vor langen Rennen
     start = start_time(workout)
     start_min = _minutes_of_day(start)
     later = _later_same_day(workout, day_workouts)
@@ -287,7 +298,7 @@ def plan(workout: dict, settings: dict, day_workouts: list[dict] | None = None,
         before["hint"] = "Keine besondere Verpflegung nötig."
 
     # --- während
-    lo, hi, why = during_rate(workout, kind, weeks, key_follows)
+    lo, hi, why = during_rate(workout, kind, race_weeks, key_follows)
     during: dict = {"carbs": _q(lo, hi, "g/h") if endurance else None, "fluid": None, "protein": None,
                     "timing": "", "hint": why, "total": None}
     if endurance and hi:
@@ -357,7 +368,7 @@ def plan(workout: dict, settings: dict, day_workouts: list[dict] | None = None,
     elif rate >= 60:
         notes.append("Ab 60 g/h Glukose und Fruktose kombinieren (Mehrfach-Kohlenhydrat-Produkte).")
     if sport == "ride" and kind in ("long", "race_pace") and phases["during"]["source"] == "calc":
-        notes.append(_gut_training_rate(weeks)[2])
+        notes.append(_gut_training_rate(race_weeks)[2])
     if endurance and hours >= 2:
         notes.append("Natrium: Bedarf ist sehr individuell – ein Schweißtest sagt mehr als Pauschalwerte.")
     if endurance and hours >= 1 and not sweat:

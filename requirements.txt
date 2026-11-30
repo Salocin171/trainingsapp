@@ -6,4 +6,5 @@ pytest>=8
 mcp>=2.3
 icalendar>=6
 recurring-ical-events>=3
+fitdecode>=0.10  # FIT-Dateien (Polar, Suunto, Coros, Wahoo …) lesen
 tzdata; sys_platform == "win32"  # Zeitzonen (Europe/Berlin) – Windows bringt keine mit

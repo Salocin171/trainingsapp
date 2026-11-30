@@ -15,6 +15,7 @@ import re
 from .. import config
 from ..templates import circuit_exercises, circuit_for
 from ..workouts import flatten, repeat, step_target
+from .maccal import step_lines
 
 SPORT_TYPES = {
     "run": {"sportTypeId": 1, "sportTypeKey": "running"},
@@ -23,6 +24,7 @@ SPORT_TYPES = {
     "swim": {"sportTypeId": 4, "sportTypeKey": "swimming"},
     "strength": {"sportTypeId": 5, "sportTypeKey": "strength_training"},
     "mobility": {"sportTypeId": 3, "sportTypeKey": "other"},  # Dehnen/Yoga als "Sonstiges"
+    "row": {"sportTypeId": 3, "sportTypeKey": "other"},       # Rudern als "Sonstiges" (Tempo-Ziele siehe _target)
 }
 STEP_TYPES = {
     "warmup": {"stepTypeId": 1, "stepTypeKey": "warmup"},
@@ -119,7 +121,7 @@ def login_mfa(code: str) -> dict:
 
 
 def lthr_for(sport: str, settings: dict) -> float:
-    return settings["lthr_ride"] if sport == "ride" else settings["lthr_run"]
+    return settings["lthr_ride"] if sport == "ride" else settings["lthr_row"] if sport == "row" else settings["lthr_run"]
 
 
 def threshold_speed(sport: str, settings: dict) -> float:
@@ -131,6 +133,10 @@ def _target(workout: dict, s: dict, settings: dict) -> dict:
     target, sport = step_target(workout, s), workout.get("sport")
     low, high = float(s.get("low", 0)) / 100, float(s.get("high", s.get("low", 0))) / 100
     if sport in ("strength", "mobility") or not low:
+        return {"targetType": TARGET_TYPES["none"]}
+    if sport == "row" and target != "hr":
+        # Rudern geht als "Sonstiges" an Garmin – ein Split pro 500 m lässt sich dort nicht vorgeben,
+        # das Ziel steht in der Beschreibung (Puls-Ziele funktionieren)
         return {"targetType": TARGET_TYPES["none"]}
     if target == "power":
         values = (low * settings["ftp"], high * settings["ftp"])
@@ -208,12 +214,20 @@ def _steps(workout: dict, steps: list[dict], settings: dict, counter: list[int])
     return out
 
 
+def _description(workout: dict, settings: dict) -> str:
+    """Beschreibung; beim Rudern mit dem Ablauf samt Split pro 500 m, weil Garmin dafür kein Ziel kennt."""
+    text = workout.get("description", "")
+    if workout.get("sport") == "row" and workout.get("steps"):
+        text = "\n\n".join(x for x in (text, "\n".join(step_lines(workout, workout["steps"], settings))) if x)
+    return text
+
+
 def to_garmin_json(workout: dict, settings: dict) -> dict:
     sport = SPORT_TYPES.get(workout.get("sport", "other"), SPORT_TYPES["other"])
     steps = circuit_steps(workout) or workout.get("steps", [])
     return {
         "workoutName": workout.get("name", "Workout")[:80],
-        "description": workout.get("description", ""),
+        "description": _description(workout, settings),
         "sportType": sport,
         "estimatedDurationInSecs": sum(int(s["duration"]) for s in flatten(steps)),
         "workoutSegments": [{
@@ -245,6 +259,8 @@ def remove(workout: dict) -> None:
 # --- Import erledigter Aktivitäten ----------------------------------------
 
 def _sport(type_key: str) -> str:
+    if "rowing" in type_key:  # rowing, indoor_rowing – vor "run" prüfen
+        return "row"
     if "swim" in type_key:
         return "swim"
     if any(k in type_key for k in ("cycling", "biking", "ride")):
@@ -266,7 +282,7 @@ def activity_tss(a: dict, settings: dict, sport: str = "") -> float:
     hours = seconds / 3600
     if a.get("normPower") and settings.get("ftp"):
         return hours * (a["normPower"] / settings["ftp"]) ** 2 * 100
-    if a.get("averageHR") and sport in ("ride", "run", "swim"):
+    if a.get("averageHR") and sport in ("ride", "run", "swim", "row"):
         return hours * (a["averageHR"] / lthr_for(sport, settings)) ** 2 * 100
     return hours * 50
 

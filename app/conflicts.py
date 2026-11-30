@@ -43,8 +43,10 @@ def race_list(settings: dict, b_c_races: list[dict]) -> list[dict]:
     return a + list(b_c_races)
 
 
-def check(workouts: list[dict], race_list_: list[dict], today: date) -> list[dict]:
-    """→ [{workout_id, date, sport, name, race, phase, problem, action: update|delete, proposal}]"""
+def check(workouts: list[dict], race_list_: list[dict], today: date, rides: bool = True) -> list[dict]:
+    """→ [{workout_id, date, sport, name, race, phase, problem, action: update|delete, proposal}]
+
+    rides: fährt der Nutzer auch Rad? Sonst wird ein Lauf in der Laufpause gestrichen statt zu lockerem Rad."""
     out = []
     by_day = {}
     for w in workouts:
@@ -78,7 +80,7 @@ def check(workouts: list[dict], race_list_: list[dict], today: date) -> list[dic
             same_day_ride = any(x.get("sport") == "ride" and x is not w for x in by_day.get(w["date"], []))
             if sport == "run" and days <= e["no_run"]:
                 found = ("Laufpause", f"Laufpause nach dem Wettkampf (Tag {days}/{e['no_run']}).",
-                         *(("delete", None) if same_day_ride else
+                         *(("delete", None) if same_day_ride or not rides else
                            ("update", _replacement(w, "recovery", "ride", min(max(minutes, 30), 60), r))))
             elif days <= e["rest"]:
                 if sport == "strength":

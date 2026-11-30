@@ -1,11 +1,12 @@
-"""intervals.icu: Brücke zu Wahoo (und optional Garmin/Zwift).
+"""intervals.icu: Brücke zu Uhren ohne eigene Anbindung (Polar, Suunto, Coros, Wahoo …).
 
-intervals.icu überträgt geplante Workouts automatisch an Wahoo, wenn dort
-unter Settings → Connections "Wahoo" verbunden und "Upload planned workouts"
-aktiv ist. Der Bolt lädt sie dann beim nächsten Sync.
+- Aktivitäten: intervals.icu holt sie von der verbundenen Uhr, die App lädt sie von dort (import_activities).
+- Geplante Workouts: intervals.icu überträgt sie an Wahoo (und je nach Hersteller weitere Geräte), wenn dort unter
+  Settings → Connections das Gerät verbunden und "Upload planned workouts" aktiv ist.
 
-API-Schlüssel: intervals.icu → Settings → Developer Settings → API Key.
-In .env eintragen: INTERVALS_API_KEY=... und INTERVALS_ATHLETE_ID=i12345
+API-Schlüssel: intervals.icu → Settings → Developer Settings → API Key, Athleten-ID (i12345) steht daneben.
+Eintragen in den Einstellungen der App (intervals_api_key / intervals_athlete_id) oder in .env
+(INTERVALS_API_KEY=..., INTERVALS_ATHLETE_ID=i12345); die Einstellungen haben Vorrang.
 """
 from datetime import date, timedelta
 
@@ -15,19 +16,32 @@ from .. import config
 from ..workouts import fmt_duration, step_target
 
 BASE = "https://intervals.icu/api/v1"
-SPORT = {"ride": "Ride", "run": "Run", "swim": "Swim", "strength": "WeightTraining", "mobility": "Yoga",
-         "other": "Workout"}
+SPORT = {"ride": "Ride", "run": "Run", "swim": "Swim", "row": "Rowing", "strength": "WeightTraining",
+         "mobility": "Yoga", "other": "Workout"}
 TARGET_SUFFIX = {"power": "", "pace": " Pace", "hr": " LTHR"}
 
 
-def is_connected() -> bool:
-    return bool(config.INTERVALS_API_KEY and config.INTERVALS_ATHLETE_ID)
+def credentials(settings: dict | None = None) -> tuple[str, str]:
+    """(API-Key, Athleten-ID): aus den Einstellungen, sonst aus .env."""
+    if settings is None:
+        from .. import db  # erst hier: die Sync-Module brauchen die Datenbank sonst nicht
+        settings = db.get_settings()
+    key = (settings.get("intervals_api_key") or "").strip() or config.INTERVALS_API_KEY
+    athlete = (settings.get("intervals_athlete_id") or "").strip() or config.INTERVALS_ATHLETE_ID
+    return key, athlete
 
 
-def _http() -> httpx.Client:
-    if not is_connected():
-        raise RuntimeError("intervals.icu nicht konfiguriert (INTERVALS_API_KEY / INTERVALS_ATHLETE_ID in .env).")
-    return httpx.Client(base_url=BASE, auth=("API_KEY", config.INTERVALS_API_KEY), timeout=20)
+def is_connected(settings: dict | None = None) -> bool:
+    return all(credentials(settings))
+
+
+def _http(settings: dict | None = None) -> tuple[httpx.Client, str]:
+    """(Client, Athleten-ID)."""
+    key, athlete = credentials(settings)
+    if not (key and athlete):
+        raise RuntimeError("intervals.icu ist nicht eingerichtet – API-Key und Athleten-ID unter Einstellungen → "
+                           "Uhr & Geräte eintragen.")
+    return httpx.Client(base_url=BASE, auth=("API_KEY", key), timeout=20), athlete
 
 
 def _line(s: dict, workout: dict) -> str:
@@ -71,8 +85,9 @@ def push(workout: dict, settings: dict) -> dict:
         "description": to_text(workout),
     }
     existing = (workout.get("sync") or {}).get("intervals", {}).get("event_id")
-    with _http() as h:
-        path = f"/athlete/{config.INTERVALS_ATHLETE_ID}/events"
+    client, athlete = _http(settings)
+    with client as h:
+        path = f"/athlete/{athlete}/events"
         r = h.put(f"{path}/{existing}", json=payload) if existing else h.post(path, json=payload)
         if existing and r.status_code == 404:
             r = h.post(path, json=payload)
@@ -83,17 +98,20 @@ def push(workout: dict, settings: dict) -> dict:
 def remove(workout: dict) -> None:
     event_id = (workout.get("sync") or {}).get("intervals", {}).get("event_id")
     if event_id and is_connected():
-        with _http() as h:
-            h.delete(f"/athlete/{config.INTERVALS_ATHLETE_ID}/events/{event_id}")
+        client, athlete = _http()
+        with client as h:
+            h.delete(f"/athlete/{athlete}/events/{event_id}")
 
 
 def import_activities(settings: dict, days: int = 120) -> list[dict]:
     params = {"oldest": (date.today() - timedelta(days=days)).isoformat(), "newest": date.today().isoformat()}
-    with _http() as h:
-        r = h.get(f"/athlete/{config.INTERVALS_ATHLETE_ID}/activities", params=params)
+    client, athlete = _http(settings)
+    with client as h:
+        r = h.get(f"/athlete/{athlete}/activities", params=params)
         r.raise_for_status()
     sport_map = {"Ride": "ride", "VirtualRide": "ride", "GravelRide": "ride", "MountainBikeRide": "ride",
-                 "Run": "run", "VirtualRun": "run", "TrailRun": "run", "Swim": "swim", "OpenWaterSwim": "swim",
+                 "EBikeRide": "ride", "Run": "run", "VirtualRun": "run", "TrailRun": "run", "Swim": "swim",
+                 "OpenWaterSwim": "swim", "Rowing": "row", "VirtualRow": "row",
                  "WeightTraining": "strength", "Yoga": "mobility", "Pilates": "mobility"}
     return [{
         "id": f"intervals:{a['id']}",

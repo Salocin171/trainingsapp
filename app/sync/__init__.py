@@ -3,7 +3,7 @@ from . import garmin, intervals, maccal, zwift
 
 TARGETS = {
     "garmin": garmin,       # → Garmin-Uhr / -Radcomputer (über Garmin-Connect-Kalender)
-    "intervals": intervals, # → Wahoo (über intervals.icu)
+    "intervals": intervals, # → Wahoo u. a. (über intervals.icu); liefert auch Aktivitäten von Polar, Suunto, Coros …
     "zwift": zwift,         # → Zwift (lokale .zwo-Datei)
     "calendar": maccal,     # → Kalender-App des Macs (iCloud, Outlook … – je nach gewähltem Kalender)
 }
@@ -23,5 +23,5 @@ def status(settings: dict) -> dict:
         zwift_ok = zwift.workouts_dir(settings.get("zwift_dir", "")).is_dir()
     except RuntimeError:
         zwift_ok = False
-    return {"garmin": garmin.is_connected(), "intervals": intervals.is_connected(), "zwift": zwift_ok,
+    return {"garmin": garmin.is_connected(), "intervals": intervals.is_connected(settings), "zwift": zwift_ok,
             "calendar": maccal.is_connected(settings)}

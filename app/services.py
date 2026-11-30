@@ -10,8 +10,8 @@ Services kennen kein HTTP. Erwartbare Fehler werfen sie als ServiceError (→ 40
 """
 from datetime import date, datetime, timedelta
 
-from . import (analysis, availability, compliance, conflicts, db, feedback, laps, nutrition, periodization,
-               plan_import, plan_prompt, recommend, volume)
+from . import (activity_files, analysis, availability, compliance, conflicts, db, feedback, laps, nutrition,
+               periodization, plan_import, plan_prompt, recommend, volume)
 from .load import compute_series, daily_tss
 from .sync import TARGETS, supports
 from .sync import status as sync_status
@@ -107,7 +107,8 @@ def calendar(start: str, end: str) -> dict:
     workouts = db.list_workouts(start, end)
     activities = db.list_activities(start, end)
     rating, unplanned, links = compliance.evaluate(workouts, activities, today, settings)
-    clash = {c["workout_id"]: c for c in conflicts.check(workouts, conflicts.race_list(settings, b_c_races), today)}
+    clash = {c["workout_id"]: c for c in conflicts.check(workouts, conflicts.race_list(settings, b_c_races), today,
+                                                         recommend.has_sport(settings, "ride"))}
     races = [{"name": settings["goal_name"] or "Wettkampf", "date": settings["goal_date"], "priority": "A"}] \
         if settings.get("goal_date") else []
     races += b_c_races
@@ -223,7 +224,10 @@ def recommendations(horizon: int) -> dict:
     races = db.list_races()
     return {
         "status": recommend.analyze(full_series, activities, wellness, settings, today, fb, races),
-        "days": recommend.plan_days(settings, today, state, workouts, activities, wellness, horizon, fb, races),
+        # Vorschläge abgeschaltet (Einstellung "suggestions"): Zustand, Block und Warnungen bleiben
+        "days": recommend.plan_days(settings, today, state, workouts, activities, wellness, horizon, fb, races)
+        if settings.get("suggestions", True) else [],
+        "suggestions": bool(settings.get("suggestions", True)),
     }
 
 
@@ -231,11 +235,13 @@ def recommendations(horizon: int) -> dict:
 
 def current_conflicts() -> list[dict]:
     today = date.today()
-    race_list = conflicts.race_list(db.get_settings(), db.list_races())
+    settings = db.get_settings()
+    race_list = conflicts.race_list(settings, db.list_races())
     if not race_list:
         return []
     last = max(date.fromisoformat(r["date"]) for r in race_list) + timedelta(days=30)  # inkl. Erholung danach
-    return conflicts.check(db.list_workouts(today.isoformat(), last.isoformat()), race_list, today)
+    return conflicts.check(db.list_workouts(today.isoformat(), last.isoformat()), race_list, today,
+                           recommend.has_sport(settings, "ride"))
 
 
 def apply_conflicts(workout_ids: list[int]) -> dict:
@@ -364,6 +370,44 @@ def import_activities(source: str, days: int) -> int:
     except Exception as e:  # noqa: BLE001
         raise ExternalError(f"Import fehlgeschlagen: {e}") from e
     return count
+
+
+def import_file(filename: str, data: bytes, sport: str = "") -> dict:
+    """FIT/GPX/TCX-Datei als Aktivität speichern (für Uhren ohne direkte Anbindung)."""
+    if sport and sport not in activity_files.SPORT_NAMES:
+        raise ServiceError(f"Unbekannte Sportart: {sport}")
+    try:
+        activity = activity_files.parse_file(filename, data, db.get_settings(), sport)
+    except activity_files.FileError as e:
+        raise ServiceError(f"{filename}: {e}") from None
+    db.undelete_activity(activity["id"])  # bewusst erneut hochgeladen
+    db.upsert_activities([activity])
+    return activity
+
+
+def add_manual_activity(values: dict) -> dict:
+    """Einheit von Hand eintragen; RPE, Befinden und Notiz landen im Feedback (fließen in die Vorschläge ein)."""
+    try:
+        activity = activity_files.manual(values, db.get_settings())
+    except activity_files.FileError as e:
+        raise ServiceError(str(e)) from None
+    db.upsert_activities([activity])
+    fb = {k: values.get(k) for k in ("rpe", "feel", "note") if values.get(k) not in (None, "")}
+    if fb:
+        db.save_feedback(activity["id"], fb)
+    return activity
+
+
+def setup_intervals(api_key: str, athlete_id: str) -> dict:
+    """intervals.icu-Zugang prüfen (eine Abfrage der heutigen Aktivitäten) und in den Einstellungen speichern."""
+    settings = {"intervals_api_key": api_key.strip(), "intervals_athlete_id": athlete_id.strip()}
+    if not all(settings.values()):
+        raise ServiceError("API-Key und Athleten-ID eintragen.")
+    try:
+        TARGETS["intervals"].import_activities(settings, days=0)
+    except Exception as e:  # noqa: BLE001
+        raise ServiceError(f"intervals.icu hat den Zugang abgelehnt – API-Key und Athleten-ID prüfen ({e}).") from None
+    return db.save_settings(settings)
 
 
 def refresh_settings_from_garmin() -> dict:
