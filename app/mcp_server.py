@@ -182,7 +182,10 @@ def _flat(steps):
 def get_analysis(section: str = "all") -> dict:
     """Auswertungen. section: 'metrics' (Garmin: Trainingsstatus, VO2max, Endurance Score, Hitzeanpassung,
     Renn-Prognosen, FTP-Verlauf), 'power' (Leistungskurve + FTP-Schätzungen), 'efficiency' (Leistung bzw. Tempo bei
-    Referenzpuls, Rad/Laufen mit Trend, letzte 10 Werte), 'zones' (Zeit in Pulszonen pro Woche) oder 'all'."""
+    Referenzpuls, Rad/Laufen mit Trend, letzte 10 Werte), 'zones' (Zeit in Pulszonen pro Woche),
+    'fitness' (CTL/ATL/TSB heute, Rampe, Höchstwert, Prognose aus geplanten Workouts für jeden Wettkampf, Wochenwerte
+    der letzten 26 Wochen und der Prognose), 'volume' (Stunden/km/TSS je Sport für 12 Wochen, 12 Monate, alle Jahre;
+    dieses Jahr gegen das Vorjahr zum selben Datum), 'records' (Bestleistungen aller Zeit je Sport) oder 'all'."""
     d = _api("GET", "/api/analysis")
     out = {
         "metrics": d.get("garmin"),
@@ -194,7 +197,45 @@ def get_analysis(section: str = "all") -> dict:
     }
     if out["metrics"]:
         out["metrics"].pop("vo2max_series", None)
+    out.update(_long_term(d))
     return out if section == "all" else {section: out[section]}
+
+
+def _long_term(d: dict) -> dict:
+    """Fitness-Verlauf, Umfang und Rekorde knapp (ohne Tagesreihen – spart Tokens)."""
+    f = d["fitness"]
+    series = f["series"]
+    today = next((i for i, p in enumerate(series) if p["date"] == f["today"]), len(series) - 1)
+    weekly = [{k: p[k] for k in ("date", "ctl", "atl", "tsb", "forecast")}
+              for p in series[max(0, today - 26 * 7)::7]] + ([{k: series[-1][k] for k in ("date", "ctl", "atl", "tsb", "forecast")}]
+                                                             if series[-1]["forecast"] else [])
+    fitness = {k: f[k] for k in ("current", "ramp", "ramp_risk", "peak", "planned_until", "planned_tss", "races")}
+
+    def period(p: dict) -> dict:
+        return {"label": p["label"], "start": p["start"], "hours": round(p["total"]["seconds"] / 3600, 1),
+                "tss": p["total"]["tss"], "count": p["total"]["count"],
+                "by_sport": {s: {"hours": round(v["seconds"] / 3600, 1), "km": round(v["meters"] / 1000, 1), "tss": v["tss"]}
+                             for s, v in p["sports"].items()}}
+
+    yc = d["year_compare"]
+    compare = {"years": yc["years"], "to_same_day": {k: {"hours": [round(x / 3600, 1) for x in v["seconds"]],
+                                                           "km": [round(x / 1000) for x in v["meters"]], "tss": v["tss"]}
+                                                       for k, v in yc["to_date"].items()}}
+
+    def best(entries: list, key: str) -> dict | None:
+        return {k: entries[0][k] for k in ("date", "name", key)} if entries else None
+
+    records = {}
+    for sport, r in d["records"]["all"]["sports"].items():
+        records[sport] = {"longest_s": best(r["longest"], "seconds"), "farthest_m": best(r["farthest"], "meters"),
+                          "max_tss": best(r["max_tss"], "tss"),
+                          "best_by_distance_s": {b["label"]: best(b["entries"], "seconds") for b in r["best_distances"]},
+                          "power_w": {p["label"]: best(p["entries"], "watts") for p in r.get("power", [])}}
+    return {"fitness": {**fitness, "weekly": weekly},
+            "volume": {u: [period(p) for p in d["volume"][u]] for u in ("week", "month", "year")} | {"year_compare": compare},
+            "records": {"by_sport": records, "peak_ctl": d["records"]["all"]["peak_ctl"],
+                        "best_week": {k: v[0] if v else None for k, v in d["records"]["all"]["best_week"].items()},
+                        "note": "best_by_distance: Ø-Tempo ganzer Einheiten bis 10 % länger, auf die Strecke umgerechnet"}}
 
 
 @server.tool(annotations=READ)

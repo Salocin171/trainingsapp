@@ -128,7 +128,24 @@ Danach: …“, gelten dessen Zahlen. Regeln in [`app/nutrition.py`](../app/nutr
 - **Doppelte Aktivität löschen**: Klick auf eine Aktivität → **Aktivität löschen**, z. B. wenn Zwift dieselbe Einheit
   zusätzlich zur Uhr zu Garmin hochgeladen hat. Sie verschwindet aus Kalender, Belastung und Analysen und kommt beim
   nächsten Import nicht wieder; bei Garmin selbst bleibt sie bestehen.
-- **Analyse** (Knopf oben):
+- **Analyse** (Knopf oben), Rechnungen in [`app/reports.py`](../app/reports.py) und [`app/analysis.py`](../app/analysis.py):
+  - *Fitness*: Fitness (CTL), Ermüdung (ATL) und Form (TSB) wie im Performance Management Chart von TrainingPeaks, über
+    3 Monate, 6 Monate, 1 Jahr oder die ganze Historie. Ab heute gestrichelt die **Prognose**: der geschätzte TSS der
+    geplanten (noch nicht erledigten) Workouts, bis zum letzten geplanten Workout bzw. zum nächsten Wettkampf
+    (höchstens ein Jahr); Tage ohne Workout zählen als Ruhetag, Vorschläge nicht. Senkrechte Linien markieren A-, B- und
+    C-Wettkämpfe; Kacheln und Tabelle zeigen Fitness und Form am Wettkampftag. Die Form steht in Bereichen nach Joe
+    Friel (`load.FORM_ZONES`): über +25 Übergang, +5 bis +25 frisch, −10 bis +5 neutral, −30 bis −10 produktiv, darunter
+    Risiko. **Rampe** = Fitness heute minus vor 7 Tagen, bewertet wie in der Seitenleiste (`periodization.RAMP_RISK`).
+    Fadenkreuz mit allen Werten des Tages (auch per Tastatur: Diagramm fokussieren, ← →).
+  - *Umfang*: Zeit, Strecke oder TSS je Sport als gestapelte Balken für die letzten 12 Wochen, 12 Monate oder alle Jahre,
+    darunter als Tabelle. **Jahresvergleich**: kumuliert dieses Jahr gegen das Vorjahr, Tag für Tag, gesamt oder je
+    Sport; die Kacheln vergleichen bis zum selben Kalendertag. Es zählen importierte Aktivitäten und von Hand als
+    erledigt markierte Workouts ohne Aktivität am selben Tag (mit geplanter Dauer).
+  - *Rekorde* (alle Zeit, letzte 365 Tage oder dieses Jahr): höchste Fitness, größte Woche (Stunden und TSS), je Sport
+    längste und weiteste Einheit und höchster TSS, schnellstes Ø-Tempo über Standardstrecken (`reports.BEST_DISTANCES`,
+    z. B. 5 km bis Marathon) und beim Rad die beste Leistung über 5 s bis 60 min. Weil keine Sekundendaten vorliegen,
+    zählen für eine Strecke Einheiten, die 2 % kürzer bis 10 % länger waren, mit dem Ø-Tempo der ganzen Einheit auf die
+    Strecke umgerechnet; Wettkämpfe (Garmin) sind markiert. Je Wert die besten drei.
   - *Kennzahlen* von Garmin: Trainingsstatus, VO2max, Endurance Score, Hitzeanpassung, Renn-Prognosen,
     FTP-/VO2max-Verlauf (6 h zwischengespeichert, „↻ Garmin“ lädt neu).
   - *Leistungskurve* 90 vs. 365 Tage mit FTP-Schätzungen (95 % von 20 min, Critical Power, 60 min).
@@ -137,8 +154,29 @@ Danach: …“, gelten dessen Zahlen. Regeln in [`app/nutrition.py`](../app/nutr
   - *Renntag*: Zielwerte, Zeiten und Verpflegung je Disziplin (Annahmen in `RACE_DEFAULTS`,
     [`app/static/js/raceday.js`](../app/static/js/raceday.js)).
 
-Alle Analysen nutzen die Garmin-Zusammenfassungen der Aktivitäten (Puls, NP, Zonen, Bestleistungen) – Sekundendaten
-werden nicht geladen.
+Alle Analysen nutzen die Zusammenfassungen der Aktivitäten (Dauer, Strecke, TSS, Puls, NP, Zonen, Bestleistungen) –
+Sekundendaten werden nicht geladen. Fitness, Umfang und Rekorde funktionieren mit jeder Quelle (Garmin, intervals.icu,
+Datei, von Hand); Kennzahlen, Leistungskurve und Zonen brauchen Garmin-Daten, die Effizienz rechnet mit Puls und
+Leistung bzw. Tempo und wird mit Garmin-Daten am genauesten.
+
+## Datensicherung und Datenschutz
+
+*Einstellungen → Daten & Datenschutz* ([`app/backup.py`](../app/backup.py)):
+
+- **Sicherung herunterladen**: eine JSON-Datei (`trainingsapp-sicherung-JJJJ-MM-TT.json`) mit allen Tabellen der
+  Datenbank, auch solchen, die spätere Versionen ergänzen. Ohne Zugangsdaten (`backup.SECRET_SETTINGS`:
+  intervals.icu-Schlüssel und iCal-Links); die Garmin-Anmeldung liegt ohnehin außerhalb der Datenbank.
+- **Wiederherstellen**: Die App prüft die Datei (Format, Version, Spalten, JSON-Inhalte) und zeigt in einer Rückfrage,
+  was in der Sicherung steht und was jetzt auf dem Computer liegt. Erst nach „Daten ersetzen“ legt sie eine Kopie der
+  jetzigen Datenbank unter `data/backups/vor-wiederherstellung-….db` an (die letzten fünf bleiben) und ersetzt in einer
+  Transaktion jede Tabelle der Sicherung – schlägt etwas fehl, bleibt alles, wie es war. Zugangsdaten dieses Computers
+  bleiben; Tabellen, die die Sicherung nicht kennt, bleiben unverändert; Sicherungen aus einer neueren Version lehnt
+  die App mit Hinweis aufs Update ab.
+- **Datenschutz**: Der Server hört nur auf `127.0.0.1`, es gibt kein Konto und keine Nutzungsstatistik. Nach außen geht
+  nur, was eingerichtet ist (Garmin, intervals.icu, iCal-Links, Kalender-App, Zwift-Ordner), dazu alle 30 Minuten die
+  Update-Prüfung bei GitHub (`git fetch`, ohne Trainingsdaten).
+
+Die **Hilfe** (Knopf **?** oben rechts) erklärt die ersten Schritte und die Begriffe TSS, CTL, ATL, TSB und Schwellen.
 
 ## Saisonplanung und Wettkämpfe
 

@@ -24,6 +24,14 @@ def test_mcp_server_tools(tmp_path, monkeypatch):
     monkeypatch.setattr(mcp_server, "_api", fake_api)
     call = lambda name, args: json.loads(asyncio.run(mcp_server.server.call_tool(name, args)).content[0].text)  # noqa: E731
 
+    from datetime import date
+    db.upsert_activities([{"id": "file:a", "date": date.today().isoformat(), "sport": "run", "name": "Lauf", "duration": 3000,
+                           "tss": 50, "distance": 10000, "metrics": {}}])
+    analysis = call("get_analysis", {"section": "all"})
+    assert analysis["records"]["by_sport"]["run"]["best_by_distance_s"]["10 km"]["seconds"] == 3000
+    assert {"current", "weekly", "races"} <= set(analysis["fitness"]) and "year_compare" in analysis["volume"]
+    assert set(call("get_analysis", {"section": "volume"})) == {"volume"}
+
     tools = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
     assert {"get_status", "get_calendar", "create_workout", "import_plan", "set_activity_feedback"} <= tools
 
