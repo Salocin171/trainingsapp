@@ -42,13 +42,15 @@ def compute_series(tss_by_day: dict[str, float], start: date, end: date) -> list
     return series
 
 
+# Form-Bereiche nach TSB (Joe Friel / TrainingPeaks): untere Grenze, Schlüssel, Kurzname, Beschreibung
+FORM_ZONES = [
+    (25, "transition", "Übergang", "Sehr frisch – Fitness geht zurück"),
+    (5, "fresh", "Frisch", "Frisch – gut für Wettkämpfe"),
+    (-10, "neutral", "Neutral", "Neutral"),
+    (-30, "productive", "Produktiv", "Produktives Training"),
+    (None, "risk", "Risiko", "Überlastungsrisiko"),
+]
+
+
 def form_label(tsb: float) -> str:
-    if tsb > 25:
-        return "Sehr frisch – Fitness geht zurück"
-    if tsb > 5:
-        return "Frisch – gut für Wettkämpfe"
-    if tsb > -10:
-        return "Neutral"
-    if tsb > -30:
-        return "Produktives Training"
-    return "Überlastungsrisiko"
+    return next(text for low, _, _, text in FORM_ZONES if low is None or tsb > low)

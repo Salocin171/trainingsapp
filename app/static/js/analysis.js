@@ -1,19 +1,21 @@
-// Analyse-Dialog: Garmin-Kennzahlen, Leistungskurve, Effizienz, Pulszonen und Renntag.
+// Analyse-Dialog: Fitness-Verlauf, Umfang, Rekorde, Garmin-Kennzahlen, Leistungskurve, Effizienz, Pulszonen und Renntag.
 import { $, api, state } from "./core.js";
 import { chart, tile } from "./charts.js";
 import { escapeHtml, fmtDate, fmtDuration, fmtMin, fmtTime, isoWeek, secToPace } from "./format.js";
 import { ZONE_COLORS } from "./labels.js";
 import { bindRaceTab, raceTab } from "./raceday.js";
+import { bindFitnessTab, fitnessTab } from "./analysis-fitness.js";
+import { bindRecordsTab, bindVolumeTab, recordsTab, volumeTab } from "./analysis-reports.js";
 
 const analysisDialog = $("#analysis-dialog");
 let data = null;          // letzte Antwort von /api/analysis
-let tab = "metrics";      // zuletzt gewählter Reiter
+let tab = "fitness";      // zuletzt gewählter Reiter
 
 async function openAnalysis(refresh = false) {
   // Renntag-Planung rechnet Schwimmen, Rad und Laufen – nur beim Triathlon
   const raceTabButton = analysisDialog.querySelector('[data-tab="race"]');
   raceTabButton.hidden = (state.settings.main_sport || "triathlon") !== "triathlon";
-  if (tab === "race" && raceTabButton.hidden) tab = "metrics";
+  if (tab === "race" && raceTabButton.hidden) tab = "fitness";
   analysisDialog.showModal();
   $("#analysis-body").innerHTML = `<p class="muted">Lade Daten …</p>`;
   try {
@@ -27,8 +29,13 @@ async function openAnalysis(refresh = false) {
 function showTab(name) {
   tab = name;
   analysisDialog.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
-  $("#analysis-body").innerHTML = { metrics: metricsTab, power: powerTab, ef: efTab, zones: zonesTab, race: raceTab }[name](data);
+  const body = $("#analysis-body");
+  body.innerHTML = { fitness: fitnessTab, volume: volumeTab, records: recordsTab, metrics: metricsTab, power: powerTab,
+    ef: efTab, zones: zonesTab, race: raceTab }[name](data);
   if (name === "race") bindRaceTab();
+  if (name === "fitness") bindFitnessTab(body);
+  if (name === "volume") bindVolumeTab(body);
+  if (name === "records") bindRecordsTab(body);
 }
 
 function metricsTab(d) {

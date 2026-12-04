@@ -14,7 +14,7 @@ from calendar import monthrange
 from datetime import date, timedelta
 
 from . import periodization
-from .load import compute_series, form_label
+from .load import FORM_ZONES, compute_series, form_label
 from .templates import ENDURANCE_SPORTS
 from .workouts import estimate_tss, total_duration
 
@@ -111,6 +111,7 @@ def fitness_chart(tss: dict[str, float], planned: dict[str, float], races: list[
         "planned_until": max(planned) if planned else None,
         "planned_tss": round(sum(planned.values()), 1),
         "races": race_points,
+        "zones": [{"min": low, "key": key, "short": short, "label": text} for low, key, short, text in FORM_ZONES],
     }
 
 
