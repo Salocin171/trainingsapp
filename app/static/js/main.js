@@ -5,6 +5,7 @@
 import { api, dataChanged, meta, onDataChanged, state, toast } from "./core.js";
 import { bindActivities, importActivities } from "./activities.js";
 import { bindAnalysis } from "./analysis.js";
+import { bindBackup } from "./backup.js";
 import { initCalendar } from "./calendar.js";
 import { bindEditor } from "./editor.js";
 import { bindFeedback } from "./feedback.js";
@@ -38,6 +39,7 @@ async function main() {
   bindAnalysis();
   bindPlanImport();
   bindActivities();
+  bindBackup();
 
   await refreshStatus().catch(() => {});
   if (!state.settings.setup_done) openSetup();

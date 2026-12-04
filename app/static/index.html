@@ -24,6 +24,7 @@
       <button id="btn-plan">Plan importieren</button>
       <button id="btn-import" title="Laden, Datei hochladen oder von Hand eintragen">Aktivitäten</button>
       <button id="btn-settings">Einstellungen</button>
+      <button id="btn-help" class="icon" title="Hilfe und erste Schritte" aria-label="Hilfe und erste Schritte">?</button>
     </div>
   </header>
 
@@ -655,6 +656,7 @@
           <button type="button" data-section="suggest">Vorschläge</button>
           <button type="button" data-section="devices">Uhr &amp; Geräte</button>
           <button type="button" data-section="times">Trainingszeiten</button>
+          <button type="button" data-section="data">Daten &amp; Datenschutz</button>
         </nav>
 
         <div class="sheet-panels">
@@ -810,6 +812,43 @@
               <b>Outlook</b>: Einstellungen → Kalender → Freigegebene Kalender → „Kalender veröffentlichen“ → ICS-Link. Der Link
               bleibt auf diesem Computer; an die KI gehen nur die belegten Uhrzeiten, keine Termintitel.</details>
           </section>
+
+          <section data-panel="data" hidden>
+            <h3>Daten &amp; Datenschutz</h3>
+            <p class="lead">Deine Trainingsdaten liegen nur auf diesem Computer. Mit einer Sicherung ziehst du auf einen
+              neuen Computer um oder holst einen früheren Stand zurück.</p>
+            <div id="data-info" class="data-info"></div>
+            <div class="data-actions">
+              <div class="data-action">
+                <b>Sicherung herunterladen</b>
+                <p class="muted small">Eine Datei mit allen Workouts, Aktivitäten, Rückmeldungen, Wettkämpfen, Zielen und
+                  Einstellungen. Zugangsdaten bleiben draußen: intervals.icu-Schlüssel, iCal-Links und die Garmin-Anmeldung.</p>
+                <button type="button" id="btn-backup" class="primary">Sicherung herunterladen</button>
+              </div>
+              <div class="data-action">
+                <b>Sicherung wiederherstellen</b>
+                <p class="muted small">Ersetzt die Daten auf diesem Computer durch die aus der Datei. Die App prüft die Datei
+                  vorher, zeigt dir den Inhalt und legt eine Kopie der jetzigen Daten an.</p>
+                <button type="button" id="btn-restore">Datei wählen …</button>
+                <input type="file" id="restore-file" accept=".json,application/json" hidden>
+                <p id="restore-error" class="data-error" role="alert" hidden></p>
+              </div>
+            </div>
+            <h4 class="data-h">Was die App sendet</h4>
+            <ul class="privacy">
+              <li><b>Nichts ohne dein Zutun.</b> Kein Konto, keine Werbung, keine Nutzungsstatistik. Die App läuft nur auf
+                diesem Computer; andere Geräte im Netzwerk erreichen sie nicht.</li>
+              <li><b>Garmin und intervals.icu</b>, wenn du sie verbindest: Die App lädt dort deine Aktivitäten und Werte und
+                schickt geplante Workouts hin.</li>
+              <li><b>Kalender</b>: iCal-Links werden abgerufen, um belegte Zeiten zu lesen. Workouts landen in der
+                Kalender-App (Mac) oder als Datei im Zwift-Ordner, wenn du das einschaltest.</li>
+              <li><b>Updates</b>: Die App fragt etwa alle 30 Minuten bei GitHub nach, ob es eine neue Version gibt. Dabei
+                gehen keine Trainingsdaten mit.</li>
+              <li><b>KI</b>: Den KI-Auftrag (Plan importieren) gibst du selbst an eine KI weiter; er enthält Schwellen, Ziele,
+                Belastung und belegte Uhrzeiten, keine Termintitel. Ist Claude per MCP verbunden, sieht Claude die Daten,
+                die du abfragen lässt.</li>
+            </ul>
+          </section>
         </div>
       </div>
       <footer class="sheet-foot">
@@ -819,6 +858,55 @@
         <button type="button" data-close>Abbrechen</button>
         <button type="button" id="btn-save-settings" class="primary">Speichern</button>
       </footer>
+    </form>
+  </dialog>
+
+  <!-- Rückfrage vor dem Wiederherstellen einer Sicherung -->
+  <dialog id="restore-dialog" class="confirm restore" aria-labelledby="restore-title" aria-describedby="restore-text">
+    <form method="dialog">
+      <h2 id="restore-title">Daten ersetzen?</h2>
+      <div id="restore-text"></div>
+      <div class="confirm-actions">
+        <span class="grow"></span>
+        <button value="cancel" autofocus>Abbrechen</button>
+        <button value="restore" class="danger-fill">Daten ersetzen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Hilfe: erste Schritte und Begriffe -->
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <form method="dialog">
+      <div class="row-between">
+        <h2 id="help-title">Erste Schritte</h2>
+        <button value="cancel" class="ghost" aria-label="Schließen">✕</button>
+      </div>
+      <ol class="help-steps">
+        <li><b>Einrichten.</b> Sportart, Uhr, Schwellen und Saisonziel. Später ändern unter <i>Einstellungen</i>, dort auch
+          <i>Einrichtung erneut durchgehen</i>.</li>
+        <li><b>Einheiten holen.</b> Knopf <i>Aktivitäten</i>: von Garmin oder intervals.icu laden, eine FIT-, GPX- oder
+          TCX-Datei hochladen oder von Hand eintragen.</li>
+        <li><b>Planen.</b> Klick auf einen Tag legt ein Workout an. Links stehen Vorschläge mit Begründung, die du
+          übernehmen kannst. Ganze Blöcke kommen über <i>Plan importieren</i>, auch von einer KI.</li>
+        <li><b>Aufs Gerät senden.</b> Beim Speichern eines Workouts: Garmin, Wahoo (über intervals.icu), Zwift oder der
+          Kalender. Was du automatisch senden willst, stellst du unter <i>Einstellungen → Uhr &amp; Geräte</i> ein.</li>
+        <li><b>Auswerten.</b> Klick auf eine erledigte Einheit zeigt Abschnitte und nimmt Anstrengung und Befinden auf.
+          <i>Analyse</i> zeigt Fitness-Verlauf, Umfang, Rekorde und mehr.</li>
+        <li><b>Sichern.</b> Ab und zu unter <i>Einstellungen → Daten &amp; Datenschutz</i> eine Sicherung herunterladen.</li>
+      </ol>
+      <h3>Begriffe</h3>
+      <dl class="help-terms">
+        <dt>TSS</dt><dd>Belastung einer Einheit: Dauer mal Intensität. Eine Stunde an der Schwelle ergibt 100.</dd>
+        <dt>Fitness (CTL)</dt><dd>Gewichteter Schnitt deines TSS über etwa 6 Wochen. Steigt langsam, wenn du regelmäßig trainierst.</dd>
+        <dt>Ermüdung (ATL)</dt><dd>Dasselbe über etwa eine Woche. Reagiert schnell auf harte Tage.</dd>
+        <dt>Form (TSB)</dt><dd>Fitness minus Ermüdung. Negativ im Aufbau, vor einem Wettkampf etwa +5 bis +25.</dd>
+        <dt>FTP, Schwellentempo, CSS</dt><dd>Deine Schwelle auf dem Rad, beim Laufen und beim Schwimmen. Alle Zonen und Ziele
+          rechnen in Prozent davon.</dd>
+      </dl>
+      <div class="row-between help-foot">
+        <button type="button" id="btn-help-privacy" class="link">Daten &amp; Datenschutz</button>
+        <a href="https://github.com/Salocin171/trainingsapp/blob/main/docs/funktionen.md" target="_blank" rel="noopener">Alle Funktionen im Detail</a>
+      </div>
     </form>
   </dialog>
 

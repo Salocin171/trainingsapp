@@ -11,12 +11,19 @@ export const state = {
 // Konstanten vom Server (GET /api/meta), damit sie nicht doppelt gepflegt werden – beim Start gefüllt
 export const meta = { flat_tss_per_hour: {}, circuit_limits: {}, exercise_limits: {}, race_types: {} };
 
+export const OFFLINE = "Die App antwortet nicht. Läuft sie noch? Sonst die Trainingsapp neu starten und die Seite neu laden.";
+
 export async function api(path, options = {}) {
-  const res = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-    body: options.body ? JSON.stringify(options.body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      headers: { "Content-Type": "application/json" },
+      ...options,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+  } catch {  // Server beendet, Computer im Ruhezustand o. Ä. – statt „Failed to fetch“
+    throw new Error(OFFLINE);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(errorText(data.detail) || res.statusText);
   return data;

@@ -8,12 +8,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config
-from .routes import plan, races, system, training, workouts
+from .routes import data, plan, races, system, training, workouts
 from .services import ExternalError, ServiceError
 
 app = FastAPI(title="Trainingsapp")
 app.mount("/static", StaticFiles(directory=config.STATIC_DIR), name="static")
-for module in (workouts, plan, training, races, system):
+for module in (workouts, plan, training, races, system, data):
     app.include_router(module.router)
 
 
