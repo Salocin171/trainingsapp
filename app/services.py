@@ -46,7 +46,14 @@ def sync_workout(workout: dict, targets: list[str], settings: dict | None = None
         except Exception as e:  # noqa: BLE001 – Fehlermeldung geht an die Oberfläche
             errors[name] = str(e)
     saved = db.save_workout({**workout, "sync": sync})
-    return {"workout": summarize(saved), "errors": errors}
+    return {"workout": summarize(saved), "errors": errors, **_sync_warnings(saved, targets)}
+
+
+def _sync_warnings(workout: dict, targets) -> dict:
+    """Hinweis, wenn Kraft-Übungen auf der Garmin-Uhr nur als Notiz erscheinen (nicht im Garmin-Katalog)."""
+    unknown = TARGETS["garmin"].unmatched(workout) if "garmin" in targets else []
+    return {"warnings": [f"Garmin kennt diese Übungen nicht, auf der Uhr stehen sie nur als Notiz: {', '.join(unknown)}"]} \
+        if unknown else {}
 
 
 def store_workout(data: dict, settings: dict | None = None) -> dict:

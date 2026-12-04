@@ -91,7 +91,8 @@ def test_garmin_strength_circuit():
     assert (first["description"], first["category"], first["exerciseName"], first["endConditionValue"]) == ("Plank", "PLANK", "PLANK", 40)
     assert (rest["stepType"]["stepTypeKey"], rest["endConditionValue"]) == ("rest", 20)
     assert rounds["workoutSteps"][-1]["endConditionValue"] == 120  # Rundenpause
-    assert "category" not in garmin.exercise("Bird Dog") and garmin.exercise("Bird Dog")["description"] == "Bird Dog"
+    assert garmin.exercise("Bird Dog")["exerciseName"] == "OPPOSITE_ARM_AND_LEG_BALANCE"
+    assert "category" not in garmin.exercise("Copenhagen Adduktoren") and garmin.exercise("Copenhagen Adduktoren")["description"] == "Copenhagen Adduktoren"
     assert garmin.exercise("Kniebeugen einbeinig")["exerciseName"] == "PARTIAL_SINGLE_LEG_SQUAT"
     reps = {**workout, "circuit": {"work": 50, "rest": 0, "rounds": 1, "round_rest": 0, "exercises": [
         {"name": "Split Squat", "reps": 8}, {"name": "Liegestütze", "reps": 0}, {"name": "Wandsitz", "seconds": 45}]}}

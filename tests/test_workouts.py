@@ -28,8 +28,8 @@ def test_circuit_settings(tmp_path):
     from app.main import app
 
     stabi = templates.build("stabi", "strength", 34)
-    assert stabi["circuit"]["rounds"] == 2 and stabi["circuit"]["exercises"][0] == "Plank"
-    assert all(e in stabi["description"] for e in stabi["circuit"]["exercises"])
+    assert stabi["circuit"]["rounds"] == 2 and stabi["circuit"]["exercises"][0] == {"name": "Plank", "garmin": "PLANK/PLANK"}
+    assert all(e["name"] in stabi["description"] and e["garmin"] for e in stabi["circuit"]["exercises"])
 
     raw = {"sport": "strength", "template": "stabi", "minutes": 30,
            "circuit": {"work": 45, "rest": 15, "rounds": 60, "exercises": [
