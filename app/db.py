@@ -46,6 +46,7 @@ DEFAULT_SETTINGS = {
     "calendar_ics": [],          # private iCal-Links (Uni, Arbeit …) → belegte Zeiten im KI-Auftrag; bleibt lokal
     "availability": "",          # eigene Angaben, wann trainiert werden kann (wird im KI-Auftrag mitgeschickt)
     "race_plan": {},             # Eingaben der Renntag-Planung (Analyse → Renntag)
+    "zone_inputs": {},           # Eingaben des Zonenrechners (Wettkampf- und Testergebnisse je Sport)
     # Wochenmuster: Einheiten je Wochentag (leere Liste = Ruhetag).
     # type: recovery | easy | hard | long; sport: swim | ride | run | strength | mobility
     "week_pattern": {

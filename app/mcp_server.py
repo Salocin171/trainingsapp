@@ -198,6 +198,20 @@ def get_analysis(section: str = "all") -> dict:
 
 
 @server.tool(annotations=READ)
+def estimate_zones(run_results: list[dict] | None = None, swim_results: list[dict] | None = None,
+                   row_results: list[dict] | None = None, ride: dict | None = None, hr: dict | None = None) -> dict:
+    """Schwellen und Zone 2 aus Wettkampf-/Testergebnissen schätzen (ändert nichts).
+    *_results: [{"meters": 10000, "seconds": 2580}, …] – Laufen (Daniels-VDOT + persönliche Riegel-Kurve → Schwellentempo
+    s/km), Schwimmen (CSS s/100 m, z. B. 400 m und 200 m), Rudern (Paul's Law → Schwelle s/500 m).
+    ride: {"ftp"?, "p20"? (Ø W 20-min-Test), "ramp"? (beste Minute Rampentest), "cp_short"/"cp_short_min",
+    "cp_long"/"cp_long_min"} – dazu automatisch die eigene Leistungskurve. hr: {"max_hr", "lthr_run", "lthr_ride"}.
+    Übernehmen in die Einstellungen mit update_settings (threshold_pace, ftp, css, row_pace)."""
+    body = {"run": {"results": run_results or []}, "swim": {"results": swim_results or []},
+            "row": {"results": row_results or []}, "ride": ride or {}, "hr": hr or {}, "save": False}
+    return _api("POST", "/api/zones", json=body)
+
+
+@server.tool(annotations=READ)
 def get_settings() -> dict:
     """Einstellungen: main_sport (triathlon|run|ride|row), Schwellen (ftp, lthr_run, lthr_ride, lthr_row,
     threshold_pace s/km, css s/100 m, row_pace s/500 m, max_hr, weight), Wettkampf (goal_name, goal_date, race_type;

@@ -5,6 +5,7 @@ import { escapeHtml, fmtDate, fmtHours, paceToSec, secToPace, sportColor, todayI
 import { MAIN_SPORT_SPORTS, PLATFORMS, RACE_GROUP, SLOT_TYPES, SPORT_LABEL, WEEKDAYS } from "./labels.js";
 import { guardClose, showPanel } from "./sheet.js";
 import { openSetup } from "./setup.js";
+import { openZones } from "./zones.js";
 
 const settingsDialog = $("#settings");
 const sform = $("#settings-form");
@@ -311,12 +312,13 @@ export async function connectIntervals(apiKey, athleteId) {
     .catch((e) => toast(`Import: ${e.message}`, 8000));
 }
 
-// Einstellungen verlassen, um die Einrichtung zu öffnen – mit Rückfrage, falls etwas geändert wurde
-async function leaveForSetup(step) {
+// Einstellungen verlassen, um einen anderen Dialog zu öffnen – mit Rückfrage, falls etwas geändert wurde
+async function leaveFor(open) {
   const before = settingsDialog.open;
   await guard.request();
-  if (before && !settingsDialog.open) openSetup(step);
+  if (before && !settingsDialog.open) open();
 }
+const leaveForSetup = (step) => leaveFor(() => openSetup(step));
 
 export function bindSettings() {
   $("#btn-settings").onclick = () => openSettings();
@@ -339,6 +341,7 @@ export function bindSettings() {
   });
   $("#btn-open-setup").onclick = () => leaveForSetup("sport");
   $("#btn-garmin-connect").onclick = () => leaveForSetup("watch");
+  $("#btn-open-zones").onclick = () => leaveFor(() => openZones().catch((e) => toast(e.message, 6000)));
   $("#btn-save-settings").onclick = withBusy($("#btn-save-settings"), saveSettings);
   $("#btn-intervals-check").onclick = withBusy($("#btn-intervals-check"), async () => {
     await connectIntervals(sform.intervals_api_key.value, sform.intervals_athlete_id.value);

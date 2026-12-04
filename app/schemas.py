@@ -112,6 +112,46 @@ class ManualActivityIn(BaseModel):
         return value
 
 
+Positive = Annotated[float, Field(gt=0)]
+
+
+class ZoneResult(BaseModel):
+    """Ein Ergebnis über eine Strecke (Wettkampf oder Test)."""
+    meters: Annotated[float, Field(gt=0, le=1_000_000)]
+    seconds: Annotated[float, Field(gt=0, le=7 * 24 * 3600)]
+    label: str = ""
+
+
+class ZoneResults(BaseModel):
+    results: list[ZoneResult] = []
+
+
+class RideZoneIn(BaseModel):
+    ftp: Positive | None = None         # bekannte FTP
+    p20: Positive | None = None         # Ø Watt im 20-min-Test
+    ramp: Positive | None = None        # beste Minute im Rampentest
+    cp_short: Positive | None = None    # zwei Ausbelastungen für Critical Power
+    cp_short_min: Positive | None = None
+    cp_long: Positive | None = None
+    cp_long_min: Positive | None = None
+    use_own: bool = True                # Schätzungen aus der eigenen Leistungskurve einbeziehen
+
+
+class HeartZoneIn(BaseModel):
+    max_hr: Annotated[float, Field(ge=100, le=240)] | None = None
+    lthr_run: Annotated[float, Field(ge=80, le=230)] | None = None
+    lthr_ride: Annotated[float, Field(ge=80, le=230)] | None = None
+
+
+class ZonesIn(BaseModel):
+    run: ZoneResults = ZoneResults()
+    ride: RideZoneIn = RideZoneIn()
+    swim: ZoneResults = ZoneResults()
+    row: ZoneResults = ZoneResults()
+    hr: HeartZoneIn = HeartZoneIn()
+    save: bool = True  # Eingaben merken (Einstellung zone_inputs)
+
+
 class IntervalsSetupIn(BaseModel):
     api_key: str
     athlete_id: str
@@ -189,6 +229,7 @@ class SettingsIn(BaseModel):
     calendar_ics: list[str] = None
     availability: str = None
     race_plan: dict = None
+    zone_inputs: dict = None
     week_pattern: dict[Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"], list[PatternSlot]] = None
 
     @field_validator("goal_date", "cycle_start")

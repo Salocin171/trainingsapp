@@ -11,7 +11,7 @@ Services kennen kein HTTP. Erwartbare Fehler werfen sie als ServiceError (→ 40
 from datetime import date, datetime, timedelta
 
 from . import (activity_files, analysis, availability, compliance, conflicts, db, feedback, laps, nutrition,
-               periodization, plan_import, plan_prompt, recommend, volume)
+               periodization, plan_import, plan_prompt, recommend, volume, zones)
 from .load import compute_series, daily_tss
 from .sync import TARGETS, supports
 from .sync import status as sync_status
@@ -464,6 +464,49 @@ def _garmin_metrics(today: date, refresh: bool) -> tuple[dict | None, str | None
     fetched_at = datetime.now().isoformat(timespec="minutes")
     db.set_cache("garmin_metrics", fetched_at, metrics)
     return metrics, None, fetched_at
+
+
+# --- Zonenrechner ----------------------------------------------------------------
+
+ZONE_SOURCE_DAYS = 730  # Wettkämpfe der letzten zwei Jahre als Vorschlag
+
+
+def zone_sources() -> dict:
+    """Eigene Daten für den Zonenrechner: als Wettkampf markierte Aktivitäten, Garmin-Prognosen und -CSS (nur aus dem
+    Zwischenspeicher, kein Abruf), FTP-Schätzungen aus der Leistungskurve, aktuelle Einstellungen."""
+    today = date.today()
+    settings = db.get_settings()
+    activities = db.list_activities((today - timedelta(days=ZONE_SOURCE_DAYS)).isoformat(), today.isoformat())
+    races = [{"date": a["date"], "name": a["name"], "sport": a["sport"], "meters": a["distance"], "seconds": a["duration"]}
+             for a in activities if (a.get("metrics") or {}).get("event_type") == "race"
+             and a["sport"] in ("run", "swim", "row") and a.get("distance") and a.get("duration")]
+    cached = db.get_cache("garmin_metrics")
+    metrics = (cached[1] if cached else None) or {}
+    predictions = {k: v for k, v in (metrics.get("race_predictions") or {}).items() if v}
+    ride_estimates = analysis.power_curve(activities, today, settings["ftp"])["estimates"]
+    return {
+        "races": sorted(races, key=lambda r: r["date"], reverse=True),
+        "garmin_predictions": predictions,  # Sekunden für 5K, 10K, HalfMarathon, Marathon
+        "garmin_css": (metrics.get("css") or {}).get("css"),
+        "ride_estimates": ride_estimates,
+        "inputs": settings.get("zone_inputs") or {},
+        "settings": {k: settings.get(k) for k in ("ftp", "threshold_pace", "css", "row_pace", "max_hr", "lthr_run",
+                                                  "lthr_ride", "garmin_profile")},
+    }
+
+
+def zones_calculate(inputs: dict) -> dict:
+    """Schwellen und Zonen schätzen; die Eingaben werden gemerkt (zone_inputs)."""
+    settings = db.get_settings()
+    save = inputs.pop("save", True)
+    own = {}
+    if inputs.get("ride", {}).get("use_own", True):
+        today = date.today()
+        activities = db.list_activities((today - timedelta(days=365)).isoformat(), today.isoformat())
+        own["ride_estimates"] = analysis.power_curve(activities, today, settings["ftp"])["estimates"]
+    if save:
+        db.save_settings({"zone_inputs": inputs})
+    return zones.calculate(inputs, settings, own)
 
 
 def analysis_data(refresh: bool) -> dict:

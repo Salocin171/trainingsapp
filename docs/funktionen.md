@@ -22,6 +22,31 @@ Später: *Einstellungen → Einrichtung erneut durchgehen*.
   [intervals.icu](https://intervals.icu) (dort die Uhr verbinden, API-Key und Athleten-ID in der App eintragen). Alles
   andere als FIT-, GPX- oder TCX-Datei, oder ohne Uhr von Hand.
 
+## Zonenrechner
+
+Knopf **Zonen** oben (oder *Einstellungen → Körper & Schwellen → Aus Wettkampfzeiten berechnen*). Je Sportart Ergebnisse
+eintragen; die App schätzt Schwelle und **wahrscheinliche Zone 2** und zeigt alle Modelle als Balken – das grüne Band ist
+der Bereich, in dem sie übereinstimmen. „Übernehmen“ schreibt den Wert in die Einstellungen (Achtung: Ist „Werte von
+Garmin übernehmen“ an, überschreibt Garmin FTP, LTHR und Schwellentempo beim nächsten Öffnen). Rechnung in
+[`app/zones.py`](../app/zones.py), Eingaben werden gemerkt (`zone_inputs`).
+
+- **Laufen**: VDOT nach Daniels aus jeder Zeit; mit zwei und mehr Strecken eine persönliche Ausdauerkurve (Riegel-Modell,
+  Exponent aus deinen Zeiten statt pauschal 1,06) → Tempo für 60 min = Schwellentempo. Zone 2 = Schnittmenge aus
+  Daniels-Easy (59–74 % VDOT), Friel-Zone 2 (114–129 % des Schwellentempos) und der Grundlage der App. Dazu Prognosen,
+  Daniels-Tempi, Friel-Zonen und das Ausdauerprofil (Exponent über/unter 1,06). Vorschläge aus eigenen Daten: als
+  Wettkampf markierte Garmin-Aktivitäten und die Garmin-Prognose.
+- **Rad**: FTP aus bekannter FTP, 95 % des 20-min-Tests, 75 % der besten Minute im Rampentest, Critical Power aus zwei
+  Ausbelastungen und der eigenen Leistungskurve (90 Tage); bei mehreren der Median. Zone 2 = Coggan-Grundlage
+  (56–75 % FTP) ∩ Grundlage der App; alle Coggan-Zonen.
+- **Schwimmen**: CSS = kritische Geschwindigkeit aus zwei oder mehr Strecken (klassisch 400 m und 200 m). Für Zone 2
+  gibt es beim Schwimmen keine einheitlichen Studienwerte – die App nimmt ihre Grundlage (80–88 % der CSS-Geschwindigkeit).
+- **Rudern**: Paul's Law (+5 s pro 500 m je Verdopplung der Strecke), mit zwei Strecken der persönliche Anstieg →
+  Split für 60 min.
+- **Puls**: Friel-Zonen in % der LTHR (Laufen Z2 85–89 %, Rad Z2 81–89 %); ohne LTHR 60–70 % des Maximalpulses.
+
+Sicherheit der Schätzung: „gut belegt“, wenn mehrere Ergebnisse gut zusammenpassen (VDOT-Streuung ≤ 1,5 bzw. FTP-Streuung
+≤ 3 %), „unsicher“, wenn sie weit auseinanderliegen. Alles sind Schätzungen aus Formeln, kein Laktat- oder Spirometrietest.
+
 ## Aktivitäten ohne Garmin
 
 Knopf **Aktivitäten** oben:

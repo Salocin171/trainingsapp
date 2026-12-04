@@ -81,6 +81,9 @@ eintragen*.
 
 - **Sportarten**: Triathlon, Laufen, Radfahren, Rudern – je mit eigenem Wochenmuster, eigenen Schwellen und
   Wettkampfarten; Saisonziel mit oder ohne Wettkampf.
+- **Zonenrechner**: aus Wettkampf- und Testzeiten (5 km bis Marathon, 20-min-Test, Rampentest, CSS-Test, 2000 m
+  Rudern, LTHR) Schwellen und die wahrscheinliche Zone 2 schätzen – mehrere veröffentlichte Modelle nebeneinander, mit
+  Quellen und „Übernehmen“ in die Einstellungen.
 - **Kalender** mit Belastungsblöcken, Monats-, Block-, Wochen- und Listenansicht; Drag & Drop zum Verschieben.
 - **Wochenübersicht** unter der Wochenansicht: km und Stunden je Sport, Soll, Intensität, harte Einheiten, Form am Sonntag.
 - **Workout-Editor** mit Vorlagen, Wiederholungen und Zielen je Schritt (Watt, Pace, Puls); **Zirkel-Timer** für Stabi.

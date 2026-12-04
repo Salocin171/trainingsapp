@@ -15,6 +15,7 @@ import { bindSetup, openSetup } from "./setup.js";
 import { bindSidebar, initSidebarToggle, refreshSidebar } from "./sidebar.js";
 import { bindTimer } from "./timer.js";
 import { initUpdates } from "./update.js";
+import { bindZones } from "./zones.js";
 
 async function main() {
   let serverMeta;
@@ -38,6 +39,7 @@ async function main() {
   bindAnalysis();
   bindPlanImport();
   bindActivities();
+  bindZones();
 
   await refreshStatus().catch(() => {});
   if (!state.settings.setup_done) openSetup();

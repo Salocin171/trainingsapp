@@ -21,6 +21,7 @@
       <button id="btn-new" class="primary">+ Workout</button>
       <button id="btn-timer" title="Intervall-Timer für Kraft/Stabi">⏱ Timer</button>
       <button id="btn-analysis">Analyse</button>
+      <button id="btn-zones" title="Schwellen und Zonen aus Wettkampf- und Testzeiten">Zonen</button>
       <button id="btn-plan">Plan importieren</button>
       <button id="btn-import" title="Laden, Datei hochladen oder von Hand eintragen">Aktivitäten</button>
       <button id="btn-settings">Einstellungen</button>
@@ -622,6 +623,58 @@
     </form>
   </dialog>
 
+  <!-- Zonenrechner: Schwellen und Zone 2 aus Wettkampf- und Testergebnissen -->
+  <dialog id="zones-dialog" class="sheet" aria-labelledby="zones-title">
+    <form method="dialog" class="sheet-form">
+      <header class="sheet-head">
+        <h2 id="zones-title">Zonenrechner</h2>
+        <button value="close" class="ghost" aria-label="Schließen">✕</button>
+      </header>
+      <div class="sheet-body">
+        <nav class="sheet-nav" id="zones-nav" aria-label="Sportarten">
+          <button type="button" data-section="run">Laufen</button>
+          <button type="button" data-section="ride">Rad</button>
+          <button type="button" data-section="swim">Schwimmen</button>
+          <button type="button" data-section="row">Rudern</button>
+          <button type="button" data-section="hr">Puls</button>
+        </nav>
+        <div class="sheet-panels">
+          <section data-panel="run">
+            <h3>Laufen</h3>
+            <p class="lead">Trag aktuelle Wettkampf- oder Testzeiten ein. Je mehr Strecken, desto genauer wird deine persönliche Ausdauerkurve.</p>
+            <div class="zc"><div class="zc-in" data-zc="run"></div><div class="zc-out" id="zc-out-run"></div></div>
+          </section>
+          <section data-panel="ride" hidden>
+            <h3>Rad</h3>
+            <p class="lead">Ein Wert reicht. Mehrere Tests werden zusammengeführt, die Spanne zeigt, wie gut sie übereinstimmen.</p>
+            <div class="zc"><div class="zc-in" data-zc="ride"></div><div class="zc-out" id="zc-out-ride"></div></div>
+          </section>
+          <section data-panel="swim" hidden>
+            <h3>Schwimmen</h3>
+            <p class="lead">Der CSS-Test: nach dem Einschwimmen 400 m so schnell wie möglich, ein paar Minuten Pause, dann 200 m.</p>
+            <div class="zc"><div class="zc-in" data-zc="swim"></div><div class="zc-out" id="zc-out-swim"></div></div>
+          </section>
+          <section data-panel="row" hidden>
+            <h3>Rudern</h3>
+            <p class="lead">Am besten ein aktueller 2000-m-Test auf dem Ergometer, dazu gern eine längere Strecke (z. B. 6000 m).</p>
+            <div class="zc"><div class="zc-in" data-zc="row"></div><div class="zc-out" id="zc-out-row"></div></div>
+          </section>
+          <section data-panel="hr" hidden>
+            <h3>Puls</h3>
+            <p class="lead">Mit der Laktatschwellen-Herzfrequenz (LTHR) werden die Zonen individuell. Test: 30 min allein so schnell wie
+              möglich, LTHR = Ø Puls der letzten 20 Minuten.</p>
+            <div class="zc"><div class="zc-in" data-zc="hr"></div><div class="zc-out" id="zc-out-hr"></div></div>
+          </section>
+        </div>
+      </div>
+      <footer class="sheet-foot">
+        <span class="muted small">Schätzungen aus veröffentlichten Modellen, kein Labortest. Eingaben werden gemerkt.</span>
+        <span class="grow"></span>
+        <button value="close" class="primary">Fertig</button>
+      </footer>
+    </form>
+  </dialog>
+
   <!-- Rückfrage beim Schließen mit ungespeicherten Änderungen -->
   <dialog id="discard-dialog" class="confirm" aria-labelledby="discard-title" aria-describedby="discard-text">
     <form method="dialog">
@@ -702,7 +755,10 @@
               <label data-sport="row">Schwellentempo Rudern (min/500 m) <input name="row_pace" placeholder="2:05"></label>
               <label data-sport="row">LTHR Rudern (bpm) <input type="number" name="lthr_row"></label>
             </div>
-            <label class="inline"><input type="checkbox" id="show-all-thresholds"> Schwellen aller Sportarten zeigen</label>
+            <div class="row">
+              <label class="inline"><input type="checkbox" id="show-all-thresholds"> Schwellen aller Sportarten zeigen</label>
+              <button type="button" id="btn-open-zones" class="small">Aus Wettkampfzeiten berechnen …</button>
+            </div>
             <label class="inline"><input type="checkbox" name="plant_based"> Vegetarisch/vegan (Ernährungshinweise mit pflanzlichem Protein)</label>
             <label class="inline" data-garmin><input type="checkbox" name="garmin_profile"> FTP, LTHR, Max-Puls und Schwellentempo bei jedem Öffnen von Garmin übernehmen</label>
             <span id="garmin-profile-at" class="muted small" data-garmin></span>

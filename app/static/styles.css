@@ -800,3 +800,64 @@ dialog.onboarding { width: min(960px, 96vw); height: min(660px, 94vh); }
   #btn-open-setup, #btn-setup-skip { order: 1; flex-basis: 100%; text-align: center; }
   .span2 { grid-column: auto; }
 }
+
+/* --- Zonenrechner ------------------------------------------------------------------------------------------------ */
+/* Links die Eingaben, rechts das Ergebnis: Zone 2 groß, darunter je Modell ein Balken mit dem Band der Übereinstimmung */
+#zones-dialog .sheet-foot .muted { margin: 0; }
+.zc { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.zc-in { display: flex; flex-direction: column; gap: 10px; }
+.zc-rows { display: flex; flex-direction: column; gap: 6px; }
+.zc-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; color: var(--text); font-size: 13px; }
+.zc-row input { width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
+.zc-dist, .zc-unit { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
+.zc-dist input { width: 78px; }
+.zc-own { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.zc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.zc-chip { font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--bg); }
+.zc-out { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.zc-hero { display: flex; flex-direction: column; gap: 2px; }
+.zc-hero b { font-size: 34px; font-weight: 680; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.zc-hero b small { font-size: 15px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.zc-hr-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.zc-hr-list b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.zc-empty { border: 1.5px dashed var(--border); border-radius: 12px; padding: 28px 18px; color: var(--muted); text-align: center; }
+.zc-empty p { margin: 0; }
+
+.zc-chart { --label: 160px; position: relative; display: flex; flex-direction: column; gap: 7px; padding: 10px 0 2px; }
+.zc-bar-row { display: grid; grid-template-columns: calc(var(--label) - 10px) minmax(0, 1fr); gap: 10px; align-items: center; }
+.zc-bar-label { font-size: 12px; font-weight: 600; display: flex; flex-direction: column; line-height: 1.25; }
+.zc-bar-label small { font-weight: 400; color: var(--muted); font-size: 11px; }
+.zc-track { position: relative; height: 12px; border-radius: 6px; background: var(--bg); }
+.zc-track i { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: color-mix(in srgb, var(--accent) 45%, var(--panel)); }
+/* Band der wahrscheinlichen Zone 2 über alle Modelle; liegt in der Spalte der Balken */
+.zc-band {
+  position: absolute; top: 4px; bottom: 18px; pointer-events: none; z-index: 1;
+  left: calc(var(--label) + (100% - var(--label)) * var(--l)); width: calc((100% - var(--label)) * var(--w));
+  border-radius: 6px; background: color-mix(in srgb, var(--done) 18%, transparent); box-shadow: inset 0 0 0 1.5px var(--done);
+}
+.zc-axis { display: flex; justify-content: space-between; margin-left: var(--label); font-size: 11px; color: var(--muted); }
+
+.zc-apply {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 10px;
+}
+.zc-apply > div { display: flex; flex-direction: column; gap: 1px; }
+.zc-apply b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.zc-conf { margin: 0; font-size: 13px; }
+.zc-conf b { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 99px; margin-right: 6px; }
+.zc-conf.high b { background: color-mix(in srgb, var(--done) 16%, var(--panel)); color: var(--done); }
+.zc-conf.medium b { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); }
+.zc-conf.low b { background: color-mix(in srgb, var(--warn) 16%, var(--panel)); color: var(--warn); }
+.zc-cands { margin: 0; padding-left: 18px; font-size: 13px; }
+.zc-more { font-size: 13px; }
+.zc-more summary { cursor: pointer; color: var(--muted); }
+.zc-more p { margin: 6px 0; max-width: 70ch; }
+.zc-more ul { margin: 4px 0; padding-left: 18px; }
+.zc-table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 6px; }
+.zc-table td, .zc-table th { padding: 3px 14px 3px 0; text-align: left; border-bottom: 1px solid var(--border); }
+.zc-table th { font-size: 11px; font-weight: 600; color: var(--muted); padding-top: 8px; }
+.zc-hr-tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+@media (max-width: 760px) {
+  .zc { grid-template-columns: 1fr; }
+  .zc-chart { --label: 120px; }
+}

@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException, Request
 
 from .. import autostart, config, db, periodization, plan_import, services, updater
-from ..schemas import GarminLoginIn, IntervalsSetupIn, ManualActivityIn, SettingsIn
+from ..schemas import GarminLoginIn, IntervalsSetupIn, ManualActivityIn, SettingsIn, ZonesIn
 from ..sync import TARGETS
 from ..workouts import FLAT_TSS_PER_HOUR
 
@@ -73,6 +73,18 @@ async def upload_activity(request: Request, name: str, sport: str = ""):
 @router.post("/activities/manual")
 def add_manual_activity(body: ManualActivityIn):
     return services.add_manual_activity(body.model_dump())
+
+
+@router.get("/zones/sources")
+def zone_sources():
+    """Eigene Daten zum Vorausfüllen des Zonenrechners (Wettkämpfe, Garmin-Prognosen, Leistungskurve, Einstellungen)."""
+    return services.zone_sources()
+
+
+@router.post("/zones")
+def calculate_zones(body: ZonesIn):
+    """Schwellen und Trainingszonen aus Wettkampf- und Testergebnissen schätzen (Modelle siehe app/zones.py)."""
+    return services.zones_calculate(body.model_dump())
 
 
 @router.get("/analysis")
