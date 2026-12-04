@@ -91,8 +91,9 @@ function draw(root) {
   const box = root.querySelector("#pmc");
   const W = Math.max(300, box.clientWidth);  // 1:1 in Pixeln, damit die Schrift auf jedem Bildschirm gleich groß ist
   const narrow = W < 560;
-  const H1 = narrow ? 190 : 240, H2 = narrow ? 120 : 140, GAP = 14, T = 34, B = 22;
   const n = pts.length;
+  const flags = fitness.races.some((r) => r.date >= pts[0].date);  // Platz für Wettkampfnamen nur, wenn welche zu sehen sind
+  const H1 = narrow ? 190 : 240, H2 = narrow ? 120 : 140, GAP = 14, T = flags ? 34 : 12, B = 22;
   const sx = (i) => L + (n > 1 ? (i / (n - 1)) * (W - L - R) : (W - L - R) / 2);
   const todayIdx = pts.findIndex((p) => p.date === fitness.today);
 

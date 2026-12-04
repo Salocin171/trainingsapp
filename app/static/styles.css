@@ -913,3 +913,5 @@ dialog.restore { width: min(540px, 94vw); }
   .help-terms { grid-template-columns: 1fr; gap: 0; }
   .help-terms dd { margin-bottom: 6px; }
 }
+.rec-table td { white-space: nowrap; }
+.rec-table td:last-child { white-space: normal; min-width: 12em; }
