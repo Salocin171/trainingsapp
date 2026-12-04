@@ -84,6 +84,11 @@ eintragen*.
 - **Kalender** mit Belastungsblöcken, Monats-, Block-, Wochen- und Listenansicht; Drag & Drop zum Verschieben.
 - **Wochenübersicht** unter der Wochenansicht: km und Stunden je Sport, Soll, Intensität, harte Einheiten, Form am Sonntag.
 - **Workout-Editor** mit Vorlagen, Wiederholungen und Zielen je Schritt (Watt, Pace, Puls); **Zirkel-Timer** für Stabi.
+- **Kraft-Zirkel** mit dem kompletten **Garmin-Übungskatalog** (über 1500 Übungen, Suche auf Deutsch und Englisch,
+  Filter nach Kategorie und Muskelgruppe), Wiederholungen oder Zeit und Gewicht; die App zeigt bei jeder Übung, was
+  auf der Uhr ankommt, und schickt Garmin nur Übungen, die es kennt.
+- **Planen**: Workout auf andere Tage kopieren (auch per ⌥/Alt-Ziehen), ganze Woche kopieren, eigene
+  **Workout-Bibliothek** („Meine Workouts“).
 - **Periodisierung und Vorschläge**: Blöcke rückwärts vom Wettkampf, Belastungs-/Entlastungswochen, Soll-Stunden,
   Hitzetraining (optional), Regeln für harte Einheiten, B-/C-Wettkämpfe mit Mini-Taper und Erholung. Vorschläge
   lassen sich abschalten.
@@ -124,7 +129,7 @@ claude mcp add trainingsapp --scope user -- "$PWD\.venv\Scripts\python.exe" "$PW
 Unter Windows mit `"C:\\Users\\DEIN-NAME\\Trainingsapp\\.venv\\Scripts\\python.exe"` und
 `"C:\\Users\\DEIN-NAME\\Trainingsapp\\app\\mcp_server.py"` (doppelte Backslashes im JSON).
 
-Tools: Status, Kalender, Workouts anlegen/ändern/löschen und senden, Vorschläge, Plan-Brief und Plan-Import, Analyse,
+Tools: Status, Kalender, Workouts anlegen/ändern/löschen/kopieren und senden, Woche kopieren, Garmin-Übungen suchen, Vorschläge, Plan-Brief und Plan-Import, Analyse,
 Feedback, Einstellungen, Wettkämpfe und Konflikte, Aktivitäten importieren. Zum Block planen spart `get_plan_brief`
 Tokens (alle Vorgaben in einem Text); `import_plan` prüft zuerst und importiert dann per `preview_id`.
 
@@ -146,7 +151,8 @@ app/
   …                 Fachlogik als reine Funktionen ohne Datenbank:
                     workouts, templates, load, periodization, recommend, compliance, feedback,
                     volume, nutrition, analysis, races, conflicts, plan_import, plan_prompt, availability,
-                    activity_files (FIT/GPX/TCX und von Hand)
+                    activity_files (FIT/GPX/TCX und von Hand), exercises (Garmin-Übungskatalog),
+                    library (Kopieren und eigene Bibliothek)
   mcp_server.py     MCP-Server für Claude (nutzt die HTTP-API)
   static/
     index.html, styles.css
@@ -155,6 +161,10 @@ scripts/            Mac: ensure_venv.sh · Windows: launcher.py (Start, Update, 
 tests/              pytest, eine Datei je Bereich; jeder Test bekommt eine eigene leere Datenbank
 docs/               ausführliche Beschreibung
 ```
+
+**Garmin-Übungskatalog** aktualisieren (neue Übungen bei Garmin): `.venv/bin/python scripts/garmin_exercises.py`, dann
+`pytest tests/test_exercises.py` – lädt Katalog und deutsche/englische Namen aus dem Workout-Builder von Garmin Connect
+nach `app/static/garmin-exercises.json` und prüft gegen das FIT-Profil.
 
 **Erweitern:** neue Vorlage → `templates.py` (`TEMPLATES`); neues Ziel (z. B. TrainingPeaks) → Modul in `app/sync/`
 mit `push()`/`remove()` und Eintrag in `app/sync/__init__.py`; neue Regel → `recommend.plan_days()` bzw. `analyze()`

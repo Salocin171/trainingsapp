@@ -57,6 +57,14 @@ der Navigation zeigt, in welchem Bereich. Wer mit Änderungen schließt (✕, Ab
 - **Klick auf ein geplantes Workout** → Details: Beschreibung, Uhrzeit (aus dem Namen, z. B. „08:00 · …“), Dauer, TSS,
   IF, Profil, Ablauf mit Watt/Pace und Ernährung (siehe unten). Von dort: Bearbeiten, Als erledigt markieren, bei
   Kraft/Stabi **▶ Workout starten**.
+- **Kopieren**: In den Details **Kopieren …** – das Workout auf einen oder mehrere Tage (Schnellwahl +1/+2/+4 Wochen)
+  oder die **ganze Woche** (Mo–So) in eine andere Woche, jeweils auf denselben Wochentag. Im Kalender geht es schneller:
+  mit gedrückter **⌥/Alt-Taste ziehen** legt eine Kopie an, statt zu verschieben. Kopiert wird nur der Inhalt (Sport,
+  Name, Beschreibung, Ziel, Schritte, Zirkel – `library.COPY_KEYS`); Status, Ist-Werte, Feedback und die Übertragung
+  an Geräte nicht. Jede Kopie ist ein neues Workout und geht wie jedes neue Workout an die Auto-Sync-Ziele.
+- **Eigene Bibliothek**: **In Bibliothek** (Details oder Editor) speichert ein Workout als Vorlage. Im Editor steht es
+  in der Vorlagen-Auswahl unter „Meine Workouts“ (nur für dieselbe Sportart): wählen, **Vorlage laden**, Datum
+  setzen, speichern. **Entfernen** löscht es aus der Bibliothek; eingeplante Workouts bleiben.
 - **„Speichern & senden“** überträgt an die angehakten Geräte. Übertragene Workouts werden bei jeder Änderung (auch
   Verschieben per Drag & Drop) aktualisiert und beim Löschen auch dort entfernt.
 - **Beim Öffnen** holt die App FTP, LTHR (Rad und Laufen getrennt), Max-Puls und Schwellentempo von Garmin (abschaltbar)
@@ -92,6 +100,36 @@ Laufen: Pace/km, Puls, Kadenz · Rad: Watt, NP, Puls, Kadenz · Schwimmen: Pace/
 
 Runden und Verlauf holt die App beim ersten Öffnen von Garmin und speichert sie dauerhaft zwischen.
 
+## Kraft-Zirkel und Garmin-Übungen
+
+Im Workout-Editor steht bei Stabi/Kraft der **Zirkel**: Belastung, Pause, Runden, Rundenpause und die Übungen. Jede
+Übung hat Belastungszeit, eigene Zeit oder Wiederholungen (leer = frei, weiter per „Fertig“) und optional ein Gewicht.
+**+ Übung hinzufügen** öffnet den Garmin-Übungskatalog: Suche auf Deutsch oder Englisch (auch Alltagsnamen wie „Bird
+Dog“ oder „Wandsitz“), Filter nach Kategorie, Muskelgruppe und „Nur Körpergewicht“; ohne Suche stehen häufige
+Übungen für Stabi und Kraft da. Was nicht im Katalog steht, lässt sich als eigene Übung übernehmen.
+
+Mit Garmin zeigt jede Übung, was auf der Uhr ankommt: **fest gewählt** (grüner Punkt), **am Namen erkannt** (heller
+Punkt, „Andere wählen“) oder **nur Notiz** (orange) – dann steht auf der Uhr ein Schritt ohne Übung, der Name nur als
+Notiz. Vor dem Senden an Garmin fragt die App nach, wenn solche Übungen dabei sind. „neu“ markiert Übungen, die
+jünger sind als das FIT-Profil der App – ältere Uhren kennen sie evtl. noch nicht.
+
+- **Katalog**: [`app/static/garmin-exercises.json`](../app/static/garmin-exercises.json), erzeugt von
+  [`scripts/garmin_exercises.py`](../scripts/garmin_exercises.py) aus dem Workout-Builder von Garmin Connect
+  (`Exercises.json` mit Kategorien, Übungen, Muskelgruppen; deutsche und englische Namen aus Garmins eigenen
+  Übersetzungen). Gegengeprüft mit dem FIT-Profil (Paket `fitdecode`).
+- **Format** einer Übung: `{"name": "Seitstütz", "garmin": "PLANK/SIDE_PLANK", "reps": 12 | "seconds": 45, "weight": 10}`.
+  `garmin` = Kategorie/Übung wie im Workout-JSON von Garmin (`category` + `exerciseName`).
+- **Was an Garmin geht** ([`app/exercises.py`](../app/exercises.py) `resolve`): die gespeicherte Kennung, wenn es
+  sie im Katalog gibt; sonst (auch bei alten Zirkeln, die nur Namen speichern) ein eindeutiger Katalogname, dann die
+  Suchmuster `PATTERNS` (z. B. „Wandsitz“ → `SQUAT/BODY_WEIGHT_WALL_SQUAT`); sonst nur die Notiz. Eine Kombination,
+  die es nicht gibt (z. B. eine Übung in der falschen Kategorie), geht nie an Garmin – `tests/test_exercises.py`
+  prüft das für Hunderte Katalog- und Freitext-Namen.
+- **Gewicht** steht auf der Uhr in der Notiz („Goblet-Kniebeuge · 16 kg“). Garmins Feld `weightValue` nutzt die App
+  noch nicht: ob es Kilogramm oder Gramm erwartet, ist nicht verlässlich belegt.
+- **Warum es früher „komische“ Übungen gab**: Übungen ohne Treffer (z. B. „Bird Dog“ aus der Stabi-Vorlage) gingen
+  ohne Garmin-Übung an die Uhr – dort erscheint dann nur ein namenloser Schritt mit Notiz. „Bird Dog“ ist jetzt
+  `WARM_UP/OPPOSITE_ARM_AND_LEG_BALANCE`, die Stabi-Vorlage speichert feste Kennungen.
+
 ## Zirkel-Timer (Kraft/Stabi)
 
 Im Workout **„▶ Zirkel-Timer“** oder oben **„⏱ Timer“** ohne Workout. Belastung und Pause in Sekunden, Runden (max. 60,
@@ -102,9 +140,10 @@ eine Runde = jede Übung einmal), Pause nach jeder Runde, Übungen (eine pro Zei
   `| Wdh` ohne Zahl z. B. für „bis kurz vor Versagen“; `| 45 s` = eigene Dauer.
 - Während des Laufs: aktuelle und nächste Übung groß, Farbe je Phase, Piepton bei 3-2-1, Ansage, Bildschirm bleibt an.
   Leertaste = Pause, ← / → = zurück / überspringen. Am Ende „Als erledigt speichern“ – der Zirkel bleibt am Workout.
-- An Garmin geht derselbe Zirkel: je Übung ein Schritt mit Garmin-Übung aus dem Katalog (`EXERCISES` in
-  [`app/sync/garmin.py`](../app/sync/garmin.py), unbekannte nur als Notiz), Wiederholungen als Wdh-Ziel bzw. per
-  Runden-Taste, Pausen, Rundenpause.
+- An Garmin geht derselbe Zirkel: je Übung ein Schritt mit Garmin-Übung aus dem Katalog (siehe oben, unbekannte
+  nur als Notiz), Wiederholungen als Wdh-Ziel bzw. per Runden-Taste, Pausen, Rundenpause.
+- Garmin-Übung und Gewicht stehen nicht in der Textzeile; beim Bearbeiten im Timer bleiben sie über den Namen erhalten.
+  Übungen aus dem Katalog wählst du im Workout-Editor.
 
 ## Ernährung vor · während · nach
 

@@ -37,7 +37,7 @@ Einstellungen „Automatisch senden“ aktiv ist. Ein vollständiges Beispiel li
 | `steps[]` (Liste) | `kind` (`warmup`, `interval`, `recovery`, `steady`, `cooldown`), `minutes` oder `seconds`, `low`/`high` in %, optional `target` |
 | Wiederholung | `{ "repeat": 4, "steps": [ … ] }` |
 | `fueling` | optional: `{ "before": "…", "during": "90 g/h", "after": "…", "day": "6–10 g/kg" }` → KH-Block in der Beschreibung. **Weglassen** = die App berechnet Kohlenhydrate, Trinken und Eiweiß selbst |
-| `circuit` | Kraft/Stabi, Zirkel-Timer: `{ "work": 40, "rest": 20, "rounds": 3, "round_rest": 60, "exercises": ["Plank", { "name": "Split Squat", "reps": 8 }, { "name": "Wandsitz", "seconds": 45 }] }` (Sekunden, `rounds` 1–60; `reps` 0 = ohne feste Zahl; auch als Text `"Rudern \| 12 Wdh"`) |
+| `circuit` | Kraft/Stabi, Zirkel-Timer: `{ "work": 40, "rest": 20, "rounds": 3, "round_rest": 60, "exercises": ["Plank", { "name": "Split Squat", "reps": 8 }, { "name": "Wandsitz", "seconds": 45 }] }` (Sekunden, `rounds` 1–60; `reps` 0 = ohne feste Zahl; auch als Text `"Rudern \| 12 Wdh"`). Je Übung optional `"garmin": "PLANK/SIDE_PLANK"` (Kennung aus dem Garmin-Übungskatalog, `app/static/garmin-exercises.json`; unbekannte Kennung → Warnung, die Übung geht dann nur über ihren Namen) und `"weight"` in kg |
 
 ## Plan von einer beliebigen KI schreiben lassen
 
