@@ -34,6 +34,15 @@ def test_fitness_chart_projects_planned_workouts_to_race_day():
     assert chart["ramp"] is not None and chart["peak"]["date"] <= "2026-12-04"
 
 
+def test_fitness_chart_current_ignores_workouts_still_planned_today():
+    today = date(2026, 12, 4)
+    tss = {"2026-12-01": 100.0, "2026-12-04": 50.0}
+    chart = reports.fitness_chart(tss, {"2026-12-04": 80.0}, [], today)
+    actual = compute_series(tss, today, today)[-1]
+    assert chart["current"]["ctl"] == actual["ctl"] and chart["series"][-1]["ctl"] > actual["ctl"]
+    assert chart["series"][-1]["tss"] == 130 and chart["series"][-1]["planned"] == 80
+
+
 def test_fitness_chart_without_data_is_a_single_day():
     chart = reports.fitness_chart({}, {}, [], date(2026, 12, 4))
     assert [p["date"] for p in chart["series"]] == ["2026-12-04"]

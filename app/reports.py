@@ -91,6 +91,8 @@ def fitness_chart(tss: dict[str, float], planned: dict[str, float], races: list[
     by_date = {p["date"]: p for p in series}
 
     current = by_date[today_iso]
+    if planned.get(today_iso):  # Kacheln zeigen den echten Stand von heute (wie die Seitenleiste), ohne noch Geplantes
+        current = {**compute_series(tss, today, today)[-1], "forecast": False, "planned": 0.0}
     week_ago = by_date.get((today - timedelta(days=RAMP_DAYS)).isoformat())
     ramp = round(current["ctl"] - week_ago["ctl"], 1) if week_ago else None
     past = [p for p in series if not p["forecast"]]
