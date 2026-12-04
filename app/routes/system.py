@@ -20,6 +20,7 @@ def meta():
         # den Katalog selbst lädt die Oberfläche aus /static/garmin-exercises.json
         "exercise_patterns": exercises.PATTERNS,
         "exercise_aliases": exercises.ALIASES,
+        "exercise_common": exercises.COMMON,
         "race_types": periodization.RACE_TYPES,
         "main_sports": db.MAIN_SPORTS,
         "default_patterns": db.DEFAULT_PATTERNS,

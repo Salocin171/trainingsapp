@@ -124,6 +124,16 @@
         <button type="button" id="btn-circuit" class="small primary">▶ Zirkel-Timer</button>
       </div>
 
+      <fieldset id="circuit-box" class="circuit-box" hidden>
+        <legend>Zirkel</legend>
+        <div class="grid cx-settings"></div>
+        <ol id="cx-list" class="cx-list"></ol>
+        <div class="row cx-foot">
+          <button type="button" class="small primary" data-act="add">+ Übung hinzufügen</button>
+          <span id="cx-summary" class="small"></span>
+        </div>
+      </fieldset>
+
       <svg id="profile" viewBox="0 0 600 90" preserveAspectRatio="none"></svg>
       <p id="stats" class="muted"></p>
 
@@ -816,6 +826,26 @@
         <button type="button" data-close>Abbrechen</button>
         <button type="button" id="btn-save-settings" class="primary">Speichern</button>
       </footer>
+    </form>
+  </dialog>
+
+  <!-- Übung wählen: Garmin-Übungskatalog (js/exercises.js) -->
+  <dialog id="exercise-picker" aria-labelledby="exercise-picker-title">
+    <form method="dialog" id="exercise-picker-form">
+      <div class="row-between">
+        <h2 id="exercise-picker-title">Übung wählen</h2>
+        <button value="cancel" class="ghost" aria-label="Schließen">✕</button>
+      </div>
+      <input type="search" name="q" class="ex-search" autocomplete="off" aria-label="Übung suchen"
+        placeholder="Suchen, z. B. Seitstütz, Goblet Squat, Wadenheben">
+      <div class="ex-filters">
+        <select name="category" aria-label="Kategorie"></select>
+        <select name="muscle" aria-label="Muskelgruppe"></select>
+        <label class="inline"><input type="checkbox" name="bodyweight"> Nur Körpergewicht</label>
+      </div>
+      <p id="ex-count" class="muted small"></p>
+      <ul id="ex-results" class="ex-results"></ul>
+      <button type="button" id="ex-own" class="ex-own" hidden></button>
     </form>
   </dialog>
 

@@ -50,7 +50,13 @@ function circuitFor(w) {
 
 function readCircuit() {
   const lines = tform.exercises.value.split("\n").map((e) => e.trim()).filter(Boolean);
-  const c = { exercises: lines.slice(0, 30).map(parseExerciseLine) };
+  // Garmin-Übung und Gewicht stehen nicht in der Textzeile – über den Namen von der gespeicherten Übung übernehmen
+  const before = new Map((timer.workout?.circuit?.exercises || []).map(exerciseOf).map((e) => [e.name, e]));
+  const keep = (e) => {
+    const old = before.get(e.name);
+    return old ? { ...e, ...(old.garmin && { garmin: old.garmin }), ...(old.weight && { weight: old.weight }) } : e;
+  };
+  const c = { exercises: lines.slice(0, 30).map(parseExerciseLine).map(keep) };
   for (const [key, limits] of Object.entries(meta.circuit_limits)) {
     c[key] = clamp(Math.round(Number(tform[key].value) || 0), limits);
   }
@@ -59,8 +65,10 @@ function readCircuit() {
 
 // Ablauf: Vorlauf, dann je Runde jede Übung (Belastung + Pause), nach der Runde die Rundenpause.
 // Übungen mit Wiederholungen laufen bis „Fertig“ (manual) – ihre Dauer ist nur die Schätzung „work“.
+const withWeight = (e) => (e.weight ? `${e.name} · ${String(e.weight).replace(".", ",")} kg` : e.name);
+
 function circuitPhases(c) {
-  const list = c.exercises.length ? c.exercises : [{ name: "" }];
+  const list = (c.exercises.length ? c.exercises : [{ name: "" }]).map((e) => ({ ...e, name: withWeight(e) }));
   const phases = [{ type: "prep", duration: PREP_SECONDS, exercise: list[0].name, round: 1, station: 1 }];
   for (let round = 1; round <= c.rounds; round++) {
     list.forEach((ex, i) => {
