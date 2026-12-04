@@ -1,7 +1,7 @@
 """Einstellungen, Verbindungen, Import, Analyse, Einrichtung, Autostart und Updates."""
 from fastapi import APIRouter, HTTPException, Request
 
-from .. import autostart, config, db, periodization, plan_import, services, updater
+from .. import autostart, config, db, exercises, periodization, plan_import, services, updater
 from ..schemas import GarminLoginIn, IntervalsSetupIn, ManualActivityIn, SettingsIn, ZonesIn
 from ..sync import TARGETS
 from ..workouts import FLAT_TSS_PER_HOUR
@@ -16,6 +16,11 @@ def meta():
         "flat_tss_per_hour": FLAT_TSS_PER_HOUR,
         "circuit_limits": plan_import.CIRCUIT_LIMITS,
         "exercise_limits": plan_import.EXERCISE_LIMITS,
+        # Garmin-Übungen: Zuordnung frei geschriebener Namen (wie beim Senden) und zusätzliche Suchbegriffe;
+        # den Katalog selbst lädt die Oberfläche aus /static/garmin-exercises.json
+        "exercise_patterns": exercises.PATTERNS,
+        "exercise_aliases": exercises.ALIASES,
+        "exercise_common": exercises.COMMON,
         "race_types": periodization.RACE_TYPES,
         "main_sports": db.MAIN_SPORTS,
         "default_patterns": db.DEFAULT_PATTERNS,

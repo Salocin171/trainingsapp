@@ -23,7 +23,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from app import config, plan_import
+from app import config, exercises, plan_import
 
 BASE = f"http://127.0.0.1:{config.PORT}"
 logging.getLogger("httpx").setLevel(logging.WARNING)  # keine Zeile pro Anfrage im MCP-Log
@@ -268,6 +268,20 @@ def get_settings() -> dict:
     return {**s, "b_c_races": _api("GET", "/api/races")}
 
 
+@server.tool(annotations=READ)
+def find_exercises(query: str = "", category: str = "", muscle: str = "", limit: int = 20) -> dict:
+    """Kraftübungen im Garmin-Katalog suchen (deutsch oder englisch, z. B. "seitstütz", "goblet squat").
+    category z. B. PLANK, SQUAT, CORE; muscle z. B. ABS, GLUTES, QUADS, HAMSTRINGS, CALVES, SHOULDERS.
+    Liefert je Treffer "garmin" (Kennung KATEGORIE/ÜBUNG) – die gehört in circuit.exercises[].garmin, damit die Uhr
+    die Übung sicher kennt. "new": neuer als das FIT-Profil der App, ältere Uhren kennen sie evtl. nicht."""
+    hits = exercises.search(query, category, muscle, max(1, min(limit, 100)))
+    out = {"exercises": hits}
+    if not hits:
+        out["categories"] = sorted(exercises.catalog()["categories"])
+        out["muscles"] = sorted(exercises.catalog()["muscles"])
+    return out
+
+
 # --- Schreiben ---------------------------------------------------------------
 
 @server.tool(annotations=WRITE)
@@ -288,10 +302,13 @@ def create_workout(date: str, sport: str, name: str = "", description: str = "",
     template: recovery, endurance, long, race_pace, tempo, sweetspot, threshold, vo2max, openers, brick, stabi, mobility.
     target: power | pace | hr (Standard je Sport) – gilt für alle Schritte ohne eigenes "target".
     circuit (Kraft/Stabi, Zirkel-Timer in der App, geht so auch an Garmin): {"work": 40, "rest": 20, "rounds": 3,
-            "round_rest": 60, "exercises": ["Plank", {"name": "Bulg. Split Squat re, 3 s runter", "reps": 8},
-            {"name": "Wandsitz", "seconds": 45}]} – Sekunden, rounds 1–60, eine Runde = alle Übungen einmal.
-            Übung als Text = Dauer "work"; "seconds" = eigene Dauer; "reps" = Wiederholungen, weiter per „Fertig“
-            ("reps": 0 = ohne feste Zahl, z. B. bis kurz vor Versagen). Hinweise wie Tempo gehören in den Namen.
+            "round_rest": 60, "exercises": [{"name": "Seitstütz", "garmin": "PLANK/SIDE_PLANK"},
+            {"name": "Bulg. Split Squat re, 3 s runter", "garmin": "LUNGE/DUMBBELL_BULGARIAN_SPLIT_SQUAT", "reps": 8,
+            "weight": 10}, {"name": "Wandsitz", "seconds": 45}]} – Sekunden, rounds 1–60, eine Runde = alle Übungen einmal.
+            Übung ohne Angabe = Dauer "work"; "seconds" = eigene Dauer; "reps" = Wiederholungen, weiter per „Fertig“
+            ("reps": 0 = ohne feste Zahl, z. B. bis kurz vor Versagen); "weight" in kg. Hinweise wie Tempo in den Namen.
+            "garmin": Kennung aus find_exercises – ohne sie ordnet die App den Namen selbst zu; Übungen, die Garmin
+            nicht kennt, stehen auf der Uhr nur als Notiz (siehe "warnings" in der Antwort).
     send_to: z. B. ["garmin", "intervals", "zwift", "calendar"] (calendar = Kalender-App des Macs) – nur auf Wunsch des Nutzers.
     """
     raw = {"sport": sport, "name": name, "description": description, "minutes": minutes}
@@ -317,12 +334,13 @@ def create_workout(date: str, sport: str, name: str = "", description: str = "",
 
 
 def _send(res: dict, send_to: list[str] | None) -> dict:
-    workout, errors = res["workout"], dict(res.get("errors") or {})
+    workout, errors, warnings = res["workout"], dict(res.get("errors") or {}), list(res.get("warnings") or [])
     missing = [t for t in (send_to or []) if t not in (workout.get("sync") or {})]
     if missing:
         sent = _api("POST", f"/api/workouts/{workout['id']}/sync", json={"targets": missing})
         workout, errors = sent["workout"], {**errors, **sent["errors"]}
-    return {"workout": _workout_brief(workout), "errors": errors}
+        warnings += [w for w in sent.get("warnings") or [] if w not in warnings]
+    return {"workout": _workout_brief(workout), "errors": errors, **({"warnings": warnings} if warnings else {})}
 
 
 @server.tool(annotations=WRITE)
@@ -364,6 +382,22 @@ def update_workout(workout_id: int, date: str = "", name: str = "", description:
 def delete_workout(workout_id: int) -> dict:
     """Workout löschen – auch auf Garmin/Wahoo/Zwift, falls es dorthin übertragen wurde."""
     return _api("DELETE", f"/api/workouts/{workout_id}")
+
+
+@server.tool(annotations=WRITE)
+def copy_workout(workout_id: int, dates: list[str]) -> dict:
+    """Workout auf andere Tage kopieren (dates: ["2027-03-09", …], höchstens 60). Kopiert nur den Inhalt –
+    jede Kopie ist ein neues, geplantes Workout (Auto-Sync wie bei neuen Workouts)."""
+    res = _api("POST", f"/api/workouts/{workout_id}/copy", json={"dates": dates})
+    return {"workouts": [_workout_brief(w) for w in res["workouts"]], "errors": res["errors"]}
+
+
+@server.tool(annotations=WRITE)
+def copy_week(source: str, target: str) -> dict:
+    """Alle Workouts der Woche (Mo–So), in der `source` liegt, in die Woche von `target` kopieren – jeweils auf
+    denselben Wochentag. Erledigte werden als geplant kopiert. Beide Daten JJJJ-MM-TT, beliebiger Tag der Woche."""
+    res = _api("POST", "/api/weeks/copy", json={"source": source, "target": target})
+    return {"workouts": [_workout_brief(w) for w in res["workouts"]], "errors": res["errors"]}
 
 
 @server.tool(annotations=WRITE)

@@ -28,6 +28,28 @@ class WorkoutIn(BaseModel):
     circuit: dict | None = None  # Zirkel-Timer: work/rest/round_rest (s), rounds, exercises
 
 
+class CopyIn(BaseModel):
+    """Workout auf andere Tage kopieren (JJJJ-MM-TT)."""
+    dates: Annotated[list[date], Field(min_length=1, max_length=60)]
+
+
+class CopyWeekIn(BaseModel):
+    """Alle Workouts der Woche von `source` in die Woche von `target` kopieren (beliebiger Tag der Woche)."""
+    source: date
+    target: date
+
+
+class LibraryIn(BaseModel):
+    """In die Bibliothek: ein gespeichertes Workout (workout_id) oder ein Workout aus dem Editor (workout)."""
+    workout_id: int | None = None
+    workout: dict | None = None
+    name: str = ""
+
+
+class ApplyLibraryIn(BaseModel):
+    date: date
+
+
 class FeedbackIn(BaseModel):
     rpe: float | None = None
     feel: int | None = None

@@ -169,6 +169,10 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS library (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    data TEXT NOT NULL            -- JSON: eigenes Workout als Vorlage (library.COPY_KEYS), ohne Datum und Sync
+);
 """
 
 _db_path: Path = config.DB_PATH
@@ -427,3 +431,31 @@ def get_cache(key: str) -> tuple[str, object] | None:
 def set_cache(key: str, fetched_at: str, data) -> None:
     with connect() as c:
         c.execute("REPLACE INTO cache(key, fetched_at, data) VALUES (?, ?, ?)", (key, fetched_at, json.dumps(data)))
+
+
+# --- Eigene Workout-Bibliothek ------------------------------------------------
+
+def list_library() -> list[dict]:
+    with connect() as c:
+        rows = c.execute("SELECT id, data FROM library ORDER BY id").fetchall()
+    return [{"id": r["id"], **json.loads(r["data"])} for r in rows]
+
+
+def get_library(item_id: int) -> dict | None:
+    return next((x for x in list_library() if x["id"] == item_id), None)
+
+
+def save_library(item: dict) -> dict:
+    data = json.dumps({k: v for k, v in item.items() if k != "id"})
+    with connect() as c:
+        if item.get("id"):
+            c.execute("UPDATE library SET data = ? WHERE id = ?", (data, item["id"]))
+            item_id = item["id"]
+        else:
+            item_id = c.execute("INSERT INTO library(data) VALUES (?)", (data,)).lastrowid
+    return get_library(item_id)
+
+
+def delete_library(item_id: int) -> None:
+    with connect() as c:
+        c.execute("DELETE FROM library WHERE id = ?", (item_id,))

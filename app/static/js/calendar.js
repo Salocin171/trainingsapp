@@ -3,6 +3,7 @@ import { $, api, reportSync, state, toast } from "./core.js";
 import { openDetail } from "./detail.js";
 import { openEditor } from "./editor.js";
 import { openFeedback } from "./feedback.js";
+import { copyByDrag } from "./planning.js";
 import { fmtMin, todayIso } from "./format.js";
 import { COMPLIANCE_LABEL } from "./labels.js";
 import { hideWeekSummary, showWeekSummary } from "./week-summary.js";
@@ -273,6 +274,10 @@ export function initCalendar() {
     eventDrop: async (info) => {
       const p = info.event.extendedProps;
       if (!p.workout) return info.revert();
+      if (info.jsEvent?.altKey) {  // ⌥/Alt beim Ziehen: Kopie anlegen, Original bleibt
+        info.revert();
+        return copyByDrag(p.workout, info.event.startStr).catch((e) => toast(e.message));
+      }
       try {
         reportSync(await api("/api/workouts", { method: "POST", body: { ...p.workout, date: info.event.startStr } }));
       } catch (e) {

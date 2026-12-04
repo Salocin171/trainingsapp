@@ -10,9 +10,7 @@ Danach liegen Tokens in ~/.trainingsapp/garmin_tokens.
 from collections import Counter
 from datetime import date, datetime, timedelta
 
-import re
-
-from .. import config
+from .. import config, exercises
 from ..templates import circuit_exercises, circuit_for
 from ..workouts import flatten, repeat, step_target
 from .maccal import step_lines
@@ -35,29 +33,6 @@ STEP_TYPES = {
     "rest": {"stepTypeId": 5, "stepTypeKey": "rest"},
     "repeat": {"stepTypeId": 6, "stepTypeKey": "repeat"},
 }
-# Kraft-Zirkel: Übungsname (deutsch/englisch) → Garmin-Übungskatalog (category, exerciseName), erste Zeile gewinnt.
-# Geprüft gegen https://connect.garmin.com/web-data/exercises/Exercises.json – unbekannte Übungen nur als Notiz.
-EXERCISES = [
-    (r"seitstütz|side ?plank", "PLANK", "SIDE_PLANK"),
-    (r"mountain ?climber|bergsteiger", "PLANK", "MOUNTAIN_CLIMBER"),
-    (r"plank|unterarmstütz", "PLANK", "PLANK"),
-    (r"(?=.*(bridge|beckenheben|hip raise))(?=.*(einbein|single))", "HIP_RAISE", "SINGLE_LEG_HIP_RAISE"),
-    (r"bridge|beckenheben|hip raise", "HIP_RAISE", "HIP_RAISE"),
-    (r"dead ?bug", "HIP_STABILITY", "DEAD_BUG"),
-    (r"ausfallschritt|lunge", "LUNGE", "LUNGE"),
-    (r"wadenheben|calf", "CALF_RAISE", "STANDING_CALF_RAISE"),
-    (r"bulg|split ?squat", "LUNGE", "DUMBBELL_BULGARIAN_SPLIT_SQUAT"),
-    (r"wandsitz|wall ?sit", "SQUAT", "BODY_WEIGHT_WALL_SQUAT"),
-    (r"(?=.*(kniebeuge|squat))(?=.*(einbein|single))", "SQUAT", "PARTIAL_SINGLE_LEG_SQUAT"),
-    (r"kniebeuge|squat", "SQUAT", "SQUAT"),
-    (r"(?=.*(rudern|row))(?=.*band)", "BANDED_EXERCISES", "ROW"),
-    (r"(?=.*(kreuzheben|deadlift))(?=.*(einbein|single))", "DEADLIFT", "SINGLE_LEG_ROMANIAN_DEADLIFT_WITH_DUMBBELL"),
-    (r"liegestütz|push ?up", "PUSH_UP", "PUSH_UP"),
-    (r"burpee", "TOTAL_BODY", "BURPEE"),
-    (r"russian twist", "CORE", "RUSSIAN_TWIST"),
-    (r"crunch", "CRUNCH", "CRUNCH"),
-    (r"superman", "HYPEREXTENSION", "SUPERMAN_FROM_FLOOR"),
-]
 TARGET_TYPES = {
     "none": {"workoutTargetTypeId": 1, "workoutTargetTypeKey": "no.target"},
     "power": {"workoutTargetTypeId": 2, "workoutTargetTypeKey": "power.zone"},
@@ -151,10 +126,23 @@ def _target(workout: dict, s: dict, settings: dict) -> dict:
     }
 
 
-def exercise(name: str) -> dict:
-    """Garmin-Felder einer Zirkel-Übung: Name als Notiz, dazu die Katalog-Übung, falls bekannt."""
-    match = next(((cat, ex) for pattern, cat, ex in EXERCISES if re.search(pattern, name.lower())), None)
-    return {"description": name, **({"category": match[0], "exerciseName": match[1]} if match else {})}
+def exercise(ex) -> dict:
+    """Garmin-Felder einer Zirkel-Übung (Text oder {"name", "garmin"?, "weight"?}): Name (und Gewicht) als Notiz,
+    dazu category + exerciseName – aber nur, wenn die Kombination im Garmin-Katalog steht (siehe app/exercises.py)."""
+    ex = {"name": ex} if isinstance(ex, str) else ex
+    # Gewicht nur als Notiz: wie Garmin „weightValue“ liest (kg oder g), ist nicht verlässlich belegt
+    note = ex.get("name", "") + (f" · {exercises.weight_text(ex['weight'])}" if ex.get("weight") else "")
+    key = exercises.resolve(ex)
+    if not key:
+        return {"description": note}
+    category, name = key.split("/")
+    return {"description": note, "category": category, "exerciseName": name}
+
+
+def unmatched(workout: dict) -> list[str]:
+    """Übungen eines Kraft-Zirkels, die Garmin nicht kennt – sie erscheinen auf der Uhr nur als Notiz."""
+    circuit = circuit_for(workout) if workout.get("sport") == "strength" else None
+    return [e["name"] for e in circuit_exercises(circuit or {}) if e.get("name") and not exercises.resolve(e)]
 
 
 def circuit_steps(workout: dict) -> list[dict] | None:
@@ -162,13 +150,13 @@ def circuit_steps(workout: dict) -> list[dict] | None:
     circuit = circuit_for(workout) if workout.get("sport") == "strength" else None
     if not circuit:
         return None
-    exercises = circuit_exercises(circuit) or [{"name": ""}]
+    items = circuit_exercises(circuit) or [{"name": ""}]
     round_steps = []
-    for i, ex in enumerate(exercises):
+    for i, ex in enumerate(items):
         # Dauer bei Wiederholungen nur als Schätzung (für die Gesamtdauer)
         round_steps.append({"kind": "interval", "duration": ex.get("seconds", circuit["work"]), "low": 0, "high": 0,
-                            "exercise": ex["name"], **({"reps": ex["reps"]} if "reps" in ex else {})})
-        pause = circuit["round_rest"] if i == len(exercises) - 1 and circuit["round_rest"] else circuit["rest"]
+                            "exercise": ex, **({"reps": ex["reps"]} if "reps" in ex else {})})
+        pause = circuit["round_rest"] if i == len(items) - 1 and circuit["round_rest"] else circuit["rest"]
         if pause:
             round_steps.append({"kind": "rest", "duration": pause, "low": 0, "high": 0})
     steps = workout.get("steps", [])
@@ -209,7 +197,7 @@ def _steps(workout: dict, steps: list[dict], settings: dict, counter: list[int])
                 "stepType": STEP_TYPES.get(s["kind"], STEP_TYPES["interval"]),
                 **_end(s),
                 **_target(workout, s, settings),
-                **(exercise(s["exercise"]) if s.get("exercise") else {}),
+                **(exercise(s["exercise"]) if (s.get("exercise") or {}).get("name") else {}),
             })
     return out
 

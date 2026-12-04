@@ -32,14 +32,17 @@ Format (Beispiel: app/static/plan-example.json):
 - "fueling": {"before": "…", "during": "90 g/h", "after": "…", "day": "6–10 g/kg"} → KH-Block in der Beschreibung.
   Ohne "fueling" berechnet die App die Ernährung selbst (app/nutrition.py).
 - Kraft/Stabi optional mit Zirkel-Timer: "circuit": {"work": 40, "rest": 20, "rounds": 3, "round_rest": 60,
-  "exercises": ["Plank", "Rudern mit Band | 12 Wdh", {"name": "Wandsitz", "seconds": 45}]} – Sekunden,
-  Runde = einmal alle Übungen. Übung ohne Angabe dauert "work"; mit Wiederholungen geht es per „Fertig“ weiter
-  ("reps": 0 = ohne feste Zahl, z. B. bis kurz vor Versagen).
+  "exercises": ["Plank", "Rudern mit Band | 12 Wdh", {"name": "Wandsitz", "seconds": 45},
+  {"name": "Seitstütz", "garmin": "PLANK/SIDE_PLANK"}, {"name": "Kniebeuge", "garmin": "SQUAT/GOBLET_SQUAT",
+  "reps": 10, "weight": 16}]} – Sekunden, Runde = einmal alle Übungen. Übung ohne Angabe dauert "work"; mit
+  Wiederholungen geht es per „Fertig“ weiter ("reps": 0 = ohne feste Zahl, z. B. bis kurz vor Versagen).
+  "garmin" = Übung aus dem Garmin-Katalog (app/exercises.py, Suche per MCP find_exercises); ohne Kennung ordnet die
+  App den Namen zu, unbekannte Übungen stehen auf der Uhr nur als Notiz. "weight" in kg (Hinweis auf der Uhr).
 """
 import re
 from datetime import date, timedelta
 
-from . import templates
+from . import exercises, templates
 from .periodization import monday
 from .workouts import SPORTS, STEP_KINDS, TARGETS, repeat, step
 
@@ -163,14 +166,16 @@ def _steps(raw: list | str, where: str) -> list[dict]:
 
 # Zirkel-Timer: Feld → (min, max)
 CIRCUIT_LIMITS = {"work": (5, 600), "rest": (0, 600), "rounds": (1, 60), "round_rest": (0, 900)}
-EXERCISE_LIMITS = {"reps": (0, 200), "seconds": (5, 600)}
+EXERCISE_LIMITS = {"reps": (0, 200), "seconds": (5, 600), "weight": (0, 500)}  # weight in kg
 # Kurzform hinter dem letzten „|“: „12 Wdh“ / „Wdh“ (ohne Zahl) bzw. „45 s“ – gleiche Regeln in static/js/timer.js
 REPS_TEXT = re.compile(r"(\d*)\s*(wdh\.?|wiederholungen|reps?|x)", re.I)
 SECONDS_TEXT = re.compile(r"(\d+)\s*(s|sek\.?|sekunden)", re.I)
 
 
-def parse_exercise(raw, where: str) -> dict | None:
-    """Eine Zirkel-Übung → {"name", "reps"?, "seconds"?}; leerer Name → None."""
+def parse_exercise(raw, where: str, warnings: list | None = None) -> dict | None:
+    """Eine Zirkel-Übung → {"name", "garmin"?, "reps"?, "seconds"?, "weight"?}; leerer Name → None.
+    "garmin" = Kennung aus dem Garmin-Katalog ("PLANK/SIDE_PLANK"); eine unbekannte Kennung ist ein Fehler – mit
+    `warnings` (Plan-Vorschau) nur eine Warnung, die Übung geht dann ohne Kennung (Zuordnung über den Namen)."""
     if not isinstance(raw, dict):
         name, bar, tail = str(raw).rpartition("|")
         reps, secs = REPS_TEXT.fullmatch(tail.strip()), SECONDS_TEXT.fullmatch(tail.strip())
@@ -179,17 +184,31 @@ def parse_exercise(raw, where: str) -> dict | None:
         raw = {"name": name, **({"reps": reps[1] or 0} if bar and reps else {}),
                **({"seconds": secs[1]} if bar and secs else {})}
     out = {"name": str(raw.get("name", "")).strip()[:80]}
+    if raw.get("garmin"):
+        key = exercises.normalize_key(raw["garmin"])
+        if key and exercises.is_valid(key):
+            out["garmin"] = key
+            out["name"] = out["name"] or exercises.label(key)
+        else:
+            hits = ", ".join(h["garmin"] for h in exercises.search(out["name"], limit=3))
+            message = (f"{where}.garmin: {raw['garmin']!r} gibt es im Garmin-Katalog nicht"
+                       + (f" – passend wären z. B. {hits}" if hits else ""))
+            if warnings is None:
+                raise PlanError(message)
+            warnings.append(f"{message}. Die Übung geht nur über ihren Namen an Garmin.")
     for key, (lo, hi) in EXERCISE_LIMITS.items():
         if raw.get(key) is None or (key == "seconds" and "reps" in out):
             continue
-        value = int(_number(raw[key], f"{where}.{key}"))
+        value = _number(raw[key], f"{where}.{key}")
+        value = round(value, 1) if key == "weight" else int(value)
         if not lo <= value <= hi:
-            raise PlanError(f"{where}.{key}: {value} liegt nicht zwischen {lo} und {hi}")
-        out[key] = value
+            raise PlanError(f"{where}.{key}: {value:g} liegt nicht zwischen {lo} und {hi}")
+        if key != "weight" or value:
+            out[key] = value
     return out if out["name"] else None
 
 
-def parse_circuit(raw, where: str) -> dict:
+def parse_circuit(raw, where: str, warnings: list | None = None) -> dict:
     where = f"{where}, circuit"
     if not isinstance(raw, dict):
         raise PlanError(f"{where}: Objekt erwartet")
@@ -199,10 +218,10 @@ def parse_circuit(raw, where: str) -> dict:
         if not lo <= value <= hi:
             raise PlanError(f"{where}.{key}: {value} liegt nicht zwischen {lo} und {hi}")
         out[key] = value
-    exercises = raw.get("exercises", [])
-    if not isinstance(exercises, list):
+    exercise_list = raw.get("exercises", [])
+    if not isinstance(exercise_list, list):
         raise PlanError(f"{where}.exercises: Liste von Übungen erwartet")
-    parsed = (parse_exercise(e, f"{where}.exercises[{i}]") for i, e in enumerate(exercises, 1))
+    parsed = (parse_exercise(e, f"{where}.exercises[{i}]", warnings) for i, e in enumerate(exercise_list, 1))
     out["exercises"] = [e for e in parsed if e][:30]
     return out
 
@@ -249,7 +268,7 @@ def _workout(raw: dict, day: date, where: str, warnings: list | None = None) -> 
     if target not in TARGETS:
         raise PlanError(f"{where}: unbekanntes Ziel {target!r} (erlaubt: {', '.join(TARGETS)})")
     if "circuit" in raw:
-        workout["circuit"] = parse_circuit(raw["circuit"], where)
+        workout["circuit"] = parse_circuit(raw["circuit"], where, warnings)
     name = str(raw.get("name") or workout["name"]).strip()
     if raw.get("time"):
         m = re.fullmatch(r"(\d{1,2})[:.](\d{2})", str(raw["time"]).strip())

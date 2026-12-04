@@ -6,6 +6,7 @@ Eigene Vorlagen: Funktion schreiben und in TEMPLATES eintragen.
 """
 from typing import Callable, NamedTuple
 
+from . import exercises
 from .workouts import estimate_tss, intensity_factor, repeat, step
 
 ENDURANCE_SPORTS = ("swim", "ride", "run", "row")
@@ -84,11 +85,14 @@ STABI_CIRCUIT = {"work": 40, "rest": 20, "round_rest": 120}
 def stabi_circuit(steps: list[dict]) -> dict:
     """Timer-Einstellungen passend zu den Stabi-Schritten: eine Runde je Wiederholung."""
     rounds = next((s["count"] for s in steps if s.get("kind") == "repeat"), 1)
-    return {**STABI_CIRCUIT, "rounds": rounds, "exercises": list(STABI_EXERCISES)}
+    # mit fester Garmin-Übung, damit die Uhr jede Übung beim Namen kennt
+    items = [{"name": n, **({"garmin": key} if (key := exercises.by_name(n)) else {})} for n in STABI_EXERCISES]
+    return {**STABI_CIRCUIT, "rounds": rounds, "exercises": items}
 
 
 def circuit_exercises(circuit: dict) -> list[dict]:
-    """Übungen als {"name", "reps"?, "seconds"?} – ältere Zirkel speichern nur Namen (= Zeit wie "work")."""
+    """Übungen als {"name", "garmin"?, "reps"?, "seconds"?, "weight"?} – ältere Zirkel speichern nur Namen
+    (= Zeit wie "work", Garmin-Übung über den Namen, siehe exercises.resolve)."""
     return [{"name": e} if isinstance(e, str) else e for e in circuit.get("exercises") or []]
 
 

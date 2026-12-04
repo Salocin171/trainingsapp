@@ -6,7 +6,7 @@ Bewusst knapp gehalten: Je kürzer Auftrag und Antwort, desto weniger Tokens.
 """
 from datetime import date, timedelta
 
-from . import periodization, races as race_effects
+from . import exercises, periodization, races as race_effects
 from .templates import TEMPLATES, ZONES
 
 SPORT_DE = {"swim": "Schwimmen", "ride": "Rad", "run": "Laufen", "row": "Rudern", "strength": "Kraft/Stabi",
@@ -157,6 +157,11 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
               f'  oder {{"sport":"{sports[-1]}","template":"endurance","minutes":60,"name":"Grundlage locker"}}',
               '  Kraft: {"sport":"strength","template":"stabi","minutes":40} · Mobility: {"sport":"mobility",'
               '"template":"mobility","minutes":25}',
+              '  Kraft mit eigenen Übungen: zusätzlich "circuit":{"work":40,"rest":20,"rounds":3,"round_rest":60,'
+              '"exercises":[{"name":"Seitstütz","garmin":"PLANK/SIDE_PLANK"},{"name":"Goblet-Kniebeuge",'
+              '"garmin":"SQUAT/GOBLET_SQUAT","reps":10,"weight":12}]} (Sekunden; reps = Wiederholungen, weight in kg)',
+              '- "garmin" nur mit diesen Kennungen (sonst weglassen, dann zählt der Name): '
+              + ", ".join(exercises.COMMON) + ".",
               f"- sport: {' | '.join(sports)} | strength | mobility. Tage: mon…sun. \"description\" (kurz) optional.",
               "- steps (Kurzform): w=Einwärmen, i=Intervall, r=Erholung, s=Konstant, c=Ausfahren; Zahl = Minuten, "
               "mit s = Sekunden (r20s); @von-bis in %; 4x(…) = Wiederholung.",
