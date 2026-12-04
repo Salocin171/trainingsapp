@@ -53,9 +53,11 @@ auf dem Mac; freie Zeiten per iCal-Link (Outlook, Google, iCloud) funktionieren 
 
 ## Deine Daten
 
-**Deine Daten** bleiben auf deinem Computer und sind nicht im Git: Trainingsdaten in `data/training.db` (zum Sichern
-kopieren), Garmin-Anmeldung in `~/.trainingsapp/` (Windows:
-`%USERPROFILE%\.trainingsapp\`). Zweites Profil zum Ausprobieren (Mac):
+**Deine Daten** bleiben auf deinem Computer und sind nicht im Git: Trainingsdaten in `data/training.db`, Garmin-Anmeldung
+in `~/.trainingsapp/` (Windows: `%USERPROFILE%\.trainingsapp\`). **Sichern:** *Einstellungen → Daten & Datenschutz →
+Sicherung herunterladen* (eine JSON-Datei ohne Zugangsdaten); dort lässt sie sich auch wiederherstellen, etwa auf einem
+neuen Computer – die App prüft die Datei, zeigt den Inhalt und legt vorher eine Kopie der jetzigen Daten an. Was die App
+nach außen sendet, steht ebenfalls dort. Zweites Profil zum Ausprobieren (Mac):
 `TRAININGSAPP_DATA_DIR=~/Trainingsapp-Test ./Trainingsapp.command`.
 
 > Die Garmin-Anbindung nutzt die inoffizielle Bibliothek [`garminconnect`](https://github.com/cyberjunky/python-garminconnect)
@@ -94,8 +96,11 @@ eintragen*.
 - **Plan vs. Ist**: importierte Aktivitäten werden den Workouts zugeordnet (Compliance-Farben), RPE und Befinden fließen
   in die Vorschläge ein.
 - **Abschnitte** jeder Einheit: Zwischenzeiten, Pace/Watt und Puls je Intervall, verglichen mit dem Ziel aus dem Plan.
-- **Ernährung** vor, während und nach jeder Einheit; **Analyse** mit Garmin-Kennzahlen, Leistungskurve, Effizienz,
-  Pulszonen und Renntag-Planung.
+- **Ernährung** vor, während und nach jeder Einheit.
+- **Analyse**: Fitness-Verlauf (CTL/ATL/TSB) über die ganze Historie mit Prognose aus den geplanten Workouts und Form am
+  Wettkampftag; Umfang je Woche, Monat und Jahr mit Vergleich zum Vorjahr; Rekorde je Sport; dazu Garmin-Kennzahlen,
+  Leistungskurve, Effizienz, Pulszonen und Renntag-Planung.
+- **Datensicherung** zum Herunterladen und Wiederherstellen; **Hilfe** mit ersten Schritten und Begriffen (Knopf **?**).
 - **Plan-Import** als JSON, auch von einer beliebigen KI („KI-Auftrag kopieren“).
 
 Details, Regeln und Formeln: [docs/funktionen.md](docs/funktionen.md) · Plan-Format: [docs/plan-format.md](docs/plan-format.md)
@@ -128,7 +133,8 @@ claude mcp add trainingsapp --scope user -- "$PWD\.venv\Scripts\python.exe" "$PW
 Unter Windows mit `"C:\\Users\\DEIN-NAME\\Trainingsapp\\.venv\\Scripts\\python.exe"` und
 `"C:\\Users\\DEIN-NAME\\Trainingsapp\\app\\mcp_server.py"` (doppelte Backslashes im JSON).
 
-Tools: Status, Kalender, Workouts anlegen/ändern/löschen und senden, Vorschläge, Plan-Brief und Plan-Import, Analyse,
+Tools: Status, Kalender, Workouts anlegen/ändern/löschen und senden, Vorschläge, Plan-Brief und Plan-Import, Analyse
+(auch Fitness-Prognose, Umfang, Jahresvergleich und Rekorde),
 Feedback, Einstellungen, Wettkämpfe und Konflikte, Aktivitäten importieren. Zum Block planen spart `get_plan_brief`
 Tokens (alle Vorgaben in einem Text); `import_plan` prüft zuerst und importiert dann per `preview_id`.
 
@@ -141,7 +147,7 @@ jedem Push auf macOS und Windows aus und startet die App dort einmal wie per Dop
 ```
 app/
   main.py           baut die FastAPI-App zusammen
-  routes/           HTTP-Endpunkte je Bereich (workouts, plan, training, races, system)
+  routes/           HTTP-Endpunkte je Bereich (workouts, plan, training, races, system, data)
   schemas.py        Eingabemodelle (Pydantic) – prüfen jede Anfrage
   services.py       Abläufe: Datenbank + Fachlogik + Übertragung verbinden
   db.py             SQLite und Standard-Einstellungen
@@ -149,8 +155,9 @@ app/
   sync/             Garmin, intervals.icu, Zwift, Kalender-App – je push() / remove()
   …                 Fachlogik als reine Funktionen ohne Datenbank:
                     workouts, templates, load, periodization, recommend, compliance, feedback,
-                    volume, nutrition, analysis, races, conflicts, plan_import, plan_prompt, availability,
-                    activity_files (FIT/GPX/TCX und von Hand)
+                    volume, nutrition, analysis, reports (Langzeit-Analyse), races, conflicts, plan_import,
+                    plan_prompt, availability, activity_files (FIT/GPX/TCX und von Hand)
+  backup.py         Datensicherung: alle Tabellen als JSON, prüfen, wiederherstellen
   mcp_server.py     MCP-Server für Claude (nutzt die HTTP-API)
   static/
     index.html, styles.css

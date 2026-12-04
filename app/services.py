@@ -11,14 +11,17 @@ Services kennen kein HTTP. Erwartbare Fehler werfen sie als ServiceError (→ 40
 from datetime import date, datetime, timedelta
 
 from . import (activity_files, analysis, availability, compliance, conflicts, db, feedback, laps, nutrition,
-               periodization, plan_import, plan_prompt, recommend, volume, zones)
+               periodization, plan_import, plan_prompt, recommend, reports, volume, zones)
 from .load import compute_series, daily_tss
 from .sync import TARGETS, supports
 from .sync import status as sync_status
 from .workouts import estimate_tss, summarize
 
 GARMIN_METRICS_MAX_AGE = timedelta(hours=6)
-HISTORY_DAYS = 180  # so weit zurück zählen Aktivitäten für CTL/ATL
+HISTORY_DAYS = 180  # so weit zurück zählen Aktivitäten für Vorschläge und Rückmeldungen
+# CTL einschwingen: Mit 180 Tagen fehlten noch ~1,4 % des damaligen Werts (bei CTL 60 knapp 1 Punkt, die Analyse mit
+# ganzer Historie zeigte deshalb einen anderen Wert als die Seitenleiste). Nach 400 Tagen bleibt < 0,01 %.
+TSS_HISTORY_DAYS = 400
 
 
 class ServiceError(Exception):
@@ -188,10 +191,11 @@ def link_activity(activity_id: str, workout_id: int | None) -> None:
 
 def load_context(today: date) -> tuple[list[dict], dict[str, float]]:
     """Aktivitäten der letzten Monate und TSS pro Tag (inkl. von Hand als erledigt markierter Workouts)."""
+    tss_start = (today - timedelta(days=TSS_HISTORY_DAYS)).isoformat()
+    long_history = db.list_activities(tss_start, today.isoformat())
+    tss = daily_tss(long_history, db.list_workouts(tss_start, today.isoformat()))
     history_start = (today - timedelta(days=HISTORY_DAYS)).isoformat()
-    activities = db.list_activities(history_start, today.isoformat())
-    tss = daily_tss(activities, db.list_workouts(history_start, today.isoformat()))
-    return activities, tss
+    return [a for a in long_history if a["date"] >= history_start], tss
 
 
 def _ctl_yesterday(tss: dict[str, float], today: date) -> dict | None:
@@ -519,10 +523,43 @@ def zones_calculate(inputs: dict) -> dict:
     return zones.calculate(inputs, settings, own)
 
 
+REPORT_WEEKS = 12      # Umfang: so viele Wochen bzw. Monate zurück
+REPORT_MONTHS = 12
+REPORT_MAX_YEARS = 10
+
+
+def long_term(today: date, settings: dict, activities: list[dict]) -> dict:
+    """Fitness-Verlauf mit Prognose, Umfang, Jahresvergleich und Bestleistungen aus allen Aktivitäten."""
+    past_workouts = db.list_workouts("0000-01-01", today.isoformat())
+    first = min([a["date"] for a in activities] + [w["date"] for w in past_workouts if w.get("status") == "done"],
+                default=today.isoformat())
+    tss = daily_tss(activities, past_workouts)
+    # Prognose: geplante Workouts ab heute; schon per Aktivität erledigte zählen nicht noch einmal
+    horizon = (today + timedelta(days=reports.FORECAST_MAX_DAYS)).isoformat()
+    upcoming = compliance.mark_matched(db.list_workouts(today.isoformat(), horizon),
+                                       [a for a in activities if a["date"] == today.isoformat()], today, settings)
+    fitness = reports.fitness_chart(tss, reports.planned_tss(upcoming, today), conflicts.race_list(settings, db.list_races()),
+                                    today)
+    items = reports.done_items(activities, past_workouts)
+    years = min(REPORT_MAX_YEARS, today.year - int(first[:4]) + 1)
+    year_ago = (today - timedelta(days=365)).isoformat()
+    return {
+        "fitness": fitness,
+        "volume": {"week": reports.periods(items, today, "week", REPORT_WEEKS),
+                   "month": reports.periods(items, today, "month", REPORT_MONTHS),
+                   "year": reports.periods(items, today, "year", years)},
+        "year_compare": reports.year_compare(items, today),
+        "records": {scope: reports.records(activities, items, fitness["series"], since)
+                    for scope, since in (("all", ""), ("year", year_ago), ("season", f"{today.year}-01-01"))},
+    }
+
+
 def analysis_data(refresh: bool) -> dict:
-    """Efficiency Factor, Zonen, Leistungskurve (aus importierten Aktivitäten) und Garmin-Kennzahlen."""
+    """Efficiency Factor, Zonen, Leistungskurve (aus importierten Aktivitäten) und Garmin-Kennzahlen,
+    dazu die Langzeit-Auswertungen (long_term)."""
     today = date.today()
-    activities = db.list_activities((today - timedelta(days=365)).isoformat(), today.isoformat())
+    all_activities = db.list_activities("0000-01-01", today.isoformat())
+    activities = [a for a in all_activities if a["date"] >= (today - timedelta(days=365)).isoformat()]
     garmin_metrics, garmin_error, fetched_at = _garmin_metrics(today, refresh)
     settings = db.get_settings()
     ftp = settings["ftp"]
@@ -535,4 +572,5 @@ def analysis_data(refresh: bool) -> dict:
         "zones": analysis.zone_weeks(activities, today),
         "power_curve": analysis.power_curve(activities, today, ftp),
         "garmin": garmin_metrics, "garmin_at": fetched_at, "garmin_error": garmin_error,
+        **long_term(today, settings, all_activities),
     }
