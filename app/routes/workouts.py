@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException
 
 from .. import db, services, templates
-from ..schemas import BulkSyncIn, FeedbackIn, PlanLinkIn, SyncIn, WorkoutIn
+from ..schemas import ApplyLibraryIn, BulkSyncIn, CopyIn, CopyWeekIn, FeedbackIn, LibraryIn, PlanLinkIn, SyncIn, WorkoutIn
 from ..sync import TARGETS
 from ..workouts import summarize
 from . import workout_or_404
@@ -40,6 +40,48 @@ def sync_workout(workout_id: int, body: SyncIn):
     if unknown:
         raise HTTPException(400, f"Unbekannte Ziele: {unknown}")
     return services.sync_workout(workout, body.targets)
+
+
+@router.post("/workouts/{workout_id}/copy")
+def copy_workout(workout_id: int, body: CopyIn):
+    """Kopien auf anderen Tagen anlegen (ohne Sync-Infos – jede Kopie wird ein eigenes Workout auf den Geräten)."""
+    return services.copy_workout(workout_or_404(workout_id), [d.isoformat() for d in body.dates])
+
+
+@router.post("/weeks/copy")
+def copy_week(body: CopyWeekIn):
+    return services.copy_week(body.source, body.target)
+
+
+# --- Eigene Workout-Bibliothek ------------------------------------------------
+
+@router.get("/library")
+def list_library():
+    return [summarize(x) for x in db.list_library()]
+
+
+@router.post("/library")
+def add_to_library(body: LibraryIn):
+    workout = workout_or_404(body.workout_id) if body.workout_id else body.workout
+    if not workout:
+        raise HTTPException(400, "workout_id oder workout fehlt")
+    return summarize(services.add_to_library(workout, body.name))
+
+
+@router.delete("/library/{item_id}")
+def delete_library(item_id: int):
+    if not db.get_library(item_id):
+        raise HTTPException(404, "Nicht in der Bibliothek")
+    db.delete_library(item_id)
+    return {"ok": True}
+
+
+@router.post("/library/{item_id}/apply")
+def apply_library(item_id: int, body: ApplyLibraryIn):
+    item = db.get_library(item_id)
+    if not item:
+        raise HTTPException(404, "Nicht in der Bibliothek")
+    return services.apply_library(item, body.date.isoformat())
 
 
 @router.post("/sync/bulk")

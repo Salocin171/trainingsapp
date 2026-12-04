@@ -4,6 +4,7 @@ import { escapeHtml, fmtMin, todayIso } from "./format.js";
 import { DEFAULT_TARGET, KIND_LABEL, TARGET_SHORT, TARGETS_FOR, TIMER_SPORTS } from "./labels.js";
 import { absoluteRange, drawProfile, stepTarget, workoutStats } from "./workout.js";
 import { bindCircuitEditor, finishCircuit, noteOnlyExercises, openCircuitEditor } from "./circuit.js";
+import { bindPlanning, deleteFromLibrary, libraryFor, libraryItem, loadLibrary, saveToLibrary } from "./planning.js";
 
 const editor = $("#editor");
 const form = $("#editor-form");
@@ -36,17 +37,38 @@ export function openEditor(workout) {
   $("#sync-state").textContent = synced.length ? `Übertragen: ${synced.join(", ")}` : "";
   $("#btn-delete").hidden = !w.id;
   $("#btn-circuit").hidden = !TIMER_SPORTS.includes(w.sport);
-  renderTemplateOptions(w.sport);
-  if (w.template) $("#tpl-kind").value = w.template;
+  renderTemplateOptions(w.sport, w.template);
+  loadLibrary().then(() => editor.open && current === w && renderTemplateOptions(form.sport.value, $("#tpl-kind").value));
   renderSteps();
   openCircuitEditor(current);
   if (!editor.open) editor.showModal();
 }
 
-function renderTemplateOptions(sport) {
+function renderTemplateOptions(sport, selected = null) {
   const fitting = state.templates.filter((t) => t.sports.includes(sport));
-  $("#tpl-kind").innerHTML = (fitting.length ? fitting : state.templates)
-    .map((t) => `<option value="${t.key}">${escapeHtml(t.name)}</option>`).join("");
+  const own = libraryFor(sport);
+  const options = (list) => list.map((t) => `<option value="${t.key}">${escapeHtml(t.name)}</option>`).join("");
+  $("#tpl-kind").innerHTML = (own.length ? '<optgroup label="Vorlagen">' : "") + options(fitting.length ? fitting : state.templates)
+    + (own.length ? `</optgroup><optgroup label="Meine Workouts">${options(own.map((x) => ({ key: `lib:${x.id}`,
+      name: x.duration ? `${x.name} · ${fmtMin(x.duration)}` : x.name })))}</optgroup>` : "");
+  if (selected && [...$("#tpl-kind").options].some((o) => o.value === selected)) $("#tpl-kind").value = selected;
+  showTemplateKind();
+}
+
+// Eigenes Workout gewählt: keine Minuten (es bringt seine Schritte mit), dafür „Entfernen“
+function showTemplateKind() {
+  const own = $("#tpl-kind").value.startsWith("lib:");
+  $("#tpl-min").hidden = own;
+  $("#tpl-min").nextSibling.textContent = own ? " " : " min ";
+  $("#btn-lib-delete").hidden = !own;
+}
+
+function loadLibraryWorkout(item) {
+  Object.assign(current, structuredClone({ steps: item.steps || [], template: item.template || "", target: item.target,
+                                           circuit: item.circuit || null }));
+  if (!form.name.value || form.name.value === "Neues Workout") form.name.value = item.name;
+  if (!form.description.value) form.description.value = item.description || "";
+  form.target.value = item.target || form.target.value;
 }
 
 // Formular → Workout (für Speichern und den Zirkel-Timer)
@@ -149,8 +171,29 @@ async function saveCurrent(syncTargets = null) {
 
 export function bindEditor() {
   bindCircuitEditor();
+  bindPlanning();
   $("#btn-new").onclick = () => openEditor({ date: todayIso() });
+  $("#tpl-kind").onchange = showTemplateKind;
+  $("#btn-lib-save").onclick = withBusy($("#btn-lib-save"), async () => {
+    await saveToLibrary({ ...readForm(), id: undefined });
+    renderTemplateOptions(form.sport.value, $("#tpl-kind").value);
+  });
+  $("#btn-lib-delete").onclick = withBusy($("#btn-lib-delete"), async () => {
+    const item = libraryItem($("#tpl-kind").value.slice(4));
+    if (!item || !confirm(`„${item.name}“ aus der Bibliothek entfernen? Geplante Workouts bleiben.`)) return;
+    await deleteFromLibrary(item.id);
+    renderTemplateOptions(form.sport.value);
+    toast("Aus der Bibliothek entfernt");
+  });
   $("#btn-template").onclick = async () => {
+    const own = libraryItem($("#tpl-kind").value.startsWith("lib:") && $("#tpl-kind").value.slice(4));
+    if (own) {
+      loadLibraryWorkout(own);
+      renderSteps();
+      current.sport = form.sport.value;
+      openCircuitEditor(current);
+      return;
+    }
     const t = await api(`/api/templates/${$("#tpl-kind").value}?sport=${form.sport.value}&minutes=${$("#tpl-min").value}`);
     Object.assign(current, { steps: t.steps, template: t.template, target: t.target, circuit: t.circuit });
     current.sport = form.sport.value;

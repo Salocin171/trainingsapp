@@ -10,7 +10,7 @@ Services kennen kein HTTP. Erwartbare Fehler werfen sie als ServiceError (→ 40
 """
 from datetime import date, datetime, timedelta
 
-from . import (activity_files, analysis, availability, compliance, conflicts, db, feedback, laps, nutrition,
+from . import (activity_files, analysis, availability, compliance, conflicts, db, feedback, laps, library, nutrition,
                periodization, plan_import, plan_prompt, recommend, volume)
 from .load import compute_series, daily_tss
 from .sync import TARGETS, supports
@@ -79,6 +79,48 @@ def remove_workout(workout: dict) -> dict:
             errors[name] = str(e)
     db.delete_workout(workout["id"])
     return errors
+
+
+def _store_all(workouts: list[dict]) -> dict:
+    """Neue Workouts speichern (Auto-Sync wie bei jedem neuen Workout) → {"workouts", "errors"}."""
+    settings, saved, errors = db.get_settings(), [], []
+    for w in workouts:
+        res = store_workout(w, settings)
+        saved.append(res["workout"])
+        errors += [f"{w['date']} {w.get('name', '')}: {k}: {v}" for k, v in res["errors"].items()]
+    return {"workouts": saved, "errors": errors}
+
+
+def copy_workout(workout: dict, dates: list[str]) -> dict:
+    """Workout auf andere Tage kopieren – nur der Inhalt, ohne Sync-Infos, Status und Feedback."""
+    if len(dates) > library.MAX_COPIES:
+        raise ServiceError(f"Höchstens {library.MAX_COPIES} Kopien auf einmal")
+    return _store_all([library.copy_to(workout, d) for d in dates])
+
+
+def copy_week(source: date, target: date) -> dict:
+    """Alle Workouts einer Woche (Mo–So) in eine andere Woche kopieren, je auf denselben Wochentag."""
+    start = library.week_start(source)
+    if start == library.week_start(target):
+        raise ServiceError("Ziel ist dieselbe Woche – wähle eine andere Woche")
+    workouts = db.list_workouts(start.isoformat(), (start + timedelta(days=6)).isoformat())
+    if not workouts:
+        raise ServiceError("In dieser Woche steht nichts, was sich kopieren ließe")
+    return _store_all(library.shift_week(workouts, source, target))
+
+
+def add_to_library(workout: dict, name: str = "") -> dict:
+    item = library.blueprint(workout)
+    if not item.get("sport"):
+        raise ServiceError("Workout ohne Sportart lässt sich nicht speichern")
+    if name.strip():
+        item["name"] = name.strip()[:120]
+    return db.save_library(item)
+
+
+def apply_library(item: dict, day: str) -> dict:
+    """Bibliotheks-Workout an einem Tag einplanen."""
+    return store_workout(library.copy_to(item, day))
 
 
 def bulk_sync(target: str, days: int, resend: bool) -> dict:

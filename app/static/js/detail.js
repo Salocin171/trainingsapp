@@ -5,6 +5,7 @@ import { escapeHtml, fmtDate, fmtMin, fmtNum, sportColor } from "./format.js";
 import { KIND_LABEL, SPORT_LABEL, TIMER_SPORTS } from "./labels.js";
 import { acceptSuggestion } from "./sidebar.js";
 import { openCircuit } from "./timer.js";
+import { openCopy, saveToLibrary } from "./planning.js";
 import { absoluteRange, drawProfile, isFlat, workoutStats } from "./workout.js";
 
 const detailDialog = $("#detail-dialog");
@@ -102,6 +103,7 @@ export async function openDetail(workout, suggestion = null) {
     $("#d-accept").hidden = !suggestion;
     $("#d-start").hidden = Boolean(suggestion) || !TIMER_SPORTS.includes(w.sport);
     $("#d-edit").textContent = suggestion ? "Anpassen" : "Bearbeiten";
+    $("#d-copy").hidden = $("#d-library").hidden = Boolean(suggestion) || !w.id;
   };
   fill();
   $("#d-fuel").innerHTML = `<p class="muted">Ernährung wird berechnet …</p>`;
@@ -116,6 +118,8 @@ export async function openDetail(workout, suggestion = null) {
   $("#d-more").onclick = () => { $("#d-desc").classList.add("open"); $("#d-more").hidden = true; };
   $("#d-edit").onclick = () => { detailDialog.close(); openEditor(w); };
   $("#d-start").onclick = () => { detailDialog.close(); openCircuit(w); };
+  $("#d-copy").onclick = () => { detailDialog.close(); openCopy(w); };
+  $("#d-library").onclick = withBusy($("#d-library"), () => saveToLibrary(w));
   $("#d-accept").onclick = withBusy($("#d-accept"), async () => { await acceptSuggestion(suggestion); detailDialog.close(); });
   $("#d-done").onclick = withBusy($("#d-done"), async () => {
     const res = await api("/api/workouts", { method: "POST", body: { ...w, status: w.status === "done" ? "planned" : "done" } });

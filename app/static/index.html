@@ -121,6 +121,8 @@
         <select id="tpl-kind"></select>
         <input id="tpl-min" type="number" min="10" max="360" value="60" step="5"> min
         <button type="button" id="btn-template" class="small">Vorlage laden</button>
+        <button type="button" id="btn-lib-delete" class="small ghost danger" hidden title="Aus der Bibliothek entfernen">Entfernen</button>
+        <button type="button" id="btn-lib-save" class="small" title="Dieses Workout als Vorlage in „Meine Workouts“ speichern">In Bibliothek</button>
         <button type="button" id="btn-circuit" class="small primary">▶ Zirkel-Timer</button>
       </div>
 
@@ -205,7 +207,11 @@
       </section>
 
       <div class="row-between detail-actions">
-        <button type="button" id="d-edit">Bearbeiten</button>
+        <div class="row">
+          <button type="button" id="d-edit">Bearbeiten</button>
+          <button type="button" id="d-copy" title="Auf andere Tage oder die ganze Woche kopieren (im Kalender: mit ⌥/Alt ziehen)">Kopieren …</button>
+          <button type="button" id="d-library" title="Als eigenes Workout speichern – im Editor unter „Meine Workouts“">In Bibliothek</button>
+        </div>
         <div class="row">
           <button type="button" id="d-done">Als erledigt markieren</button>
           <button type="button" id="d-accept" class="primary" hidden>Übernehmen</button>
@@ -826,6 +832,38 @@
         <button type="button" data-close>Abbrechen</button>
         <button type="button" id="btn-save-settings" class="primary">Speichern</button>
       </footer>
+    </form>
+  </dialog>
+
+  <!-- Kopieren: Workout auf andere Tage oder ganze Woche (js/planning.js) -->
+  <dialog id="copy-dialog" class="confirm" aria-labelledby="copy-title">
+    <form method="dialog" id="copy-form">
+      <div class="row-between">
+        <h2 id="copy-title">Kopieren</h2>
+        <button value="cancel" class="ghost" aria-label="Schließen">✕</button>
+      </div>
+      <div class="segmented" role="radiogroup" aria-label="Was kopieren?">
+        <label><input type="radio" name="scope" value="workout" checked><span>Dieses Workout</span></label>
+        <label><input type="radio" name="scope" value="week"><span>Ganze Woche</span></label>
+      </div>
+      <p id="copy-what" class="copy-what"></p>
+      <div class="field">
+        <span class="field-label">Wohin?</span>
+        <div id="copy-dates" class="copy-dates"></div>
+        <div class="row copy-quick">
+          <button type="button" class="small" data-weeks="1">+1 Woche</button>
+          <button type="button" class="small" data-weeks="2">+2 Wochen</button>
+          <button type="button" class="small" data-weeks="4">+4 Wochen</button>
+          <button type="button" class="small" id="copy-add-date">+ Weiterer Tag</button>
+        </div>
+      </div>
+      <p class="hint">Kopiert wird nur das Workout – nicht, ob es erledigt ist, und nicht die Übertragung an Geräte.
+        Jede Kopie ist ein neues Workout. Im Kalender geht es auch schneller: mit gedrückter ⌥/Alt-Taste ziehen.</p>
+      <div class="confirm-actions">
+        <span class="grow"></span>
+        <button value="cancel">Abbrechen</button>
+        <button type="button" id="btn-copy" class="primary">Kopieren</button>
+      </div>
     </form>
   </dialog>
 

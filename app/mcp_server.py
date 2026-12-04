@@ -327,6 +327,22 @@ def delete_workout(workout_id: int) -> dict:
 
 
 @server.tool(annotations=WRITE)
+def copy_workout(workout_id: int, dates: list[str]) -> dict:
+    """Workout auf andere Tage kopieren (dates: ["2027-03-09", …], höchstens 60). Kopiert nur den Inhalt –
+    jede Kopie ist ein neues, geplantes Workout (Auto-Sync wie bei neuen Workouts)."""
+    res = _api("POST", f"/api/workouts/{workout_id}/copy", json={"dates": dates})
+    return {"workouts": [_workout_brief(w) for w in res["workouts"]], "errors": res["errors"]}
+
+
+@server.tool(annotations=WRITE)
+def copy_week(source: str, target: str) -> dict:
+    """Alle Workouts der Woche (Mo–So), in der `source` liegt, in die Woche von `target` kopieren – jeweils auf
+    denselben Wochentag. Erledigte werden als geplant kopiert. Beide Daten JJJJ-MM-TT, beliebiger Tag der Woche."""
+    res = _api("POST", "/api/weeks/copy", json={"source": source, "target": target})
+    return {"workouts": [_workout_brief(w) for w in res["workouts"]], "errors": res["errors"]}
+
+
+@server.tool(annotations=WRITE)
 def accept_suggestion(index: int, send_to: list[str] | None = None) -> dict:
     """Einen Vorschlag aus get_recommendations (per index) als Workout in den Kalender übernehmen."""
     days = _api("GET", "/api/recommendations")["days"]

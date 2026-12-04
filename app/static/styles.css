@@ -875,3 +875,16 @@ dialog.onboarding { width: min(960px, 96vw); height: min(660px, 94vh); }
   }
   #exercise-picker { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0; }
 }
+
+/* --- Planen: Kopieren (Workout / Woche) und eigene Bibliothek ------------------------------------------------- */
+#copy-dialog { width: min(480px, 94vw); }
+#copy-dialog h2 { margin: 0; }
+#copy-dialog .segmented { margin: 10px 0 8px; }
+.copy-what { margin: 0 0 14px; }
+.copy-dates { display: flex; flex-direction: column; gap: 6px; }
+.copy-date { display: flex; align-items: center; gap: 10px; }
+.copy-date input { flex: 0 0 auto; }
+.copy-date .copy-day { flex: 1; margin: 0; }
+.copy-date button { padding: 2px 8px; font-size: 14px; color: var(--muted); }
+.copy-quick { gap: 6px; margin-top: 8px; }
+#btn-lib-delete { font-size: 12px; }
