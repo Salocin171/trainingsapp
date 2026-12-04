@@ -43,6 +43,13 @@ Garmin übernehmen“ an, überschreibt Garmin FTP, LTHR und Schwellentempo beim
 - **Rudern**: Paul's Law (+5 s pro 500 m je Verdopplung der Strecke), mit zwei Strecken der persönliche Anstieg →
   Split für 60 min.
 - **Puls**: Friel-Zonen in % der LTHR (Laufen Z2 85–89 %, Rad Z2 81–89 %); ohne LTHR 60–70 % des Maximalpulses.
+- **VO2max** je Sportart aus mehreren Formeln: Laufen – Daniels-VDOT (aus den Laufzeiten), Cooper-Test
+  ((Strecke in 12 min − 504,9) / 44,73), Garmin; Rad – FRIEND-Gleichung (1,74 · W·6,12/kg + 3,5 aus der Spitzenleistung
+  im Rampentest), 5-min-Test (16,6 + 8,87 · W/kg, Sitko et al.; unterschätzt gut Trainierte), Garmin; Rudern –
+  Concept2/Hagerman aus der 2000-m-Zeit. Für alle Sportarten zusätzlich das Herzfrequenz-Verhältnis (Uth et al. 2004:
+  15,3 · HFmax/HFRuhe). Jede Schätzung bekommt ihren Schätzfehler (6–8 %); Vorschlag = Mittelwert der Methoden an der
+  Stelle, an der sich die meisten Fehlerbereiche überlappen, Ausreißer zählen nicht mit. Das Punktdiagramm zeigt jede
+  Methode, das grüne Band die Übereinstimmung. Schwimmen: keine geprüfte Feldtest-Formel, daher kein Wert.
 
 Sicherheit der Schätzung: „gut belegt“, wenn mehrere Ergebnisse gut zusammenpassen (VDOT-Streuung ≤ 1,5 bzw. FTP-Streuung
 ≤ 3 %), „unsicher“, wenn sie weit auseinanderliegen. Alles sind Schätzungen aus Formeln, kein Laktat- oder Spirometrietest.

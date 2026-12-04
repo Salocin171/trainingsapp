@@ -637,6 +637,7 @@
           <button type="button" data-section="swim">Schwimmen</button>
           <button type="button" data-section="row">Rudern</button>
           <button type="button" data-section="hr">Puls</button>
+          <button type="button" data-section="vo2">VO2max</button>
         </nav>
         <div class="sheet-panels">
           <section data-panel="run">
@@ -664,6 +665,12 @@
             <p class="lead">Mit der Laktatschwellen-Herzfrequenz (LTHR) werden die Zonen individuell. Test: 30 min allein so schnell wie
               möglich, LTHR = Ø Puls der letzten 20 Minuten.</p>
             <div class="zc"><div class="zc-in" data-zc="hr"></div><div class="zc-out" id="zc-out-hr"></div></div>
+          </section>
+          <section data-panel="vo2" hidden>
+            <h3>VO2max</h3>
+            <p class="lead">Mehrere Formeln, ein Vorschlag: Die App rechnet mit allem, was du angibst, und nimmt den Wert, bei dem
+              die meisten Methoden übereinstimmen – je Sportart getrennt.</p>
+            <div class="zc"><div class="zc-in" data-zc="vo2"></div><div class="zc-out" id="zc-out-vo2"></div></div>
           </section>
         </div>
       </div>

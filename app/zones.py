@@ -24,6 +24,13 @@ Rudern
 Puls
     Friel in % der Laktatschwellen-Herzfrequenz (LTHR): Laufen Z2 85–89 %, Rad Z2 81–89 %; ohne LTHR die verbreitete
     Faustregel in % des Maximalpulses: Z2 60–70 %.
+VO2max (ml/kg/min), je Sportart mehrere Schätzungen; Vorschlag = Bereich, in dem sich die meisten überlappen
+    Laufen: Daniels-VDOT (aus den Laufzeiten; „effektive“ VO2max inkl. Laufökonomie), Cooper-Test
+    (Cooper 1968: VO2max = (Strecke in 12 min − 504,9) / 44,73), Herzfrequenz-Verhältnis (Uth et al. 2004:
+    15,3 · HFmax / HFRuhe, abgeleitet an trainierten Männern), Garmin/Firstbeat zum Vergleich.
+    Rad: FRIEND-Gleichung (Kokkinos et al. 2018: 1,74 · Watt·6,12 / kg + 3,5 aus der Spitzenleistung im Rampentest),
+    5-min-Test (Sitko et al. 2022: 16,6 + 8,87 · W/kg; unterschätzt Trainierte laut Kreuzvalidierung 2024),
+    Garmin. Rudern: Concept2/Hagerman aus der 2000-m-Zeit (Y = a − b · Zeit in min, L/min → ÷ kg).
 Zonen der App (templates.ZONES) stehen immer mit dabei – danach richten sich die Workouts.
 """
 from math import exp, log, log10, sqrt
@@ -325,13 +332,144 @@ def heart(inputs: dict) -> dict | None:
     return {**out, "zone2": zone2}
 
 
-def calculate(inputs: dict, settings: dict, own: dict | None = None) -> dict:
-    """Alle Sportarten auf einmal. own = eigene Daten (FTP-Schätzungen aus der Leistungskurve)."""
+# --- VO2max -----------------------------------------------------------------------------------------------------------
+
+# Schätzfehler je Methode (± relativ). Feldtests liegen typischerweise bei 6–8 % (FRIEND bei trainierten Radsportlern
+# 6 %, Jurov et al. 2023; Herzfrequenz-Verhältnis 7,8 %, Uth et al. 2004); ohne veröffentlichten Wert 8 %.
+VO2_ERROR = {"daniels": 0.08, "cooper": 0.08, "uth": 0.08, "garmin": 0.06, "friend": 0.06, "sitko": 0.08, "concept2": 0.08}
+CONCEPT2 = {  # (Geschlecht, leicht?) → (a, b) für Y = a − b · Zeit (L/min), trainiert; untrainiert eigene Werte
+    ("f", True): (14.6, 1.5), ("f", False): (14.9, 1.5), ("m", True): (15.1, 1.5), ("m", False): (15.7, 1.5),
+}
+CONCEPT2_UNTRAINED = {"f": (10.26, 0.93), "m": (10.7, 0.9)}
+CONCEPT2_LIGHT = {"f": 61.36, "m": 75}  # Leichtgewichtsgrenze (kg)
+
+
+def agreement(estimates: list[dict]) -> dict | None:
+    """Wo stimmen die Schätzungen am ehesten überein? Jede Schätzung ist ein Bereich Wert ± Schätzfehler; gesucht ist
+    die Stelle, die die meisten Bereiche überdecken (bei Gleichstand die nächste am Median). Vorschlag = Mittelwert der
+    dort übereinstimmenden Schätzungen; Ausreißer zählen nicht mit."""
+    if not estimates:
+        return None
+    ranges = [(e["value"] * (1 - e["error"]), e["value"] * (1 + e["error"])) for e in estimates]
+    mid = median(e["value"] for e in estimates)
+    best = None
+    for p in sorted({lo for lo, _ in ranges} | {hi for _, hi in ranges}):
+        members = frozenset(i for i, (lo, hi) in enumerate(ranges) if lo <= p <= hi)
+        mean = sum(estimates[i]["value"] for i in members) / len(members)
+        key = (len(members), -abs(mean - mid))
+        if best is None or key > best[0]:
+            best = (key, members)
+    members = best[1]
+    low = max(ranges[i][0] for i in members)
+    high = min(ranges[i][1] for i in members)
+    value = min(max(sum(estimates[i]["value"] for i in members) / len(members), low), high)
+    n, total = len(members), len(estimates)
+    if total == 1:
+        conf = {"level": "medium", "text": "Nur eine Methode – mit weiteren Angaben lässt sich die Schätzung prüfen."}
+    elif n == total:
+        conf = {"level": "high", "text": "Beide Methoden stimmen überein." if total == 2 else f"Alle {total} Methoden stimmen überein."}
+    elif n >= 2:
+        conf = {"level": "medium", "text": f"{n} von {total} Methoden stimmen überein, der Rest weicht ab."}
+    else:
+        conf = {"level": "low", "text": "Die Methoden widersprechen sich – der Vorschlag ist der Median."}
+        value, low, high = mid, mid * 0.95, mid * 1.05
+        members = frozenset()
+    return {"value": round(value, 1), "low": round(low, 1), "high": round(high, 1), "agree": sorted(members),
+            "confidence": conf}
+
+
+def _estimate(key: str, name: str, detail: str, value: float, note: str = "") -> dict:
+    return {"key": key, "name": name, "detail": detail, "value": round(value, 1), "error": VO2_ERROR[key], "note": note}
+
+
+def vo2max(inputs: dict, run_result: dict | None, ride_inputs: dict, row_results: list[dict], max_hr: float | None,
+           own: dict | None = None) -> dict | None:
+    """inputs: sex (m|f), weight (kg), rest_hr, cooper_m (Strecke in 12 min), p5 (5-min-Leistung W),
+    row_trained (bool, Standard ja). own: garmin {run, ride}, p5 (beste 5 min aus der Leistungskurve)."""
     own = own or {}
-    return {
+    garmin = own.get("garmin") or {}
+    sex, weight, rest = inputs.get("sex"), inputs.get("weight"), inputs.get("rest_hr")
+    sports = {"run": [], "ride": [], "row": []}
+    missing = {"run": [], "ride": [], "row": []}
+
+    if run_result:
+        sports["run"].append(_estimate("daniels", "Daniels-VDOT", "aus deinen Laufzeiten", run_result["vdot"],
+                                       "„Effektive“ VO2max – gute Laufökonomie hebt sie, schlechte senkt sie."))
+    else:
+        missing["run"].append("Laufzeiten (Bereich Laufen)")
+    if inputs.get("cooper_m"):
+        sports["run"].append(_estimate("cooper", "Cooper-Test", f"{inputs['cooper_m']:g} m in 12 min",
+                                       (inputs["cooper_m"] - 504.9) / 44.73))
+    if garmin.get("run"):
+        sports["run"].append(_estimate("garmin", "Garmin", "Schätzung deiner Uhr (Laufen)", garmin["run"]))
+
+    peak = ride_inputs.get("ramp")
+    if peak and weight:
+        sports["ride"].append(_estimate("friend", "FRIEND-Gleichung", f"Rampentest {peak:g} W bei {weight:g} kg",
+                                        1.74 * peak * 6.12 / weight + 3.5))
+    elif not peak:
+        missing["ride"].append("Rampentest (Bereich Rad)")
+    p5 = inputs.get("p5") or own.get("p5")
+    if p5 and weight:
+        src = "eingegeben" if inputs.get("p5") else "beste 5 min der letzten 90 Tage"
+        sports["ride"].append(_estimate("sitko", "5-min-Test", f"{p5:g} W ({src})", 16.6 + 8.87 * p5 / weight,
+                                        "Unterschätzt gut Trainierte laut Kreuzvalidierung um einige Punkte."))
+    elif not p5:
+        missing["ride"].append("5-min-Leistung")
+    if garmin.get("ride"):
+        sports["ride"].append(_estimate("garmin", "Garmin", "Schätzung deiner Uhr (Rad)", garmin["ride"]))
+
+    two_k = next((r for r in row_results if abs(r.get("meters", 0) - 2000) < 1 and r.get("seconds")), None)
+    if two_k and weight and sex in ("m", "f"):
+        a, b = (CONCEPT2[(sex, weight <= CONCEPT2_LIGHT[sex])] if inputs.get("row_trained", True)
+                else CONCEPT2_UNTRAINED[sex])
+        liters = a - b * two_k["seconds"] / 60
+        if liters > 0:
+            sports["row"].append(_estimate("concept2", "Concept2 (Hagerman)", f"2000 m in {two_k['seconds'] / 60:.1f} min".replace(".", ","),
+                                           liters * 1000 / weight))
+    elif not two_k:
+        missing["row"].append("2000-m-Zeit (Bereich Rudern)")
+    elif sex not in ("m", "f"):
+        missing["row"].append("Geschlecht")
+    if not weight:
+        for sport in ("ride", "row"):
+            missing[sport].append("Gewicht")
+    if max_hr and rest and rest < max_hr:
+        uth = 15.3 * max_hr / rest
+        for sport in ("run", "ride", "row"):  # nicht sportspezifisch – ergänzt jede Sportart
+            sports[sport].append(_estimate("uth", "Herzfrequenz-Verhältnis", f"15,3 × {max_hr:g} / {rest:g} bpm", uth,
+                                           "Abgeleitet an trainierten Männern; der Maximalpuls sollte gemessen sein."))
+    else:
+        for sport in sports:
+            missing[sport].append("Ruhepuls und Maximalpuls")
+
+    out = {}
+    for sport, estimates in sports.items():
+        # nur das Herzfrequenz-Verhältnis ist keine Aussage über diese Sportart
+        if not any(e["key"] != "uth" for e in estimates):
+            out[sport] = {"estimates": [], "missing": missing[sport], "result": None}
+            continue
+        result = agreement(estimates)
+        for i, e in enumerate(estimates):
+            e["agrees"] = i in result["agree"]
+        out[sport] = {"estimates": estimates, "missing": missing[sport], "result": result}
+    return out if any(v["result"] for v in out.values()) else None
+
+
+def calculate(inputs: dict, settings: dict, own: dict | None = None) -> dict:
+    """Alle Sportarten auf einmal. own = eigene Daten: ride_estimates (FTP aus der Leistungskurve),
+    vo2 {garmin: {run, ride}, p5: beste 5 min}."""
+    own = own or {}
+    ride_in = inputs.get("ride") or {}
+    out = {
         "run": run([dict(r) for r in (inputs.get("run") or {}).get("results", [])], settings),
-        "ride": ride(inputs.get("ride") or {}, settings, own.get("ride_estimates") if (inputs.get("ride") or {}).get("use_own", True) else []),
+        "ride": ride(ride_in, settings, own.get("ride_estimates") if ride_in.get("use_own", True) else []),
         "swim": swim([dict(r) for r in (inputs.get("swim") or {}).get("results", [])], settings),
         "row": row([dict(r) for r in (inputs.get("row") or {}).get("results", [])], settings),
         "hr": heart(inputs.get("hr") or {}),
     }
+    v = inputs.get("vo2") or {}
+    out["vo2"] = vo2max({**v, "weight": v.get("weight") or settings.get("weight") or None}, out["run"], ride_in,
+                        (inputs.get("row") or {}).get("results", []),
+                        (inputs.get("hr") or {}).get("max_hr") or settings.get("max_hr"), own.get("vo2"))
+    return out

@@ -82,3 +82,41 @@ def test_api_saves_inputs_and_offers_own_races():
     assert res["run"]["vdot"] > 50 and res["ride"]["ftp"] == 238 and res["swim"] is None
     assert db.get_settings()["zone_inputs"]["run"]["results"][0]["meters"] == 10000
     assert client.post("/api/zones", json={"run": {"results": [{"meters": -1, "seconds": 10}]}}).status_code == 422
+
+
+def test_vo2max_agreement_drops_outlier():
+    est = [{"value": v, "error": 0.06} for v in (52, 54, 53, 70)]
+    r = zones.agreement(est)
+    assert r["agree"] == [0, 1, 2] and r["value"] == 53.0 and r["low"] <= 53 <= r["high"]
+    assert r["confidence"]["level"] == "medium"
+    alone = zones.agreement([{"value": 40, "error": 0.08}, {"value": 60, "error": 0.08}])
+    assert alone["confidence"]["level"] == "low" and alone["agree"] == [] and alone["value"] == 50
+    assert zones.agreement([]) is None
+
+
+def test_vo2max_published_formulas():
+    # Cooper: 3000 m in 12 min → (3000 − 504,9) / 44,73 = 55,8
+    v = zones.vo2max({"cooper_m": 3000}, {"vdot": 55.0}, {}, [], None)
+    assert [e["value"] for e in v["run"]["estimates"]] == [55.0, 55.8] and v["run"]["result"]["confidence"]["level"] == "high"
+    # FRIEND: 1,74 · 300 W · 6,12 / 75 kg + 3,5 = 46,1; 5-min-Test: 16,6 + 8,87 · 300/75 = 52,1
+    v = zones.vo2max({"weight": 75, "p5": 300}, None, {"ramp": 300}, [], None)
+    assert [e["value"] for e in v["ride"]["estimates"]] == [46.1, 52.1]
+    # Herzfrequenz-Verhältnis: 15,3 · 190 / 50 = 58,1 – allein keine Aussage über eine Sportart
+    v = zones.vo2max({"rest_hr": 50}, None, {}, [], 190)
+    assert v is None
+    # Concept2, Mann > 75 kg, trainiert: 15,7 − 1,5 · 7,0 = 5,2 L/min → 5200 / 80 = 65,0; Geschlecht ist Pflicht
+    two_k = [{"meters": 2000, "seconds": 420}]
+    assert zones.vo2max({"weight": 80, "sex": "m"}, None, {}, two_k, None)["row"]["estimates"][0]["value"] == 65.0
+    assert "Geschlecht" in zones.vo2max({"weight": 80}, {"vdot": 50.0}, {}, two_k, None)["row"]["missing"]
+
+
+def test_vo2max_api_uses_garmin_and_power_curve():
+    db.set_cache("garmin_metrics", "2026-01-01T00:00:00", {"vo2max": {"run": 52.0, "ride": None}})
+    client = TestClient(app)
+    body = {"run": {"results": [{"meters": 10000, "seconds": 2580}]}, "vo2": {"weight": 70, "rest_hr": 300}}
+    assert client.post("/api/zones", json=body).status_code == 422  # Ruhepuls außerhalb des Bereichs
+    body["vo2"]["rest_hr"] = 50
+    res = client.post("/api/zones", json=body).json()["vo2"]
+    names = [e["name"] for e in res["run"]["estimates"]]
+    assert names == ["Daniels-VDOT", "Garmin", "Herzfrequenz-Verhältnis"]
+    assert res["ride"]["result"] is None and "Rampentest (Bereich Rad)" in res["ride"]["missing"]

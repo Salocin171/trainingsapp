@@ -143,12 +143,22 @@ class HeartZoneIn(BaseModel):
     lthr_ride: Annotated[float, Field(ge=80, le=230)] | None = None
 
 
+class Vo2In(BaseModel):
+    sex: Literal["m", "f"] | None = None          # nur für die Concept2-Formel (Rudern)
+    weight: Annotated[float, Field(ge=25, le=250)] | None = None
+    rest_hr: Annotated[float, Field(ge=25, le=120)] | None = None
+    cooper_m: Annotated[float, Field(ge=500, le=6000)] | None = None  # Strecke im 12-min-Lauf
+    p5: Positive | None = None                     # 5-min-Leistung (W)
+    row_trained: bool = True
+
+
 class ZonesIn(BaseModel):
     run: ZoneResults = ZoneResults()
     ride: RideZoneIn = RideZoneIn()
     swim: ZoneResults = ZoneResults()
     row: ZoneResults = ZoneResults()
     hr: HeartZoneIn = HeartZoneIn()
+    vo2: Vo2In = Vo2In()
     save: bool = True  # Eingaben merken (Einstellung zone_inputs)
 
 

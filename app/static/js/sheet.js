@@ -51,7 +51,11 @@ export function guardClose(dialog, { changes, save }) {
 export function showPanel(dialog, name) {
   dialog.querySelectorAll("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== name));
   dialog.querySelectorAll("[data-section]").forEach((b) => {
-    if (b.dataset.section === name) b.setAttribute("aria-current", "page");
+    if (b.dataset.section === name) {
+      b.setAttribute("aria-current", "page");
+      // schmale Fenster: Bereiche stehen nebeneinander und scrollen – den aktiven sichtbar machen
+      if (dialog.open) b.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
     else b.removeAttribute("aria-current");
   });
   const panels = dialog.querySelector(".sheet-panels");

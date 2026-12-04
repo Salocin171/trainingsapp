@@ -199,15 +199,18 @@ def get_analysis(section: str = "all") -> dict:
 
 @server.tool(annotations=READ)
 def estimate_zones(run_results: list[dict] | None = None, swim_results: list[dict] | None = None,
-                   row_results: list[dict] | None = None, ride: dict | None = None, hr: dict | None = None) -> dict:
+                   row_results: list[dict] | None = None, ride: dict | None = None, hr: dict | None = None,
+                   vo2: dict | None = None) -> dict:
     """Schwellen und Zone 2 aus Wettkampf-/Testergebnissen schätzen (ändert nichts).
     *_results: [{"meters": 10000, "seconds": 2580}, …] – Laufen (Daniels-VDOT + persönliche Riegel-Kurve → Schwellentempo
     s/km), Schwimmen (CSS s/100 m, z. B. 400 m und 200 m), Rudern (Paul's Law → Schwelle s/500 m).
     ride: {"ftp"?, "p20"? (Ø W 20-min-Test), "ramp"? (beste Minute Rampentest), "cp_short"/"cp_short_min",
     "cp_long"/"cp_long_min"} – dazu automatisch die eigene Leistungskurve. hr: {"max_hr", "lthr_run", "lthr_ride"}.
+    vo2: {"sex"? (m|f, nur Rudern), "weight"? kg, "rest_hr"?, "cooper_m"? (Strecke 12 min), "p5"? (W 5 min)} →
+    VO2max je Sportart (run/ride/row) aus mehreren Formeln; result.value = Wert, bei dem die meisten übereinstimmen.
     Übernehmen in die Einstellungen mit update_settings (threshold_pace, ftp, css, row_pace)."""
     body = {"run": {"results": run_results or []}, "swim": {"results": swim_results or []},
-            "row": {"results": row_results or []}, "ride": ride or {}, "hr": hr or {}, "save": False}
+            "row": {"results": row_results or []}, "ride": ride or {}, "hr": hr or {}, "vo2": vo2 or {}, "save": False}
     return _api("POST", "/api/zones", json=body)
 
 

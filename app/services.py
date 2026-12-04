@@ -483,27 +483,37 @@ def zone_sources() -> dict:
     cached = db.get_cache("garmin_metrics")
     metrics = (cached[1] if cached else None) or {}
     predictions = {k: v for k, v in (metrics.get("race_predictions") or {}).items() if v}
-    ride_estimates = analysis.power_curve(activities, today, settings["ftp"])["estimates"]
+    curve = analysis.power_curve(activities, today, settings["ftp"])
+    ride_estimates = curve["estimates"]
     return {
         "races": sorted(races, key=lambda r: r["date"], reverse=True),
         "garmin_predictions": predictions,  # Sekunden für 5K, 10K, HalfMarathon, Marathon
         "garmin_css": (metrics.get("css") or {}).get("css"),
         "ride_estimates": ride_estimates,
+        "vo2": _vo2_own(metrics, curve),
         "inputs": settings.get("zone_inputs") or {},
         "settings": {k: settings.get(k) for k in ("ftp", "threshold_pace", "css", "row_pace", "max_hr", "lthr_run",
-                                                  "lthr_ride", "garmin_profile")},
+                                                  "lthr_ride", "garmin_profile", "weight")},
     }
+
+
+def _vo2_own(metrics: dict, curve: dict) -> dict:
+    """Eigene Daten für die VO2max-Schätzung: Garmin-Werte (Zwischenspeicher) und beste 5 min der letzten 90 Tage."""
+    p5 = next((p["watts"] for p in curve["recent"] if p["duration"] == 300), None)
+    return {"garmin": {k: v for k, v in (metrics.get("vo2max") or {}).items() if v}, "p5": p5}
 
 
 def zones_calculate(inputs: dict) -> dict:
     """Schwellen und Zonen schätzen; die Eingaben werden gemerkt (zone_inputs)."""
     settings = db.get_settings()
     save = inputs.pop("save", True)
-    own = {}
+    today = date.today()
+    activities = db.list_activities((today - timedelta(days=365)).isoformat(), today.isoformat())
+    curve = analysis.power_curve(activities, today, settings["ftp"])
+    cached = db.get_cache("garmin_metrics")
+    own = {"vo2": _vo2_own((cached[1] if cached else None) or {}, curve)}
     if inputs.get("ride", {}).get("use_own", True):
-        today = date.today()
-        activities = db.list_activities((today - timedelta(days=365)).isoformat(), today.isoformat())
-        own["ride_estimates"] = analysis.power_curve(activities, today, settings["ftp"])["estimates"]
+        own["ride_estimates"] = curve["estimates"]
     if save:
         db.save_settings({"zone_inputs": inputs})
     return zones.calculate(inputs, settings, own)

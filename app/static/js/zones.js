@@ -23,6 +23,14 @@ const SOURCES = {
   swim: [["Swim Smooth: The CSS Test Explained", "https://swimsmooth.com/free-resources/2019/02/the-css-test-explained.html"]],
   row: [["Paul's Law (Concept2-Forum)", "https://c2forum.com/viewtopic.php?p=100995"]],
   hr: [["Joe Friel: Quick Guide to Setting Zones (TrainingPeaks)", "https://www.trainingpeaks.com/learn/articles/joe-friel-s-quick-guide-to-setting-zones/"]],
+  vo2: [["Daniels' Running Formula (VDOT)", "https://us.humankinetics.com/products/daniels-running-formula-4th-edition"],
+    ["Cooper-Test (Cooper 1968)", "https://en.wikipedia.org/wiki/Cooper_test"],
+    ["Uth et al. 2004: Heart Rate Ratio Method (Eur J Appl Physiol)", "https://link.springer.com/doi/10.1007/s00421-003-0988-y"],
+    ["Kokkinos et al. 2018: FRIEND-Gleichung fürs Radergometer", "https://indigo.uic.edu/articles/journal_contribution/A_New_Generalized_Cycle_Ergometry_Equation_for_Predicting_Maximal_Oxygen_Uptake_The_Fitness_Registry_and_the_Importance_of_Exercise_National_Database_FRIEND_/10755203/1"],
+    ["Jurov et al. 2023: Welche Gleichung passt für Radsportler? (Frontiers in Physiology)", "https://pmc.ncbi.nlm.nih.gov/articles/PMC9939680/"],
+    ["Sitko et al.: 5-min-Test sagt VO2max voraus (IJSPP)", "https://lida.sport-iat.de/ta/Record/4073413?lng=en"],
+    ["Kreuzvalidierung des 5-min-Tests (2024)", "https://read.qxmd.com/read/38569579/is-the-5-minute-time-trial-cycling-test-a-valid-predictor-of-maximal-oxygen-uptake-an-external-cross-validation-study"],
+    ["Concept2: VO2max-Rechner (Hagerman)", "https://www.concept2.com/training/vo2max-calculator"]],
 };
 const METHOD = {
   run: "Aus jeder Zeit wird der VDOT nach Daniels berechnet. Mit zwei oder mehr Strecken passt die App eine persönliche "
@@ -36,6 +44,11 @@ const METHOD = {
     + "Für Schwimmen gibt es keine einheitlichen Studienwerte für Zone 2 – die App nimmt ihre Grundlage (80–88 % der CSS-Geschwindigkeit).",
   row: "Paul's Law: Der Split pro 500 m steigt je Verdopplung der Strecke um etwa 5 s. Mit zwei Strecken nimmt die App deinen "
     + "persönlichen Anstieg. Schwelle = Split, den du 60 Minuten halten kannst.",
+  vo2: "Jede Methode schätzt die VO2max auf eigene Weise; jede hat einen typischen Schätzfehler (6–8 %, als Strich ums "
+    + "Ergebnis). Die App sucht die Stelle, an der sich die meisten dieser Bereiche überlappen – die Methoden, die dort "
+    + "zusammenkommen, ergeben den Vorschlag (Mittelwert), Ausreißer zählen nicht mit. VO2max hängt von der Sportart ab: "
+    + "Gemessen wird sie dort am höchsten, wo du die meiste Muskelmasse geübt einsetzt – deshalb getrennt für Laufen, Rad "
+    + "und Rudern. Für Schwimmen gibt es keine verbreitete, geprüfte Formel aus Feldtests.",
   hr: "Friel: Zonen in % der Laktatschwellen-Herzfrequenz (Laufen Z2 85–89 %, Rad Z2 81–89 %). Ohne LTHR die Faustregel "
     + "60–70 % des Maximalpulses – deutlich ungenauer, weil der Maximalpuls wenig über die Schwelle verrät.",
 };
@@ -43,6 +56,7 @@ const METHOD = {
 let rows = {};      // Eingabezeilen je Sport: [{meters, time, preset, label}]
 let ride = {};      // Rad-Eingaben
 let hr = {};        // Puls-Eingaben
+let vo2 = {};       // VO2max-Eingaben (Gewicht, Ruhepuls, Cooper-Test, 5-min-Leistung, Geschlecht)
 let sources = {};   // eigene Daten vom Server
 let result = {};    // letzte Berechnung
 let timer = null;
@@ -78,7 +92,17 @@ function initRows(inputs) {
   ride = { use_own: true, ...(inputs.ride || {}) };
   const s = state.settings;
   hr = { max_hr: s.max_hr, lthr_run: s.lthr_run, lthr_ride: s.lthr_ride, ...(inputs.hr || {}) };
+  vo2 = { row_trained: true, ...(inputs.vo2 || {}) };
+  if (!vo2.weight && s.weight) vo2.weight = s.weight;
 }
+
+// Grenzen wie im Server (schemas.py): halb eingetippte Werte (z. B. „4“ auf dem Weg zu 48) nicht schicken
+const HR_RANGE = { max_hr: [100, 240], lthr_run: [80, 230], lthr_ride: [80, 230] };
+const VO2_RANGE = { weight: [25, 250], rest_hr: [25, 120], cooper_m: [500, 6000], p5: [1, 3000] };
+const within = (v, [lo, hi]) => {
+  const n = Number(String(v ?? "").replace(",", "."));
+  return v === "" || v == null || Number.isNaN(n) || n < lo || n > hi ? null : n;
+};
 
 function collect() {
   const results = (sport) => rows[sport]
@@ -88,7 +112,11 @@ function collect() {
   return {
     run: { results: results("run") }, swim: { results: results("swim") }, row: { results: results("row") },
     ride: Object.fromEntries(Object.entries(ride).map(([k, v]) => [k, k === "use_own" ? Boolean(v) : num(v)])),
-    hr: Object.fromEntries(Object.entries(hr).map(([k, v]) => [k, num(v)])),
+    hr: Object.fromEntries(Object.entries(hr).map(([k, v]) => [k, within(v, HR_RANGE[k])])),
+    vo2: {
+      sex: vo2.sex || null, row_trained: vo2.row_trained !== false,
+      ...Object.fromEntries(Object.entries(VO2_RANGE).map(([k, range]) => [k, within(vo2[k], range)])),
+    },
   };
 }
 
@@ -147,10 +175,33 @@ function hrHtml() {
     <p class="hint">Vorausgefüllt aus den Einstellungen.</p>`;
 }
 
+function vo2Html() {
+  const f = (key, label, unit, attrs = "", hint = "") => `<label class="zc-row"><span>${label}${hint}</span>
+    <span class="zc-unit"><input type="number" min="0" step="any" ${attrs} value="${(key in hr && attrs.includes("data-hr") ? hr[key] : vo2[key]) ?? ""}"><i class="zc-u">${unit}</i></span></label>`;
+  const own = sources.vo2 || {};
+  const sex = (v, label) => `<label><input type="radio" name="zc-sex" data-vo2="sex" value="${v}" ${vo2.sex === v ? "checked" : ""}><span>${label}</span></label>`;
+  return `<div class="zc-rows">
+      ${f("weight", "Gewicht", "kg", 'data-vo2="weight"')}
+      ${f("rest_hr", "Ruhepuls", "bpm", 'data-vo2="rest_hr"')}
+      ${f("max_hr", "Maximalpuls", "bpm", 'data-hr="max_hr"')}
+    </div>
+    <p class="hint">Ruhepuls morgens im Liegen messen, Maximalpuls am besten aus einem harten Test – nicht aus „220 − Alter“.</p>
+    <span class="field-label">Tests</span>
+    <div class="zc-rows">
+      ${f("cooper_m", "Cooper-Test (12 min)", "m", 'data-vo2="cooper_m"')}
+      ${f("p5", "Rad: 5 min Vollgas, Ø", "W", `data-vo2="p5" placeholder="${own.p5 ? Math.round(own.p5) : ""}"`)}
+    </div>
+    ${own.p5 && !vo2.p5 ? `<p class="hint">Leer = deine besten 5 min der letzten 90 Tage (${Math.round(own.p5)} W).</p>` : ""}
+    <span class="field-label">Für die Ruder-Formel</span>
+    <div class="segmented" role="radiogroup" aria-label="Geschlecht">${sex("m", "Mann")}${sex("f", "Frau")}</div>
+    <label class="inline"><input type="checkbox" data-vo2="row_trained" ${vo2.row_trained !== false ? "checked" : ""}> Regelmäßig im Rudertraining</label>
+    <p class="hint">Außerdem genutzt: Laufzeiten, Rampentest (Rad) und 2000 m (Rudern) aus den anderen Bereichen${Object.keys(own.garmin || {}).length ? " sowie die VO2max deiner Garmin-Uhr" : ""}.</p>`;
+}
+
 function renderInputs() {
   for (const el of dialog.querySelectorAll("[data-zc]")) {
     const sport = el.dataset.zc;
-    el.innerHTML = sport === "ride" ? rideHtml() : sport === "hr" ? hrHtml() : rowsHtml(sport);
+    el.innerHTML = sport === "ride" ? rideHtml() : sport === "hr" ? hrHtml() : sport === "vo2" ? vo2Html() : rowsHtml(sport);
   }
 }
 
@@ -270,6 +321,49 @@ function renderHr(r) {
     </div>` + details("hr");
 }
 
+// Punktdiagramm: je Methode Wert ± Schätzfehler; grünes Band = Bereich, in dem die übereinstimmenden Methoden liegen,
+// senkrechter Strich = Vorschlag. Methoden außerhalb sind grau (Ausreißer).
+function vo2Chart(estimates, r) {
+  const values = estimates.flatMap((e) => [e.value * (1 - e.error), e.value * (1 + e.error)]);
+  const min = Math.floor(Math.min(...values) - 1), max = Math.ceil(Math.max(...values) + 1);
+  const x = (v) => ((v - min) / (max - min)) * 100;
+  const band = r.confidence.level === "low" ? "" :
+    `<div class="zc-band" style="--l:${x(r.low) / 100};--w:${(x(r.high) - x(r.low)) / 100}"></div>`;
+  return `<div class="zc-chart" role="img" aria-label="VO2max je Methode">
+    ${band}<div class="zc-mark" style="--l:${x(r.value) / 100}"></div>
+    ${estimates.map((e) => `<div class="zc-bar-row${e.agrees ? "" : " off"}">
+      <span class="zc-bar-label">${escapeHtml(e.name)}<small>${escapeHtml(e.detail)}</small></span>
+      <span class="zc-track zc-dots" title="${escapeHtml(e.name)}: ${fmtNum(e.value)} (± ${Math.round(e.error * 100)} %)${e.note ? ` – ${escapeHtml(e.note)}` : ""}">
+        <i style="left:${x(e.value * (1 - e.error))}%;width:${x(e.value * (1 + e.error)) - x(e.value * (1 - e.error))}%"></i>
+        <b style="left:${x(e.value)}%"></b><em style="left:${x(e.value)}%">${fmtNum(e.value)}</em></span>
+    </div>`).join("")}
+    <div class="zc-axis"><span>${min}</span><span>ml/kg/min</span><span>${max}</span></div>
+  </div>`;
+}
+
+const VO2_SPORT = { run: "Laufen", ride: "Rad", row: "Rudern" };
+
+function renderVo2(v) {
+  if (!v) return empty("Trag Laufzeiten, einen Rampentest oder deinen Ruhe- und Maximalpuls ein – jede Angabe ist eine weitere Methode.");
+  const sports = Object.entries(VO2_SPORT).filter(([k]) => v[k]?.result);
+  const summary = `<div class="zc-vo2-sum">${sports.map(([k, label]) => `<div class="zc-hero"><span class="field-label">${label}</span>
+      <b>${fmtNum(v[k].result.value)}</b><span class="muted small">${fmtNum(v[k].result.low)}–${fmtNum(v[k].result.high)}</span></div>`).join("")}</div>`;
+  const noted = new Set();  // Hinweis je Methode nur einmal (das Herzfrequenz-Verhältnis steht in jeder Sportart)
+  const blocks = sports.map(([k, label]) => {
+    const s = v[k];
+    const notes = s.estimates.filter((e) => e.note && !noted.has(e.key) && noted.add(e.key)).map((e) => `<li><b>${escapeHtml(e.name)}:</b> ${escapeHtml(e.note)}</li>`).join("");
+    return `<section class="zc-vo2"><h4>${label}: wahrscheinlich ${fmtNum(s.result.value)} <small>ml/kg/min</small></h4>
+      ${vo2Chart(s.estimates, s.result)}${confidence(s.result.confidence)}
+      ${s.missing.length ? `<p class="hint">Weitere Methoden mit: ${s.missing.map(escapeHtml).join(", ")}.</p>` : ""}
+      ${notes ? `<ul class="zc-notes">${notes}</ul>` : ""}</section>`;
+  }).join("");
+  const without = Object.entries(VO2_SPORT).filter(([k]) => !v[k]?.result)
+    .map(([k, label]) => `${label} (fehlt: ${(v[k]?.missing || []).filter((m) => !m.startsWith("Ruhepuls")).map(escapeHtml).join(", ") || "Angaben"})`);
+  return `<p class="muted small zc-vo2-unit">Maximale Sauerstoffaufnahme in ml/kg/min</p>${summary}${blocks}
+    ${without.length ? `<p class="hint">Noch ohne Schätzung: ${without.join(" · ")}. Schwimmen: keine geprüfte Feldtest-Formel.</p>` : ""}`
+    + details("vo2");
+}
+
 function renderOutputs() {
   $("#zc-out-run").innerHTML = renderRun(result.run);
   $("#zc-out-ride").innerHTML = renderRide(result.ride);
@@ -277,6 +371,7 @@ function renderOutputs() {
   $("#zc-out-row").innerHTML = renderPaceSport("row", result.row, "Trag deine Zeit über 2000 m ein.",
     result.row ? `Anstieg ${fmtNum(result.row.k_per_doubling)} s je Verdopplung` : "");
   $("#zc-out-hr").innerHTML = renderHr(result.hr);
+  $("#zc-out-vo2").innerHTML = renderVo2(result.vo2);
 }
 
 async function calculate() {
@@ -338,6 +433,10 @@ export function bindZones() {
       ride[d.ride] = t.type === "checkbox" ? t.checked : t.value;
     } else if (d.hr) {
       hr[d.hr] = t.value;
+      // Maximalpuls steht in „Puls“ und „VO2max“ – das andere Feld mitziehen
+      dialog.querySelectorAll(`[data-hr="${d.hr}"]`).forEach((el) => { if (el !== t) el.value = t.value; });
+    } else if (d.vo2) {
+      vo2[d.vo2] = t.type === "checkbox" ? t.checked : t.value;
     } else return;
     schedule();
   });

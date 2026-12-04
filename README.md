@@ -83,7 +83,8 @@ eintragen*.
   Wettkampfarten; Saisonziel mit oder ohne Wettkampf.
 - **Zonenrechner**: aus Wettkampf- und Testzeiten (5 km bis Marathon, 20-min-Test, Rampentest, CSS-Test, 2000 m
   Rudern, LTHR) Schwellen und die wahrscheinliche Zone 2 schätzen – mehrere veröffentlichte Modelle nebeneinander, mit
-  Quellen und „Übernehmen“ in die Einstellungen.
+  Quellen und „Übernehmen“ in die Einstellungen. Dazu die **VO2max** je Sportart aus mehreren Formeln (VDOT,
+  Cooper, FRIEND, 5-min-Test, Concept2, Herzfrequenz-Verhältnis) mit dem Wert, bei dem sie am besten übereinstimmen.
 - **Kalender** mit Belastungsblöcken, Monats-, Block-, Wochen- und Listenansicht; Drag & Drop zum Verschieben.
 - **Wochenübersicht** unter der Wochenansicht: km und Stunden je Sport, Soll, Intensität, harte Einheiten, Form am Sonntag.
 - **Workout-Editor** mit Vorlagen, Wiederholungen und Zielen je Schritt (Watt, Pace, Puls); **Zirkel-Timer** für Stabi.
