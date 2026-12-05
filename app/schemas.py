@@ -120,6 +120,7 @@ class ZoneResult(BaseModel):
     meters: Annotated[float, Field(gt=0, le=1_000_000)]
     seconds: Annotated[float, Field(gt=0, le=7 * 24 * 3600)]
     label: str = ""
+    off: bool = False  # abgewählt: wird gemerkt, rechnet aber nicht mit
 
 
 class ZoneResults(BaseModel):

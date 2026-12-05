@@ -62,9 +62,37 @@ def test_swim_css_and_row_pauls_law():
 
 def test_heart_rate_prefers_lthr():
     h = zones.heart({"max_hr": 190, "lthr_run": 170})
-    assert h["zone2"]["run"] == {"low": 144, "high": 151, "method": "Friel: 85–89 % LTHR Laufen"}
+    # 85 % von 170 = 144,5 → 145; Z2 endet 1 bpm vor Z3 (90 % = 153)
+    assert h["zone2"]["run"] == {"low": 145, "high": 152, "method": "Friel: 85–89 % LTHR Laufen",
+                                 "easy": {"low": 136, "high": 144}}
     assert h["zone2"]["ride"]["low"] == 114 and "Maximalpulses" in h["zone2"]["ride"]["method"]
     assert zones.heart({}) is None
+
+
+def test_heart_rate_zones_have_no_gaps():
+    # LTHR 195: früher fehlten 165, 175, 184, 194 bpm zwischen den Zonen
+    h = zones.heart({"max_hr": 205, "lthr_run": 195, "lthr_ride": 183})
+    assert [(z["low"], z["high"]) for z in h["run"]] == [(None, 165), (166, 175), (176, 184), (185, 194), (195, None)]
+    for table in (h["run"], h["ride"], h["max"]):
+        for a, b in zip(table, table[1:]):
+            assert b["low"] == a["high"] + 1
+    assert h["max"][-1]["high"] == 205
+
+
+def test_swim_css_ignores_long_distances_and_deselected_results():
+    # 400 m 5:30 und 200 m 2:39 → (330 − 159) / 2 = 85,5 s; die 3800 m (Tempo ≈ 1 h) darf das nicht verziehen
+    s = zones.swim([{"meters": 400, "seconds": 330}, {"meters": 200, "seconds": 159},
+                    {"meters": 3800, "seconds": 3451}], SETTINGS)
+    assert s["css"] == 86 and s["long"] == [{"meters": 3800, "seconds": 3451, "pace": 91}]
+    assert zones.swim([{"meters": 3800, "seconds": 3451}, {"meters": 1900, "seconds": 1650}], SETTINGS) is None
+
+
+def test_run_deselected_result_does_not_count():
+    res = [{"meters": 10000, "seconds": 2350}, {"meters": 21097.5, "seconds": 5430},
+           {"meters": 42195, "seconds": 11989, "off": True}]
+    r = zones.run(res, SETTINGS)
+    assert len(r["results"]) == 2 and "2 Ergebnissen" in r["basis"]
+    assert zones.run([{"meters": 42195, "seconds": 11989, "off": True}], SETTINGS) is None
 
 
 def test_api_saves_inputs_and_offers_own_races():

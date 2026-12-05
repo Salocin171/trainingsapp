@@ -82,10 +82,10 @@ function initRows(inputs) {
     const saved = inputs[sport]?.results || [];
     rows[sport] = DIST[sport].map(([meters, label]) => {
       const hit = saved.find((r) => Math.abs(r.meters - meters) < 1);
-      return { meters, label, preset: true, time: hit ? fmtClock(hit.seconds) : "" };
+      return { meters, label, preset: true, time: hit ? fmtClock(hit.seconds) : "", off: Boolean(hit?.off) };
     });
     for (const r of saved.filter((r) => !DIST[sport].some(([m]) => Math.abs(r.meters - m) < 1))) {
-      rows[sport].push({ meters: r.meters, label: r.label || "", preset: false, time: fmtClock(r.seconds) });
+      rows[sport].push({ meters: r.meters, label: r.label || "", preset: false, time: fmtClock(r.seconds), off: Boolean(r.off) });
     }
     rows[sport].push({ meters: null, label: "", preset: false, time: "" });  // immer eine freie Zeile
   }
@@ -106,8 +106,8 @@ const within = (v, [lo, hi]) => {
 
 function collect() {
   const results = (sport) => rows[sport]
-    .map((r) => ({ meters: r.meters, seconds: parseTime(r.time), label: r.label }))
-    .filter((r) => r.meters > 0 && r.seconds);
+    .map((r) => ({ meters: r.meters, seconds: parseTime(r.time), label: r.label, off: Boolean(r.off) }))
+    .filter((r) => r.meters > 0 && r.seconds);  // ohne Strecke oder Zeit zählt eine Zeile nicht
   const num = (v) => (v === "" || v == null || Number.isNaN(Number(v)) || Number(v) <= 0 ? null : Number(v));
   return {
     run: { results: results("run") }, swim: { results: results("swim") }, row: { results: results("row") },
@@ -123,15 +123,21 @@ function collect() {
 function rowsHtml(sport) {
   const own = sport === "run" ? ownRunChips() : sport === "swim" && sources.garmin_css
     ? `<p class="hint">Garmin misst deine CSS mit ${secToPace(sources.garmin_css)} /100 m – zum Vergleich.</p>` : "";
-  return `<div class="zc-rows">${rows[sport].map((r, i) => `
-    <label class="zc-row">
-      ${r.preset ? `<span>${escapeHtml(r.label)}</span>`
-        : `<span class="zc-dist"><input type="number" min="0" step="any" data-sport="${sport}" data-i="${i}" data-field="meters"
-            value="${r.meters ? fmtNum(sport === "run" ? r.meters / 1000 : r.meters) : ""}" placeholder="Strecke"
+  return `<div class="zc-rows">${rows[sport].map((r, i) => {
+    const name = r.preset ? r.label : `${r.meters ? fmtNum(sport === "run" ? r.meters / 1000 : r.meters) : "?"} ${CUSTOM_UNIT[sport]}`;
+    return `<div class="zc-row${r.off ? " off" : ""}${r.time && !r.meters ? " incomplete" : ""}">
+      <input type="checkbox" class="zc-use" data-sport="${sport}" data-i="${i}" data-field="use" ${r.off ? "" : "checked"}
+        title="Mitrechnen" aria-label="${escapeHtml(name)} mitrechnen">
+      ${r.preset ? `<span class="grow">${escapeHtml(r.label)}</span>`
+        : `<span class="zc-dist grow"><input type="number" min="0" step="any" data-sport="${sport}" data-i="${i}" data-field="meters"
+            value="${r.meters ? String(sport === "run" ? r.meters / 1000 : r.meters) : ""}" placeholder="Strecke"
             aria-label="Strecke in ${CUSTOM_UNIT[sport]}"> ${CUSTOM_UNIT[sport]}</span>`}
       <input data-sport="${sport}" data-i="${i}" data-field="time" value="${escapeHtml(r.time)}" inputmode="numeric"
-        placeholder="${sport === "run" && r.meters > 15000 ? "h:mm:ss" : "mm:ss"}" aria-label="Zeit">
-    </label>`).join("")}</div>${own}`;
+        placeholder="${sport === "run" && r.meters > 15000 ? "h:mm:ss" : "mm:ss"}" aria-label="Zeit ${escapeHtml(name)}">
+    </div>`;
+  }).join("")}</div>
+  <p class="hint warn zc-incomplete">Eine Zeit ohne Strecke zählt nicht – trag die Strecke ein.</p>
+  <p class="hint">Haken weg = Ergebnis bleibt gemerkt, rechnet aber nicht mit (z. B. ein Rennen mit Einbruch).</p>${own}`;
 }
 
 function ownRunChips() {
@@ -238,7 +244,9 @@ function hrLine(sport) {
   if (!z) return "Mit Maximalpuls oder LTHR (Bereich Puls) gibt es Zone 2 auch als Puls.";
   const lthr = hr[sport === "run" ? "lthr_run" : "lthr_ride"];
   const basis = z.method.startsWith("Friel") ? ` bei LTHR ${lthr}` : ` bei Max-Puls ${hr.max_hr}`;
-  return `Puls ${z.low}–${z.high} bpm · ${escapeHtml(z.method)}${basis} (Bereich Puls)`;
+  const easy = z.easy ? `<br>Locker und lang: oberes Z1, etwa ${z.easy.low}–${z.easy.high} bpm. Friel-Z2 ist schon der obere
+    aerobe Bereich – eher für zügige lange Läufe.` : "";
+  return `Puls ${z.low}–${z.high} bpm · ${escapeHtml(z.method)}${basis} (Bereich Puls)${easy}`;
 }
 
 function applyRow(sport, value, text, current, currentText) {
@@ -266,9 +274,14 @@ function renderRun(r) {
   if (!r) return empty("Trag mindestens eine Zeit ein – zum Beispiel deinen letzten 10-km-Lauf.");
   const pace = (s) => `${secToPace(s)}`;
   const models = r.models.map((m) => ({ name: m.name, detail: m.detail, lo: m.fast, hi: m.slow }));
-  const pred = Object.entries(r.predictions).map(([k, s]) => `<tr><td>${{ "5k": "5 km", "10k": "10 km", half: "Halbmarathon", marathon: "Marathon" }[k]}</td><td>${fmtClock(s)}</td><td>${pace(s / ({ "5k": 5, "10k": 10, half: 21.0975, marathon: 42.195 }[k]))} /km</td></tr>`).join("");
-  const daniels = Object.values(r.daniels).map((p) => `<tr><td>${escapeHtml(p.label)}</td><td colspan="2">${pace(p.fast)}–${pace(p.slow)} /km</td></tr>`).join("");
-  const friel = r.friel.map((z) => `<tr><td>${z.zone}</td><td colspan="2">${z.slow && z.fast ? `${pace(z.fast)}–${pace(z.slow)}` : z.fast ? `langsamer als ${pace(z.fast)}` : `schneller als ${pace(z.slow)}`} /km</td></tr>`).join("");
+  const KM = { "5k": 5, "10k": 10, half: 21.0975, marathon: 42.195 };
+  const pred = Object.entries(r.predictions).map(([k, s]) => {
+    const own = r.results.find((x) => Math.abs(x.meters - KM[k] * 1000) < KM[k] * 10);
+    return `<tr><td>${{ "5k": "5 km", "10k": "10 km", half: "Halbmarathon", marathon: "Marathon" }[k]}</td><td>${fmtClock(s)}</td>
+      <td>${pace(s / KM[k])} /km</td><td>${own ? fmtClock(own.seconds) : ""}</td></tr>`;
+  }).join("");
+  const daniels = Object.values(r.daniels).map((p) => `<tr><td>${escapeHtml(p.label)}</td><td colspan="3">${pace(p.fast)}–${pace(p.slow)} /km</td></tr>`).join("");
+  const friel = r.friel.map((z) => `<tr><td>${z.zone}</td><td colspan="3">${z.slow && z.fast ? `${pace(z.fast)}–${pace(z.slow)}` : z.fast ? `langsamer als ${pace(z.fast)}` : `schneller als ${pace(z.slow)}`} /km</td></tr>`).join("");
   return hero("Wahrscheinliche Zone 2", `${pace(r.zone2.fast)}–${pace(r.zone2.slow)}`, "/km", hrLine("run"))
     + rangeChart(models, { lo: r.zone2.fast, hi: r.zone2.slow }, pace, true)
     + applyRow("run", r.threshold_pace, `${pace(r.threshold_pace)} /km`, r.current, `${pace(r.current || 0)} /km`)
@@ -276,8 +289,10 @@ function renderRun(r) {
     + (r.riegel ? `<p class="hint">Ausdauerprofil: Exponent ${fmtNum(r.riegel.exponent)} (üblich ${fmtNum(r.riegel.usual)}) – ${escapeHtml(r.riegel.text)}.</p>` : "")
     + details("run", `<details class="zc-more"><summary>VDOT ${fmtNum(r.vdot)}: Prognosen und Trainingstempi</summary>
         <p class="muted small">Grundlage: ${escapeHtml(r.basis)}</p>
-        <table class="zc-table"><tr><th>Prognose</th><th>Zeit</th><th>Tempo</th></tr>${pred}
-          <tr><th colspan="3">Daniels</th></tr>${daniels}<tr><th colspan="3">Friel (Tempo-Zonen)</th></tr>${friel}</table></details>`);
+        <table class="zc-table"><tr><th>Prognose</th><th>Zeit</th><th>Tempo</th><th>Deine Zeit</th></tr>${pred}
+          <tr><th colspan="4">Daniels</th></tr>${daniels}<tr><th colspan="4">Friel (Tempo-Zonen)</th></tr>${friel}</table>
+        <p class="hint">Eine Kurve durch alle Ergebnisse: Streuen sie stark, weichen die Prognosen – besonders für kurze
+          Strecken – von deinen echten Zeiten ab. Die Schwelle (≈ 60 min) liegt in der Mitte und ist am verlässlichsten.</p></details>`);
 }
 
 function renderRide(r) {
@@ -290,6 +305,8 @@ function renderRide(r) {
     + rangeChart(models, { lo: r.zone2.low, hi: r.zone2.high }, w, false)
     + applyRow("ride", r.ftp, `${r.ftp} W`, r.current, `${r.current} W`)
     + confidence(r.confidence)
+    + (r.zones[1].low < r.zone2.low ? `<p class="hint">Coggan zählt schon ab 56 % FTP (${r.zones[1].low} W) als Grundlage –
+        lockere lange Ausfahrten zwischen ${r.zones[1].low} und ${r.zone2.low} W sind auch Grundlage.</p>` : "")
     + `<ul class="zc-cands">${cands}</ul>`
     + details("ride", `<details class="zc-more"><summary>Alle Zonen nach Coggan</summary><table class="zc-table">${zones}</table></details>`);
 }
@@ -302,6 +319,9 @@ function renderPaceSport(sport, r, empty_text, label) {
     + applyRow(sport, value, `${secToPace(value)} ${UNIT[sport]}`, r.current, `${secToPace(r.current || 0)} ${UNIT[sport]}`)
     + confidence(r.confidence)
     + `<p class="hint">${escapeHtml(r.basis)}${label ? ` · ${label}` : ""}</p>`
+    + (r.long?.length ? `<p class="hint">Nur zum Vergleich, nicht in der CSS: ${r.long.map((l) => `${fmtNum(l.meters)} m in
+        ${fmtClock(l.seconds)} = ${secToPace(l.pace)} /100 m`).join(", ")}. Die CSS entspricht etwa 30 min Vollgas – über
+        lange Strecken ist man normal langsamer.</p>` : "")
     + details(sport, `<details class="zc-more" open><summary>Zonen der App</summary><table class="zc-table">${zones}</table></details>`);
 }
 
@@ -317,8 +337,12 @@ function renderHr(r) {
     <div class="zc-hr-tables">
       ${r.run ? `<div><span class="field-label">Laufen (Friel, % LTHR)</span>${table(r.run)}</div>` : ""}
       ${r.ride ? `<div><span class="field-label">Rad (Friel, % LTHR)</span>${table(r.ride)}</div>` : ""}
-      ${r.max ? `<div><span class="field-label">% Maximalpuls</span>${table(r.max)}</div>` : ""}
-    </div>` + details("hr");
+      ${r.max && !r.run && !r.ride ? `<div><span class="field-label">% Maximalpuls (Faustregel)</span>${table(r.max)}</div>` : ""}
+    </div>
+    ${r.max && (r.run || r.ride) ? `<details class="zc-more"><summary>Generische Zonen nach % Maximalpuls – nicht verwenden</summary>
+      <p class="hint warn">Das 50/60/70/80/90-%-Schema passt nicht zu deinen LTHR-Zonen (Z2 hier ${r.max[1].low}–${r.max[1].high}
+        bpm). Wer nach beiden Tabellen trainiert, trainiert in ganz verschiedenen Bereichen – nimm die LTHR-Zonen.</p>
+      ${table(r.max)}</details>` : ""}` + details("hr");
 }
 
 // Punktdiagramm: je Methode Wert ± Schätzfehler; grünes Band = Bereich, in dem die übereinstimmenden Methoden liegen,
@@ -420,8 +444,15 @@ export function bindZones() {
     const t = e.target, d = t.dataset;
     if (d.field) {
       const row = rows[d.sport][d.i];
+      if (d.field === "use") {
+        row.off = !t.checked;
+        t.closest(".zc-row").classList.toggle("off", row.off);
+        schedule();
+        return;
+      }
       if (d.field === "time") row.time = t.value;
       else row.meters = t.value === "" ? null : Number(t.value.replace(",", ".")) * (d.sport === "run" ? 1000 : 1);
+      t.closest(".zc-row").classList.toggle("incomplete", Boolean(row.time && !row.meters));
       // letzte freie Zeile benutzt → neue freie Zeile anhängen
       const last = rows[d.sport].at(-1);
       if (!last.preset && (last.meters || last.time)) {

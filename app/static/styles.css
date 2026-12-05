@@ -809,6 +809,15 @@ dialog.onboarding { width: min(960px, 96vw); height: min(660px, 94vh); }
 .zc-rows { display: flex; flex-direction: column; gap: 6px; }
 .zc-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; color: var(--text); font-size: 13px; }
 .zc-row input { width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
+div.zc-row { display: flex; }
+.zc-row .grow { flex: 1; min-width: 0; }
+.zc-row input.zc-use { width: auto; margin: 0; flex-shrink: 0; }
+.zc-row.off .grow, .zc-row.off input:not(.zc-use) { opacity: .45; text-decoration: line-through; }
+.zc-row.incomplete .zc-dist input { border-color: var(--warn); }
+.hint.warn { color: var(--warn); }
+.zc-incomplete { display: none; }
+.zc-row:has(input[data-field="time"]:placeholder-shown) .zc-use { visibility: hidden; }  /* leere Zeile: kein Haken */
+.zc-in:has(.zc-row.incomplete) .zc-incomplete { display: block; }
 .zc-dist, .zc-unit { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
 .zc-dist input { width: 78px; }
 .zc-u { min-width: 26px; font-style: normal; }  /* Einheit gleich breit → Felder bündig */
