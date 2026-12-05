@@ -23,7 +23,10 @@ Rudern
     mehreren Ergebnissen der persönliche Anstieg.
 Puls
     Friel in % der Laktatschwellen-Herzfrequenz (LTHR): Laufen Z2 85–89 %, Rad Z2 81–89 %; ohne LTHR die verbreitete
-    Faustregel in % des Maximalpulses: Z2 60–70 %.
+    Faustregel in % des Maximalpulses: Z2 60–70 %. Zonen ohne Lücken: jede beginnt bei ihrer Prozentgrenze
+    (kaufmännisch gerundet) und endet 1 bpm vor der nächsten – so gehört jeder Pulswert zu genau einer Zone.
+Schwimmen: CSS nur aus Strecken bis 1500 m (kritische Geschwindigkeit gilt für Belastungen von wenigen bis ca.
+    30 Minuten); längere Strecken zeigt der Rechner nur zum Vergleich.
 VO2max (ml/kg/min), je Sportart mehrere Schätzungen; Vorschlag = Bereich, in dem sich die meisten überlappen
     Laufen: Daniels-VDOT (aus den Laufzeiten; „effektive“ VO2max inkl. Laufökonomie), Cooper-Test
     (Cooper 1968: VO2max = (Strecke in 12 min − 504,9) / 44,73), Herzfrequenz-Verhältnis (Uth et al. 2004:
@@ -131,7 +134,8 @@ def _confidence(n: int, spread: float | None, tight: float, loose: float) -> dic
 
 def run(results: list[dict], settings: dict) -> dict | None:
     """results: [{"meters", "seconds", "label"?}] → Schwellentempo, VDOT, Prognosen, Zonen."""
-    valid = [r for r in results if r.get("meters", 0) > 0 and VDOT_MINUTES[0] * 60 <= r.get("seconds", 0) <= VDOT_MINUTES[1] * 60]
+    valid = [r for r in results if not r.get("off") and (r.get("meters") or 0) > 0
+             and VDOT_MINUTES[0] * 60 <= (r.get("seconds") or 0) <= VDOT_MINUTES[1] * 60]
     if not valid:
         return None
     for r in valid:
@@ -166,7 +170,8 @@ def run(results: list[dict], settings: dict) -> dict | None:
     if b is not None:
         text = ("wie üblich" if abs(b - RIEGEL_EXPONENT) <= 0.01 else
                 "du verlierst auf längeren Strecken weniger Tempo als üblich – eher ausdauerstark" if b < RIEGEL_EXPONENT else
-                "du verlierst auf längeren Strecken mehr Tempo als üblich – Ausdauer ist eher dein Engpass")
+                "du verlierst auf längeren Strecken mehr Tempo als üblich – entweder ist die Ausdauer dein Engpass oder ein "
+                "langes Rennen lief nicht nach Plan (Einbruch, Pacing); zum Prüfen das Ergebnis abwählen")
         riegel = {"exponent": round(b, 3), "usual": RIEGEL_EXPONENT, "text": text}
     return {
         "vdot": round(value, 1), "basis": basis, "results": valid, "threshold_pace": round(threshold),
@@ -233,9 +238,13 @@ def ride(inputs: dict, settings: dict, own_estimates: list[dict] | None = None) 
 
 # --- Schwimmen --------------------------------------------------------------------------------------------------------
 
+CSS_MAX_METERS = 1500  # längere Strecken bestimmen die Regression sonst fast allein (Tempo ≈ 1 h statt ≈ 30 min)
+
+
 def critical_speed(results: list[dict]) -> float | None:
     """m/s aus mindestens zwei Strecken: Steigung der Geraden Strecke = CS·Zeit + D′ (Regression)."""
-    pts = [(r["seconds"], r["meters"]) for r in results if r.get("meters", 0) > 0 and r.get("seconds", 0) > 0]
+    pts = [(r["seconds"], r["meters"]) for r in results if 0 < (r.get("meters") or 0) <= CSS_MAX_METERS
+           and (r.get("seconds") or 0) > 0 and not r.get("off")]
     if len({t for t, _ in pts}) < 2:
         return None
     mt, md = sum(t for t, _ in pts) / len(pts), sum(d for _, d in pts) / len(pts)
@@ -253,16 +262,20 @@ def _pace_zones(threshold: float, sport: str, unit: float) -> list[dict]:
 
 
 def swim(results: list[dict], settings: dict) -> dict | None:
-    cs = critical_speed(results)
+    results = [r for r in results if not r.get("off") and (r.get("meters") or 0) > 0 and (r.get("seconds") or 0) > 0]
+    used = [r for r in results if r["meters"] <= CSS_MAX_METERS]
+    cs = critical_speed(used)
     if not cs:
         return None
     css = 100 / cs  # Sekunden pro 100 m
     endu = ZONES["swim"]["endu"]
     zone2 = {"fast": round(css / (endu[1] / 100)), "slow": round(css / (endu[0] / 100)),
              "method": f"Grundlage der App: {endu[0]}–{endu[1]} % der CSS-Geschwindigkeit"}
-    return {"css": round(css), "basis": "kritische Geschwindigkeit aus " + " und ".join(f"{r['meters']:g} m" for r in results),
-            "zones": _pace_zones(css, "swim", 100), "zone2": zone2, "current": settings.get("css"),
-            "confidence": {"level": "high", "text": "Gerade durch alle Strecken."} if len(results) > 2 else
+    long = [{"meters": r["meters"], "seconds": r["seconds"], "pace": round(r["seconds"] / r["meters"] * 100)}
+            for r in results if r["meters"] > CSS_MAX_METERS]
+    return {"css": round(css), "basis": "kritische Geschwindigkeit aus " + " und ".join(f"{r['meters']:g} m" for r in used),
+            "zones": _pace_zones(css, "swim", 100), "zone2": zone2, "current": settings.get("css"), "long": long,
+            "confidence": {"level": "high", "text": "Gerade durch alle Strecken."} if len(used) > 2 else
             {"level": "medium", "text": "Zwei Strecken – wie der klassische CSS-Test (400 m und 200 m)."}}
 
 
@@ -272,7 +285,7 @@ PAULS_LAW = 5 / log10(2)  # ≈ 16,6 s Split-Anstieg pro Zehnfachen der Strecke 
 
 
 def row(results: list[dict], settings: dict) -> dict | None:
-    valid = [r for r in results if r.get("meters", 0) > 0 and r.get("seconds", 0) > 0]
+    valid = [r for r in results if not r.get("off") and (r.get("meters") or 0) > 0 and (r.get("seconds") or 0) > 0]
     if not valid:
         return None
     splits = [(r["meters"], r["seconds"] / r["meters"] * 500) for r in valid]
@@ -300,11 +313,28 @@ def row(results: list[dict], settings: dict) -> dict | None:
 
 # --- Puls -------------------------------------------------------------------------------------------------------------
 
+# Untergrenzen in %; jede Zone endet 1 bpm unter der nächsten (Friel: Laufen Z2 85–89 %, Rad Z2 81–89 % usw.)
 FRIEL_HR = {
-    "run": [("Z1", 0, 84), ("Z2", 85, 89), ("Z3", 90, 94), ("Z4", 95, 99), ("Z5", 100, None)],
-    "ride": [("Z1", 0, 80), ("Z2", 81, 89), ("Z3", 90, 93), ("Z4", 94, 99), ("Z5", 100, None)],
+    "run": [("Z1", None), ("Z2", 85), ("Z3", 90), ("Z4", 95), ("Z5", 100)],
+    "ride": [("Z1", None), ("Z2", 81), ("Z3", 90), ("Z4", 94), ("Z5", 100)],
 }
-HRMAX_ZONES = [("Z1", 50, 60), ("Z2", 60, 70), ("Z3", 70, 80), ("Z4", 80, 90), ("Z5", 90, 100)]
+HRMAX_ZONES = [("Z1", 50), ("Z2", 60), ("Z3", 70), ("Z4", 80), ("Z5", 90)]
+EASY_RUN_LTHR = 80  # lockere Läufe: oberes Z1 (ca. 80–84 % LTHR) – Friel-Z2 ist schon der obere aerobe Bereich
+
+
+def bpm(ref: float, pct: float) -> int:
+    """Prozent eines Pulswerts, kaufmännisch gerundet (round() rundet .5 zur geraden Zahl)."""
+    return int(ref * pct / 100 + 0.5)
+
+
+def hr_table(ref: float, lows: list[tuple[str, float | None]], top: float | None = None) -> list[dict]:
+    """Zonen ohne Lücken: Zone i reicht von ihrer Untergrenze bis 1 bpm unter die Untergrenze von Zone i+1."""
+    out = []
+    for i, (zone, pct) in enumerate(lows):
+        nxt = lows[i + 1][1] if i + 1 < len(lows) else None
+        out.append({"zone": zone, "low": bpm(ref, pct) if pct is not None else None,
+                    "high": bpm(ref, nxt) - 1 if nxt is not None else (round(top) if top else None)})
+    return out
 
 
 def heart(inputs: dict) -> dict | None:
@@ -313,11 +343,9 @@ def heart(inputs: dict) -> dict | None:
     for sport, key in (("run", "lthr_run"), ("ride", "lthr_ride")):
         lthr = inputs.get(key)
         if lthr:
-            out[sport] = [{"zone": z, "low": round(lthr * lo / 100) if lo else None, "high": round(lthr * hi / 100) if hi else None}
-                          for z, lo, hi in FRIEL_HR[sport]]
+            out[sport] = hr_table(lthr, FRIEL_HR[sport])
     if inputs.get("max_hr"):
-        out["max"] = [{"zone": z, "low": round(inputs["max_hr"] * lo / 100), "high": round(inputs["max_hr"] * hi / 100)}
-                      for z, lo, hi in HRMAX_ZONES]
+        out["max"] = hr_table(inputs["max_hr"], HRMAX_ZONES, top=inputs["max_hr"])
     if not out:
         return None
     # Zone 2 je Sport: die Schwellen-Herzfrequenz ist individueller als der Maximalpuls (dessen Zonen liegen oft
@@ -326,6 +354,8 @@ def heart(inputs: dict) -> dict | None:
     for sport, label in (("run", "Friel: 85–89 % LTHR Laufen"), ("ride", "Friel: 81–89 % LTHR Rad")):
         if sport in out:
             zone2[sport] = {"low": out[sport][1]["low"], "high": out[sport][1]["high"], "method": label}
+            if sport == "run":  # lockere Grundlage: oberes Z1
+                zone2[sport]["easy"] = {"low": bpm(inputs["lthr_run"], EASY_RUN_LTHR), "high": out[sport][0]["high"]}
         elif "max" in out:
             zone2[sport] = {"low": out["max"][1]["low"], "high": out["max"][1]["high"],
                             "method": "60–70 % des Maximalpulses (ungenauer – mit LTHR wird es individueller)"}
@@ -419,7 +449,7 @@ def vo2max(inputs: dict, run_result: dict | None, ride_inputs: dict, row_results
     if garmin.get("ride"):
         sports["ride"].append(_estimate("garmin", "Garmin", "Schätzung deiner Uhr (Rad)", garmin["ride"]))
 
-    two_k = next((r for r in row_results if abs(r.get("meters", 0) - 2000) < 1 and r.get("seconds")), None)
+    two_k = next((r for r in row_results if abs((r.get("meters") or 0) - 2000) < 1 and r.get("seconds") and not r.get("off")), None)
     if two_k and weight and sex in ("m", "f"):
         a, b = (CONCEPT2[(sex, weight <= CONCEPT2_LIGHT[sex])] if inputs.get("row_trained", True)
                 else CONCEPT2_UNTRAINED[sex])

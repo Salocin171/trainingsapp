@@ -243,7 +243,7 @@ def estimate_zones(run_results: list[dict] | None = None, swim_results: list[dic
                    row_results: list[dict] | None = None, ride: dict | None = None, hr: dict | None = None,
                    vo2: dict | None = None) -> dict:
     """Schwellen und Zone 2 aus Wettkampf-/Testergebnissen schätzen (ändert nichts).
-    *_results: [{"meters": 10000, "seconds": 2580}, …] – Laufen (Daniels-VDOT + persönliche Riegel-Kurve → Schwellentempo
+    *_results: [{"meters": 10000, "seconds": 2580, "off"?: true = nicht mitrechnen}, …] – Laufen (Daniels-VDOT + persönliche Riegel-Kurve → Schwellentempo
     s/km), Schwimmen (CSS s/100 m, z. B. 400 m und 200 m), Rudern (Paul's Law → Schwelle s/500 m).
     ride: {"ftp"?, "p20"? (Ø W 20-min-Test), "ramp"? (beste Minute Rampentest), "cp_short"/"cp_short_min",
     "cp_long"/"cp_long_min"} – dazu automatisch die eigene Leistungskurve. hr: {"max_hr", "lthr_run", "lthr_ride"}.
