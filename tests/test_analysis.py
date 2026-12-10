@@ -63,3 +63,65 @@ def test_ef_series_scales_with_performance_level():
     assert weak["slope"] == pytest.approx(2 * strong["slope"], abs=0.002)  # zu wenig Paare → Standard, skaliert mit FTP
     assert weak["slope"] == pytest.approx(110 / 192.5, abs=0.001)
     assert [p["at_ref"] for p in weak["points"]] == pytest.approx([p["at_ref"] / 2 for p in strong["points"]], abs=0.1)
+
+
+def _stream(minutes: int, hr_first: float, hr_second: float, speed: float = 3.0) -> dict:
+    """Lauf-Verlauf alle 10 s: konstantes Tempo, Puls in der ersten/zweiten Hälfte (ab Minute 10 gezählt)."""
+    t = list(range(0, minutes * 60, 10))
+    middle = (600 + t[-1]) / 2
+    return {"t": t, "hr": [hr_first if x < middle else hr_second for x in t], "gap": [speed] * len(t),
+            "speed": [speed] * len(t)}
+
+
+def test_decoupling_measures_hr_drift():
+    from app import analysis
+
+    assert analysis.decoupling(_stream(120, 145, 145), "run") == 0
+    assert analysis.decoupling(_stream(120, 145, 155), "run") == pytest.approx(6.5, abs=0.1)
+    assert analysis.decoupling(_stream(15, 145, 160), "run") is None      # nach dem Aufwärmen zu wenig übrig
+    assert analysis.decoupling({"t": [0, 10], "hr": [140, 140]}, "ride") is None  # keine Leistung im Verlauf
+
+
+def _runs(days, speed=3.0, hr=150):
+    return [{"id": f"r{d}", "date": f"2026-11-{d:02d}", "sport": "run", "name": f"L{d}", "duration": 3000,
+             "metrics": {"avg_hr": hr, "gap": speed, "hr_zones": [0, 3000, 0, 0, 0],
+                         "start_time": f"2026-11-{d:02d} 07:00:00"}} for d in days]
+
+
+def test_ef_series_long_runs_count_without_drift():
+    from app import analysis
+
+    def long_run(day, name):
+        return {"id": name, "date": f"2026-11-{day:02d}", "sport": "run", "name": name, "duration": 2 * 3600,
+                "metrics": {"avg_hr": 150, "gap": 3.0, "hr_zones": [0, 7200, 0, 0, 0]}}
+
+    acts = _runs((1, 3, 5, 7, 9)) + [long_run(4, "steady"), long_run(6, "drift"), long_run(8, "nostream")]
+    r = analysis.ef_series(acts, date(2026, 11, 25), drift={"steady": 1.2, "drift": 8.4})["run"]
+    notes = {p["name"]: p.get("note") for p in r["points"]}
+    assert notes["steady"] == "lang (2.0 h), Puls-Drift 1 %"
+    assert "nostream" in notes                                  # kein Verlauf → wie die Nachbarn → zählt
+    assert [x["reason"] for x in r["excluded"]] == ["lang (2.0 h): Puls-Drift 8 %"]
+
+
+def test_ef_series_brick_runs_count_unless_hr_raised_by_ride():
+    from app import analysis
+
+    def ride(day):
+        return {"id": f"b{day}", "date": f"2026-11-{day:02d}", "sport": "ride", "name": "Rad", "duration": 5400,
+                "metrics": {"np": 240, "avg_power": 238, "avg_hr": 135, "hr_zones": [0, 5400, 0, 0, 0],
+                            "start_time": f"2026-11-{day:02d} 15:00:00"}}
+
+    def brick(day, speed, hr):
+        return {"id": f"k{day}", "date": f"2026-11-{day:02d}", "sport": "run", "name": f"K{day}", "duration": 2400,
+                "metrics": {"avg_hr": hr, "gap": speed, "hr_zones": [0, 2400, 0, 0, 0],
+                            "start_time": f"2026-11-{day:02d} 16:40:00"}}
+
+    acts = (_runs((1, 3, 5, 7, 9, 11)) + [ride(4), brick(4, 3.1, 150)]    # guter Koppellauf: schneller als sonst
+            + [ride(8), brick(8, 3.0, 160)])                              # gleiches Tempo, 10 bpm mehr → Rad wirkt nach
+    r = analysis.ef_series(acts, date(2026, 11, 25))["run"]
+    assert "K4" in {p["name"] for p in r["points"]}
+    out = {x["name"]: x["reason"] for x in r["excluded"]}
+    assert set(out) == {"K8"} and "Puls vom Radfahren erhöht" in out["K8"]
+    # Drift über 5 % schließt auch einen schnellen Koppellauf aus
+    r = analysis.ef_series(acts, date(2026, 11, 25), drift={"k4": 7.0})["run"]
+    assert any(x["name"] == "K4" and "Drift 7 %" in x["reason"] for x in r["excluded"])

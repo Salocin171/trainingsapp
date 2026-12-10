@@ -370,8 +370,8 @@ def parse_laps(raw: dict, sport: str) -> list[dict]:
 
 
 def parse_stream(raw: dict) -> dict | None:
-    """Verlauf aus get_activity_details → {"t": [s], "hr": [...], "power": [...], "cadence": [...], "distance": [m]}.
-    t = Timer-Zeit in Sekunden (ohne Pausen), passend zu den Schrittdauern eines Workouts."""
+    """Verlauf aus get_activity_details → {"t": [s], "hr": [...], "power": [...], "cadence": [...], "distance": [m],
+    "speed"/"gap": [m/s]} (gap = steigungsbereinigt, nur Laufen). t = Timer-Zeit in Sekunden (ohne Pausen), passend zu den Schrittdauern eines Workouts."""
     index = {m["key"]: m["metricsIndex"] for m in raw.get("metricDescriptors") or []}
     rows = [r["metrics"] for r in raw.get("activityDetailMetrics") or []]
     if not rows or "sumDuration" not in index and "directTimestamp" not in index:
@@ -381,7 +381,7 @@ def parse_stream(raw: dict) -> dict | None:
     cadence_key = next((k for k in ("directBikeCadence", "directRunCadence", "directDoubleCadence") if k in index), None)
     stream = {"t": [round(x or 0, 1) for x in time]}
     for name, key in (("hr", "directHeartRate"), ("power", "directPower"), ("cadence", cadence_key),
-                      ("distance", "sumDistance")):
+                      ("distance", "sumDistance"), ("speed", "directSpeed"), ("gap", "directGradeAdjustedSpeed")):
         if key in index:
             values = [r[index[key]] for r in rows]
             if any(values):

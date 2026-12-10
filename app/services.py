@@ -8,6 +8,7 @@ Schichten der App:
 
 Services kennen kein HTTP. Erwartbare Fehler werfen sie als ServiceError (→ 400) oder ExternalError (→ 502).
 """
+import time
 from datetime import date, datetime, timedelta
 
 from . import (activity_files, analysis, availability, compliance, conflicts, db, feedback, laps, library, nutrition,
@@ -603,6 +604,39 @@ def long_term(today: date, settings: dict, activities: list[dict]) -> dict:
     }
 
 
+DRIFT_FETCH_SECONDS = 10  # so lange darf das Öffnen der Analyse Verläufe von Garmin nachladen, der Rest folgt später
+
+
+def _drifts(activities: list[dict]) -> dict:
+    """Puls-Drift (analysis.decoupling) je Aktivität für lange Einheiten und Koppelläufe.
+
+    Der Verlauf kommt einmal von Garmin, gespeichert wird nur das Ergebnis (drift:<id>, None = kein Verlauf).
+    Fehlt Garmin oder die Zeit, entscheidet in ef_series der Vergleich mit den Nachbar-Einheiten."""
+    out, missing = {}, []
+    for a in analysis.drift_candidates(activities):
+        if not a["id"].startswith("garmin:"):
+            continue
+        cached = db.get_cache(f"drift:{a['id']}")
+        if cached:
+            out[a["id"]] = cached[1].get("drift")
+        else:
+            missing.append(a)
+    garmin = TARGETS["garmin"]
+    if not missing or not garmin.is_connected():
+        return out
+    deadline = time.monotonic() + DRIFT_FETCH_SECONDS
+    for a in missing:  # neueste zuerst
+        if time.monotonic() > deadline:
+            break
+        try:
+            stream = garmin.import_stream(a["id"].partition(":")[2])
+        except Exception:  # noqa: BLE001 – dann beim nächsten Mal
+            continue
+        out[a["id"]] = analysis.decoupling(stream, a["sport"])
+        db.set_cache(f"drift:{a['id']}", datetime.now().isoformat(timespec="minutes"), {"drift": out[a["id"]]})
+    return out
+
+
 def analysis_data(refresh: bool) -> dict:
     """Efficiency Factor, Zonen, Leistungskurve (aus importierten Aktivitäten) und Garmin-Kennzahlen,
     dazu die Langzeit-Auswertungen (long_term)."""
@@ -617,7 +651,7 @@ def analysis_data(refresh: bool) -> dict:
     ftp_history.append({"date": today.isoformat(), "watts": ftp})
     return {
         "efficiency": analysis.ef_series(activities, today, ftp_history if len(ftp_history) > 1 else ftp,
-                                         settings.get("threshold_pace") or 0),
+                                         settings.get("threshold_pace") or 0, _drifts(activities)),
         "zones": analysis.zone_weeks(activities, today),
         "power_curve": analysis.power_curve(activities, today, ftp),
         "garmin": garmin_metrics, "garmin_at": fetched_at, "garmin_error": garmin_error,

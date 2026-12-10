@@ -98,7 +98,7 @@ function efTab(d) {
     const fmt = isRun ? (v) => `${pace(v)}/km` : (v) => `${Math.round(v)} W`;
     const what = isRun ? `Tempo bei ${e.ref_hr} bpm` : `Watt bei ${e.ref_hr} bpm`;
     const points = e.points.map((p) => ({ x: p.date, y: p.at_ref,
-      tip: `${fmtDate(p.date)} ${escapeHtml(p.name)}: ${fmt(p.at_ref)} bei ${e.ref_hr} bpm (EF roh ${p.ef.toFixed(2)})` }));
+      tip: `${fmtDate(p.date)} ${escapeHtml(p.name)}: ${fmt(p.at_ref)} bei ${e.ref_hr} bpm (EF roh ${p.ef.toFixed(2)})${p.note ? ` – ${escapeHtml(p.note)}` : ""}` }));
     // gleitender 28-Tage-Median, nur wo mindestens 3 Einheiten im Fenster liegen – sonst Lücke statt Linie
     let gap = false;
     const trend = [];

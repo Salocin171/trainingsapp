@@ -7,6 +7,9 @@
   Die Steigung (bpm pro W bzw. pro m/min) wird aus den eigenen Einheiten geschätzt. Der Trend
   nutzt diesen Wert („W bei 140 bpm“, „Tempo bei 145 bpm“), nicht den rohen EF.
 - Nur gleichmäßige Grundlageneinheiten zählen. Regeln: siehe EF_* unten und _not_comparable().
+- Lange Einheiten und Koppelläufe fallen nicht pauschal heraus, sondern werden geprüft (siehe ef_series):
+  lang → Puls-Drift aus dem Verlauf (decoupling), höchstens 5 %; Koppellauf → nicht schlechter als die
+  normalen Läufe der Wochen davor und danach (der Puls vom Radfahren hätte ihn nach unten gezogen).
 - Zeit in Pulszonen pro Woche (Schwimmen/Rad/Laufen), Anteil locker (Z1–2) vs. intensiv (Z3–5).
 - Leistungskurve: beste Durchschnittsleistung je Dauer, letzte 90 Tage vs. 365 Tage, plus FTP-Schätzungen.
 
@@ -21,7 +24,13 @@ from .periodization import monday
 from .templates import ENDURANCE_SPORTS
 
 # --- Regeln für den EF-Verlauf -------------------------------------------------------------------
-EF_DURATION = {"ride": (45 * 60, 3 * 3600), "run": (30 * 60, 90 * 60)}  # min/max – länger = Puls-Drift
+EF_DURATION = {"ride": (45 * 60, 3 * 3600), "run": (30 * 60, 90 * 60)}  # min/max – länger: Puls-Drift prüfen
+EF_MAX_DRIFT = 5.0              # % Entkopplung Leistung:Puls (Friel) – darunter kein nennenswerter Drift
+EF_DRIFT_SKIP = 10 * 60         # s Aufwärmen nicht mitrechnen: der Puls hängt am Anfang hinterher
+EF_NEIGHBOUR_DAYS = 21          # Koppelläufe (und lange Einheiten ohne Verlauf) mit Einheiten ±3 Wochen vergleichen
+EF_NEIGHBOUR_MIN = 3
+EF_NEIGHBOUR_TOL = (0.02, 0.05)  # so weit darf der Wert unter dem Median der Nachbarn liegen – aus der eigenen
+EF_NEIGHBOUR_TOL_DEFAULT = 0.03  # Streuung (unteres Quartil), begrenzt; bei wenig Daten 3 %
 EF_IF_RANGE = (0.45, 0.80)      # Rad: NP in % der FTP. Untergrenze tiefer als vorher, weil jetzt normiert wird
 EF_MAX_VI = {"indoor": 1.05, "outdoor": 1.12}  # NP / Ø-Leistung. Rolle ist von Natur aus gleichmäßig
 EF_MAX_HARD_SHARE = 0.10        # höchstens 10 % der Zeit in Pulszone 4–5
@@ -102,8 +111,74 @@ def _days_between(d1: str, d2: str) -> int:
     return abs((date.fromisoformat(d1[:10]) - date.fromisoformat(d2[:10])).days)
 
 
-def _not_comparable(a: dict, ftp: float, after_ride: bool = False) -> str | None:
+def decoupling(stream: dict | None, sport: str) -> float | None:
+    """Puls-Drift in %: um wie viel die Effizienz (Leistung bzw. steigungsbereinigtes Tempo pro Puls) in der zweiten
+    Hälfte unter der ersten liegt (Pa:HR-Entkopplung). Positiv = Puls ist bei gleicher Leistung gestiegen.
+
+    stream: Verlauf aus sync/garmin.parse_stream (t, hr, power bzw. gap/speed). Ohne die ersten 10 min und ohne
+    Stehen/Gehen (Laufen unter 1,5 m/s) bzw. Stopps (Rad unter 0,5 m/s). None, wenn Kanäle fehlen oder zu wenig übrig ist.
+    """
+    if not stream:
+        return None
+    t, hr, speed = stream.get("t"), stream.get("hr"), stream.get("speed")
+    out = stream.get("power") if sport == "ride" else stream.get("gap") or speed
+    if not t or not hr or not out:
+        return None
+    samples = []
+    for i in range(1, len(t)):
+        dt = (t[i] or 0) - (t[i - 1] or 0)
+        if not 0 < dt <= 30 or t[i] < EF_DRIFT_SKIP or not hr[i] or out[i] is None:
+            continue
+        if sport == "run":
+            moving = out[i] >= 1.5
+        else:
+            moving = not speed or speed[i] is None or speed[i] >= 0.5
+        if moving:
+            samples.append((dt, out[i], hr[i]))
+    total = sum(dt for dt, _, _ in samples)
+    if total < 20 * 60:
+        return None
+    halves, elapsed = [[0.0, 0.0], [0.0, 0.0]], 0.0
+    for dt, o, h in samples:
+        half = halves[elapsed >= total / 2]
+        half[0] += o * dt
+        half[1] += h * dt
+        elapsed += dt
+    if halves[0][0] <= 0 or halves[1][1] <= 0:
+        return None
+    ef1, ef2 = halves[0][0] / halves[0][1], halves[1][0] / halves[1][1]
+    return round((ef1 - ef2) / ef1 * 100, 1)
+
+
+def _brick_check(activities: list[dict]):
+    """Funktion: startet der Lauf bis 60 min nach dem Ende einer Radeinheit? (braucht start_time)"""
+    ride_ends = []
+    for a in activities:
+        start = _start(a)
+        if a["sport"] == "ride" and start:
+            ride_ends.append(start + timedelta(seconds=a.get("duration") or 0))
+
+    def after_ride(a: dict) -> bool:
+        start = _start(a)
+        return bool(start) and any(timedelta(0) <= start - end <= timedelta(seconds=EF_BRICK_GAP) for end in ride_ends)
+    return after_ride
+
+
+def drift_candidates(activities: list[dict]) -> list[dict]:
+    """Einheiten, für die der Puls-Drift gebraucht wird: lange Rad-/Laufeinheiten und Koppelläufe, neueste zuerst."""
+    after_ride = _brick_check(activities)
+    out = []
+    for a in activities:
+        sport, duration = a["sport"], a.get("duration") or 0
+        if sport in EF_DURATION and duration >= EF_DURATION[sport][0] and (
+                duration > EF_DURATION[sport][1] or sport == "run" and after_ride(a)):
+            out.append(a)
+    return sorted(out, key=lambda a: a["date"], reverse=True)
+
+
+def _not_comparable(a: dict, ftp: float) -> str | None:
     """Grund, warum die Einheit für den EF-Verlauf nicht vergleichbar ist (None = zählt).
+    Länge und Koppellauf prüft ef_series danach (Drift bzw. Vergleich mit den Nachbarn).
 
     Beispiel: 1 h Intervalle + 1 h locker – die NP bleibt hoch, der Ø-Puls sinkt durch den lockeren Teil,
     der EF wirkt dadurch viel besser als die Form. Solche Einheiten fallen über VI, Pulszonen-Verteilung
@@ -112,14 +187,9 @@ def _not_comparable(a: dict, ftp: float, after_ride: bool = False) -> str | None
     m = a.get("metrics") or {}
     sport = a["sport"]
     indoor = _is_indoor(a)
-    duration = a.get("duration") or 0
 
     if _is_race(a):
         return "Wettkampf"
-    if duration > EF_DURATION[sport][1]:
-        return f"zu lang ({duration / 3600:.1f} h, Puls-Drift)"
-    if sport == "run" and after_ride:
-        return "Koppellauf (Puls vom Radfahren erhöht)"
     if not indoor and m.get("temp") is not None and m["temp"] > EF_MAX_TEMP:
         return f"warm ({m['temp']:.0f} °C)"
 
@@ -201,49 +271,104 @@ def _trend(points: list[dict], today: date, key: str) -> dict:
     return {"trend": pct, "n_recent": len(recent), "n_before": len(before)}
 
 
-def ef_series(activities: list[dict], today: date, ftp=0, threshold_pace: float = 0) -> dict:
+def _neighbour_tolerance(points: list[dict]) -> float:
+    """Wie weit eine normale Einheit typischerweise unter dem Median ihrer Nachbarn liegt (unteres Quartil)."""
+    residuals = []
+    for p in points:
+        near = [q["at_ref"] for q in points if q is not p and _days_between(p["date"], q["date"]) <= EF_NEIGHBOUR_DAYS]
+        if len(near) >= EF_NEIGHBOUR_MIN:
+            residuals.append(p["at_ref"] / median(near) - 1)
+    if len(residuals) < 8:
+        return EF_NEIGHBOUR_TOL_DEFAULT
+    residuals.sort()
+    lo, hi = EF_NEIGHBOUR_TOL
+    return min(max(-residuals[len(residuals) // 4], lo), hi)
+
+
+def _length_or_brick(a: dict, sport: str, brick: bool, drift: float | None) -> tuple[str, str | None]:
+    """Lange Einheit / Koppellauf: ("ok", Hinweis) | ("check", None) = mit Nachbarn vergleichen | ("out", Grund)."""
+    duration = a.get("duration") or 0
+    long = duration > EF_DURATION[sport][1]
+    if not long and not brick:
+        return "ok", None
+    what = "Koppellauf" if brick else f"lang ({duration / 3600:.1f} h)"
+    if drift is not None and drift > EF_MAX_DRIFT:
+        return "out", f"{what}: Puls-Drift {drift:.0f} %"
+    if brick:
+        return "check", None  # der Drift zeigt nicht, ob der Puls schon ab dem Start erhöht war
+    if drift is None:
+        return "check", None
+    return "ok", f"{what}, Puls-Drift {max(drift, 0):.0f} %"
+
+
+def ef_series(activities: list[dict], today: date, ftp=0, threshold_pace: float = 0,
+              drift: dict | None = None) -> dict:
     """Pro Sport: vergleichbare Punkte, nicht gezählte Einheiten mit Grund und Trend.
 
-    Punkte: {date, name, ef (roh), at_ref (W bzw. m/min beim Referenzpuls), ef_adj (at_ref / Referenzpuls)}.
+    Punkte: {date, name, ef (roh), at_ref (W bzw. m/min beim Referenzpuls), ef_adj (at_ref / Referenzpuls), note?}.
     ftp: aktuelle FTP oder FTP-Verlauf (Liste {date, watts}) – dann zählt die FTP am Tag der Einheit.
     threshold_pace: Schwellentempo Laufen in s/km – skaliert wie die FTP die Grenzen der Puls-Steigung.
-    """
-    scale = {"ride": ftp_on(today.isoformat(), ftp), "run": 60000 / threshold_pace if threshold_pace else 0}
-    ride_ends = []
-    for a in activities:
-        start = _start(a)
-        if a["sport"] == "ride" and start:
-            ride_ends.append(start + timedelta(seconds=a.get("duration") or 0))
+    drift: Puls-Drift in % je Aktivitäts-id (siehe decoupling) für lange Einheiten und Koppelläufe.
 
-    def after_ride(a: dict) -> bool:
-        start = _start(a)
-        return bool(start) and any(timedelta(0) <= start - end <= timedelta(seconds=EF_BRICK_GAP) for end in ride_ends)
+    Lange Einheiten zählen, wenn der Drift höchstens 5 % beträgt. Koppelläufe (und lange Einheiten ohne Verlauf)
+    zählen, wenn sie nicht schlechter sind als die normalen Einheiten ±3 Wochen – sonst hat der Puls vom Rad bzw.
+    der Drift den Wert gedrückt.
+    """
+    drift = drift or {}
+    scale = {"ride": ftp_on(today.isoformat(), ftp), "run": 60000 / threshold_pace if threshold_pace else 0}
+    after_ride = _brick_check(activities)
 
     out = {}
     for sport in ("ride", "run"):
-        candidates, excluded = [], []
+        candidates, pending, excluded = [], [], []
         for a in activities:
             ef = efficiency(a) if a["sport"] == sport else None
             if not ef or (a.get("duration") or 0) < EF_DURATION[sport][0]:
                 continue
             p = {"date": a["date"], "ef": round(ef, 3), "name": a["name"]}
-            reason = _not_comparable(a, ftp_on(a["date"], ftp), after_ride(a) if sport == "run" else False)
-            if reason:
-                excluded.append({**p, "reason": reason})
-            else:
-                candidates.append({**p, "x": _output(a), "hr": a["metrics"]["avg_hr"]})
+            brick = sport == "run" and after_ride(a)
+            reason = _not_comparable(a, ftp_on(a["date"], ftp))
+            status, note = ("out", reason) if reason else _length_or_brick(a, sport, brick, drift.get(a.get("id")))
+            if status == "out":
+                excluded.append({**p, "reason": note})
+                continue
+            c = {**p, "x": _output(a), "hr": a["metrics"]["avg_hr"], "brick": brick,
+                 "hours": (a.get("duration") or 0) / 3600, **({"note": note} if note else {})}
+            (candidates if status == "ok" else pending).append(c)
 
         slope = _hr_slope(candidates, sport, scale[sport])
         ref_hr = round(median(c["hr"] for c in candidates) / 5) * 5 if candidates else None
-        points = []
-        for c in candidates:
-            base = {"date": c["date"], "ef": c["ef"], "name": c["name"]}
+
+        def to_point(c: dict) -> dict | None:
+            base = {k: c[k] for k in ("date", "ef", "name", "note") if k in c}
             offset = ref_hr - c["hr"]
             if abs(offset) > EF_MAX_HR_OFFSET:
                 excluded.append({**base, "reason": f"Ø-Puls {c['hr']:.0f} zu weit vom Referenzpuls {ref_hr}"})
-                continue
+                return None
             at_ref = c["x"] + offset / slope
-            points.append({**base, "at_ref": round(at_ref, 1), "ef_adj": round(at_ref / ref_hr, 3)})
+            return {**base, "at_ref": round(at_ref, 1), "ef_adj": round(at_ref / ref_hr, 3)}
+
+        points = [p for p in map(to_point, candidates) if p]
+
+        # Koppelläufe und lange Einheiten ohne Verlauf: mit den normalen Einheiten der Wochen davor und danach vergleichen
+        tolerance = _neighbour_tolerance(points)
+        for c in pending:
+            what = "Koppellauf" if c["brick"] else f"lang ({c['hours']:.1f} h)"
+            near = [p["at_ref"] for p in points if _days_between(p["date"], c["date"]) <= EF_NEIGHBOUR_DAYS]
+            if len(near) < EF_NEIGHBOUR_MIN:
+                excluded.append({**{k: c[k] for k in ("date", "ef", "name")},
+                                 "reason": f"{what}: zu wenig normale Einheiten ±3 Wochen zum Vergleich"})
+                continue
+            p = to_point(c)
+            if not p:
+                continue
+            diff = p["at_ref"] / median(near) - 1
+            if diff < -tolerance:
+                cause = "Puls vom Radfahren erhöht" if c["brick"] else "vermutlich Puls-Drift"
+                excluded.append({k: p[k] for k in ("date", "ef", "name")}
+                                | {"reason": f"{what}: {diff * 100:+.0f} % zu den Einheiten ±3 Wochen ({cause})"})
+            else:
+                points.append({**p, "note": f"{what}, {diff * 100:+.0f} % zu den Einheiten ±3 Wochen"})
 
         points.sort(key=lambda p: p["date"])
         excluded.sort(key=lambda p: p["date"])
