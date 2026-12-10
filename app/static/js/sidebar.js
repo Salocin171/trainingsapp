@@ -96,7 +96,7 @@ function renderBlock(st) {
 
 function renderWeeks(weeks) {
   const sports = MAIN_SPORT_SPORTS[state.settings.main_sport] || MAIN_SPORT_SPORTS.triathlon;
-  $("#weeks-label").textContent = sports.map((s) => SPORT_LABEL[s]).join(" · ");
+  $("#weeks-label").textContent = "erledigt + geplant / Soll";
   const max = Math.max(1, ...weeks.map((w) => Math.max(w.target_hours, w.done_hours + w.planned_hours)));
   $("#weeks").innerHTML = weeks.map((w, i) => {
     const pct = (h) => (h / max) * 100;

@@ -94,12 +94,11 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
         lines.append(f"Saisonziel: {s.get('goal_name') or 'Wettkampf'} ({race_label}) "
                      f"am {date.fromisoformat(s['goal_date']):%d.%m.%Y}, {days // 7} Wochen nach Blockbeginn")
     if ctl is not None:
-        recent = f", Ausdauerstunden der letzten Wochen (älteste zuerst): {' / '.join(_hours(h) for h in past_hours)}" if past_hours else ""
+        recent = f", Trainingsstunden der letzten Wochen (alle Einheiten, älteste zuerst): {' / '.join(_hours(h) for h in past_hours)}" if past_hours else ""
         lines.append(f"Fitness (CTL) aktuell {round(ctl)}{recent}")
 
     example = "ride" if main == "triathlon" else sports[0]  # Sportart der Beispiel-Einheit im Format
-    endurance = " + ".join(SPORT_DE[x] for x in sports)
-    lines += ["", f"## Vorgaben der App je Woche (Soll = {endurance}; Kraft/Mobility zusätzlich)"]
+    lines += ["", "## Vorgaben der App je Woche (Soll = alle Einheiten zusammen, auch Kraft/Stabi und Mobility)"]
     end = start + timedelta(weeks=weeks, days=-1)
     for i in range(weeks):
         monday = start + timedelta(weeks=i)

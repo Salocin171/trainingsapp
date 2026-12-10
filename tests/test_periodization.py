@@ -35,7 +35,7 @@ def test_week_hours_and_goals():
     ]
     planned = [{"date": "2026-11-06", "sport": "run", "steps": [step("steady", 60, 75)]}]
     week = next(w for w in volume.weeks(SETTINGS, activities, planned, today) if w["current"])
-    assert (week["done_hours"], week["planned_hours"], week["extra_hours"]) == (2.0, 1.0, 0.5)
+    assert (week["done_hours"], week["planned_hours"]) == (2.5, 1.0)  # Stabi zählt mit
     goal = {"sport": "ride", "metric": "km", "period": "month", "target": 300}
     progress = volume.goal_progress(goal, activities, planned, today)
     assert progress["value"] == 60 and progress["pct"] == 20

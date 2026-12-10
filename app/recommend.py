@@ -188,17 +188,19 @@ def analyze(series: list[dict], activities: list[dict], wellness: dict, settings
 def _week_budgets(settings: dict, today: date, last_day: date) -> dict:
     """Minuten pro Gewichtseinheit für jede Woche im Planungszeitraum.
 
-    Die Soll-Stunden (nur Schwimmen/Rad/Laufen; Stabi und Dehnen kommen obendrauf) werden nach Gewicht auf
-    alle Ausdauereinheiten des Wochenmusters verteilt. Jede Einheit bekommt so ihren fairen Anteil – verpasste Einheiten vom Wochenanfang
+    Die Soll-Stunden umfassen alles: erst gehen die festen Minuten für Stabi und Dehnen aus dem Wochenmuster ab,
+    der Rest wird nach Gewicht auf alle Ausdauereinheiten des Wochenmusters verteilt. Jede Einheit bekommt so ihren fairen Anteil – verpasste Einheiten vom Wochenanfang
     werden bewusst nicht auf die restlichen Tage gepackt.
     """
     budgets = {}
     week = periodization.monday(today)
     while week <= last_day:
         info = periodization.week_info(settings, week)
-        weight = sum(_weight(slot) for i in range(7) for slot in slots_for(settings, week + timedelta(days=i))
-                     if slot["sport"] in ENDURANCE)
-        budgets[week.isoformat()] = {"info": info, "per_weight": info["target_hours"] * 60 / weight if weight else 0.0}
+        slots = [slot for i in range(7) for slot in slots_for(settings, week + timedelta(days=i))]
+        weight = sum(_weight(slot) for slot in slots if slot["sport"] in ENDURANCE)
+        fixed = sum(_fixed_minutes(slot, info["block"]) or 0 for slot in slots if slot["sport"] not in ENDURANCE)
+        endurance_minutes = max(info["target_hours"] * 60 - fixed, 0)
+        budgets[week.isoformat()] = {"info": info, "per_weight": endurance_minutes / weight if weight else 0.0}
         week += timedelta(weeks=1)
     return budgets
 

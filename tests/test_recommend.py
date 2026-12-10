@@ -1,6 +1,8 @@
 """Vorschläge (recommend) und Feedback-Regeln."""
 from datetime import date
 
+import pytest
+
 from app import periodization, recommend, templates
 from app.workouts import step, total_duration
 
@@ -109,3 +111,16 @@ def test_taper_before_goal():
     assert _kinds(days, "2026-10-30") == ["rest"]       # 2 Tage vorher
     assert _kinds(days, "2026-10-31") == ["openers"]    # Vortag: nur kurz aktivieren
     assert _kinds(days)[-1] == "race"
+
+
+def test_week_target_includes_strength_and_mobility():
+    """Das Wochen-Soll umfasst alles: Ausdauer bekommt nur, was nach Stabi und Dehnen übrig bleibt."""
+    from datetime import timedelta
+    today = date(2026, 11, 2)
+    budgets = recommend._week_budgets(SETTINGS, today, today)
+    week = budgets[today.isoformat()]
+    slots = [s for i in range(7) for s in recommend.slots_for(SETTINGS, today + timedelta(days=i))]
+    endurance = sum(week["per_weight"] * recommend._weight(s) for s in slots if s["sport"] in recommend.ENDURANCE)
+    fixed = sum(recommend._fixed_minutes(s, week["info"]["block"]) or 0 for s in slots if s["sport"] not in recommend.ENDURANCE)
+    assert fixed > 0
+    assert endurance + fixed == pytest.approx(week["info"]["target_hours"] * 60)

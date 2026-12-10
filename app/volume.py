@@ -52,16 +52,14 @@ def weeks(settings: dict, activities: list[dict], workouts: list[dict], today: d
                 if start.isoformat() <= it["date"] <= end:
                     entry = by_sport.setdefault(it["sport"] or "other", {"done": 0.0, "planned": 0.0})
                     entry[key] += it["seconds"] / 3600
-        endurance = [v for k, v in by_sport.items() if k in ENDURANCE_SPORTS]
-        extra = [v for k, v in by_sport.items() if k not in ENDURANCE_SPORTS]
         out.append({
             "week_start": start.isoformat(), "current": i == 0,
             "target_hours": info["target_hours"], "block_name": info["block_name"], "recovery": info["recovery"],
             "block": info["block"], "cycle_week": info["cycle_week"], "cycle_no": info["cycle_no"],
             "cycle_color": info["cycle_color"],
-            "done_hours": round(sum(s["done"] for s in endurance), 1),
-            "planned_hours": round(sum(s["planned"] for s in endurance), 1),
-            "extra_hours": round(sum(s["done"] + s["planned"] for s in extra), 1),
+            # alle Einheiten, auch Stabi/Kraft und Dehnen – das Soll umfasst ebenfalls alles
+            "done_hours": round(sum(s["done"] for s in by_sport.values()), 1),
+            "planned_hours": round(sum(s["planned"] for s in by_sport.values()), 1),
             "by_sport": {k: {"done": round(v["done"], 1), "planned": round(v["planned"], 1)} for k, v in by_sport.items()},
         })
     return out

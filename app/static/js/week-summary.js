@@ -43,17 +43,17 @@ function weekLabel(w) {
 
 function head(s) {
   const w = s.week, t = s.totals;
-  const target = w.target_hours * 3600, total = t.endurance_seconds;
+  const target = w.target_hours * 3600, total = t.seconds;
   const scale = Math.max(target, total) || 1;
   const sessions = `${t.done_sessions} von ${t.sessions} Einheiten erledigt` + (t.missed ? ` · ${t.missed} verpasst` : "");
   return `<div class="ws-head">
     <div><h2>KW ${isoWeek(s.week_start)}${weekLabel(w) ? ` · ${weekLabel(w)}` : ""}</h2>
       <p class="muted small">${escapeHtml(w.block_name)} · ${sessions}${w.heat ? ` · 🔥 ${w.heat_sessions}× Hitze` : ""}</p></div>
-    <div class="ws-target" title="Schwimmen + Rad + Laufen: erledigt, noch geplant und Soll der Woche">
-      <div class="row-between"><span>Ausdauer <b>${fmtHours(total / 3600)}</b>${t.endurance_done_seconds ? ` <span class="muted">(${fmtHours(t.endurance_done_seconds / 3600)} erledigt)</span>` : ""}</span>
+    <div class="ws-target" title="Alle Einheiten: erledigt, noch geplant und Soll der Woche">
+      <div class="row-between"><span>Woche <b>${fmtHours(total / 3600)}</b>${t.done_seconds ? ` <span class="muted">(${fmtHours(t.done_seconds / 3600)} erledigt)</span>` : ""}</span>
         <span class="muted">Soll ${fmtHours(w.target_hours)} · ${pct(total, target)} %</span></div>
-      <div class="ws-bar"><span class="done" style="width:${pct(t.endurance_done_seconds, scale)}%"></span>
-        <span class="planned" style="width:${pct(total - t.endurance_done_seconds, scale)}%"></span>
+      <div class="ws-bar"><span class="done" style="width:${pct(t.done_seconds, scale)}%"></span>
+        <span class="planned" style="width:${pct(total - t.done_seconds, scale)}%"></span>
         ${target ? `<i style="left:calc(${pct(target, scale)}% - 1px)"></i>` : ""}</div>
     </div>
   </div>`;
