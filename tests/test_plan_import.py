@@ -117,8 +117,11 @@ END:VCALENDAR
 """
 
 
-def test_busy_times_from_ical():
+def test_busy_times_from_ical(monkeypatch):
+    from zoneinfo import ZoneInfo
     from app import availability
+
+    monkeypatch.setattr(availability, "LOCAL", ZoneInfo("Europe/Berlin"))  # unabhängig von der Zeitzone des Rechners
 
     busy = availability.busy_from_ics(ICS, date(2026, 11, 23), date(2026, 12, 20))
     assert busy[date(2026, 11, 24)] == [("10:00", "13:00")]          # überlappende Termine zusammengefasst

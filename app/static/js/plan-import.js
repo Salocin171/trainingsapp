@@ -84,7 +84,7 @@ function renderPlanPreview(res) {
   const hours = res.workouts.reduce((sum, w) => sum + w.duration, 0) / 3600;
   const byWeek = {};
   for (const w of res.workouts) (byWeek[`KW ${isoWeek(w.date)}`] ||= []).push(w);
-  const weekday = (iso) => new Date(iso).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" });
+  const weekday = (iso) => fmtDate(iso, { weekday: "short", day: "2-digit", month: "2-digit" });
   const warnings = res.warnings?.length
     ? `<ul class="warn">${res.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>` : "";
   $("#plan-preview").innerHTML = `

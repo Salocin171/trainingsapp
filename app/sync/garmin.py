@@ -11,8 +11,9 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 
 from .. import config, exercises
+from ..activity_files import sport_from_text
 from ..templates import circuit_exercises, circuit_for
-from ..workouts import flatten, repeat, step_target
+from ..workouts import flatten, lthr_for, repeat, step_target
 from .maccal import step_lines
 
 SPORT_TYPES = {
@@ -37,6 +38,7 @@ TARGET_TYPES = {
     "none": {"workoutTargetTypeId": 1, "workoutTargetTypeKey": "no.target"},
     "power": {"workoutTargetTypeId": 2, "workoutTargetTypeKey": "power.zone"},
     "hr": {"workoutTargetTypeId": 4, "workoutTargetTypeKey": "heart.rate.zone"},
+    "cadence": {"workoutTargetTypeId": 3, "workoutTargetTypeKey": "cadence"},
     "pace": {"workoutTargetTypeId": 6, "workoutTargetTypeKey": "pace.zone"},
 }
 
@@ -95,16 +97,26 @@ def login_mfa(code: str) -> dict:
     return {"mfa": False, "name": _store_login(g)}
 
 
-def lthr_for(sport: str, settings: dict) -> float:
-    return settings["lthr_ride"] if sport == "ride" else settings["lthr_row"] if sport == "row" else settings["lthr_run"]
-
-
 def threshold_speed(sport: str, settings: dict) -> float:
     """Schwellengeschwindigkeit in m/s: CSS beim Schwimmen, Schwellentempo beim Laufen."""
     return 100 / settings["css"] if sport == "swim" else 1000 / settings["threshold_pace"]
 
 
 def _target(workout: dict, s: dict, settings: dict) -> dict:
+    """Hauptziel des Schritts; eine Trittfrequenz kommt dazu – als Hauptziel, wenn es sonst keins gibt, sonst als Zweitziel."""
+    main = _main_target(workout, s, settings)
+    if not s.get("cadence") or workout.get("sport") in ("strength", "mobility"):
+        return main
+    lo, hi = s["cadence"]
+    if lo == hi:  # Garmin braucht einen Bereich
+        lo, hi = lo - 3, hi + 3
+    if main["targetType"] is TARGET_TYPES["none"]:
+        return {"targetType": TARGET_TYPES["cadence"], "targetValueOne": lo, "targetValueTwo": hi}
+    return {**main, "secondaryTargetType": TARGET_TYPES["cadence"],
+            "secondaryTargetValueOne": lo, "secondaryTargetValueTwo": hi}
+
+
+def _main_target(workout: dict, s: dict, settings: dict) -> dict:
     target, sport = step_target(workout, s), workout.get("sport")
     low, high = float(s.get("low", 0)) / 100, float(s.get("high", s.get("low", 0))) / 100
     if sport in ("strength", "mobility") or not low:
@@ -228,10 +240,10 @@ def to_garmin_json(workout: dict, settings: dict) -> dict:
 
 def push(workout: dict, settings: dict) -> dict:
     g = client()
-    remove(workout)
     created = g.upload_workout(to_garmin_json(workout, settings))
     workout_id = created["workoutId"]
     scheduled = g.schedule_workout(workout_id, workout["date"])
+    remove(workout)  # erst jetzt: scheitert das Hochladen, bleibt die alte Fassung auf der Uhr
     return {"workout_id": workout_id, "schedule_id": (scheduled or {}).get("workoutScheduleId")}
 
 
@@ -245,22 +257,6 @@ def remove(workout: dict) -> None:
 
 
 # --- Import erledigter Aktivitäten ----------------------------------------
-
-def _sport(type_key: str) -> str:
-    if "rowing" in type_key:  # rowing, indoor_rowing – vor "run" prüfen
-        return "row"
-    if "swim" in type_key:
-        return "swim"
-    if any(k in type_key for k in ("cycling", "biking", "ride")):
-        return "ride"
-    if "running" in type_key or "run" in type_key:
-        return "run"
-    if "strength" in type_key:
-        return "strength"
-    if any(k in type_key for k in ("yoga", "pilates", "stretch", "mobility", "breathwork")):
-        return "mobility"
-    return "other"
-
 
 def activity_tss(a: dict, settings: dict, sport: str = "") -> float:
     """TSS: Garmin-Wert falls vorhanden, sonst aus Normalized Power bzw. Puls (hrTSS) geschätzt."""
@@ -312,7 +308,7 @@ def import_activities(settings: dict, days: int = 120) -> list[dict]:
     raw = client().get_activities_by_date(start, date.today().isoformat())
     out = []
     for a in raw:
-        sport = _sport(a.get("activityType", {}).get("typeKey", ""))
+        sport = sport_from_text(a.get("activityType", {}).get("typeKey", ""))
         out.append({
             "id": f"garmin:{a['activityId']}",
             "date": a["startTimeLocal"][:10],

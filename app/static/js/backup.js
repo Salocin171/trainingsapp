@@ -1,6 +1,6 @@
 // Einstellungen → Daten & Datenschutz: Speicherort, Sicherung herunterladen und wiederherstellen (mit Prüfung und
 // Rückfrage), dazu die Hilfe „Erste Schritte“ im Kopf der App.
-import { $, api, OFFLINE, toast, withBusy } from "./core.js";
+import { $, api, toast, withBusy } from "./core.js";
 import { escapeHtml, fmtDate } from "./format.js";
 
 const settingsDialog = $("#settings");
@@ -46,16 +46,12 @@ async function restoreFrom(file) {
   const error = $("#restore-error");
   error.hidden = true;
   const raw = await file.arrayBuffer();
-  const post = (path) => fetch(path, { method: "POST", body: raw }).then(async (res) => {
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || `Fehler ${res.status}`);
-    return data;
-  });
+  const post = (path) => api(path, { method: "POST", body: raw });
   let check;
   try {
     check = await post("/api/backup/check");
   } catch (e) {
-    error.textContent = `${file.name}: ${e.message === "Failed to fetch" ? OFFLINE : e.message}`;
+    error.textContent = `${file.name}: ${e.message}`;
     error.hidden = false;
     return;
   }

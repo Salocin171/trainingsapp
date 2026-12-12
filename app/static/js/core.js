@@ -14,12 +14,13 @@ export const meta = { flat_tss_per_hour: {}, circuit_limits: {}, exercise_limits
 export const OFFLINE = "Die App antwortet nicht. Läuft sie noch? Sonst die Trainingsapp neu starten und die Seite neu laden.";
 
 export async function api(path, options = {}) {
+  const raw = options.body instanceof Blob || options.body instanceof ArrayBuffer;  // Datei-Upload: unverändert senden
   let res;
   try {
     res = await fetch(path, {
-      headers: { "Content-Type": "application/json" },
+      headers: raw ? {} : { "Content-Type": "application/json" },
       ...options,
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      body: raw ? options.body : options.body ? JSON.stringify(options.body) : undefined,
     });
   } catch {  // Server beendet, Computer im Ruhezustand o. Ä. – statt „Failed to fetch“
     throw new Error(OFFLINE);

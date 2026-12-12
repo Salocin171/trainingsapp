@@ -127,7 +127,7 @@ function renderConflicts(list) {
   state.conflicts = list;
   $("#conflicts-card").hidden = !list.length;
   $("#btn-fix-all").hidden = list.length < 2;
-  const day = (iso) => new Date(iso).toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" });
+  const day = (iso) => fmtDate(iso, { weekday: "short", day: "2-digit", month: "2-digit" });
   $("#conflicts").innerHTML = list.map((c) => {
     const p = c.proposal;
     const change = c.action === "delete" ? "entfernen"
@@ -193,11 +193,14 @@ export function bindSidebar() {
     if (i !== undefined) withBusy(e.target, () => acceptSuggestion(state.suggestions[i]))();
   };
   $("#btn-accept-all").onclick = withBusy($("#btn-accept-all"), async () => {
-    for (const s of state.suggestions.filter((s) => s.workout)) {
-      await api("/api/workouts", { method: "POST", body: { ...s.workout, date: s.date } });
+    try {
+      for (const s of state.suggestions.filter((s) => s.workout)) {
+        await api("/api/workouts", { method: "POST", body: { ...s.workout, date: s.date } });
+      }
+      toast("Vorschläge in den Kalender übernommen");
+    } finally {
+      dataChanged();  // auch nach einem Fehler: die schon übernommenen erscheinen im Kalender
     }
-    toast("Vorschläge in den Kalender übernommen");
-    dataChanged();
   });
   $("#conflicts").onclick = (e) => {
     const id = e.target.dataset.fix;

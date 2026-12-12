@@ -7,15 +7,15 @@ in den KI-Auftrag gelangen nur Uhrzeiten. Eintägige Ganztagstermine (Erinnerung
 nicht; mehrtägige (Reise, Urlaub) gelten als ganztägig belegt.
 """
 from datetime import date, datetime, time, timedelta
-from zoneinfo import ZoneInfo
 
 import httpx
 
-LOCAL = ZoneInfo("Europe/Berlin")
+LOCAL = None  # Zeitzone dieses Computers (Tests setzen eine feste)
 MAX_CALENDARS = 5
 
 
 def _local(value) -> datetime | date:
+    """Termine ohne Zeitzone gelten als Ortszeit; alle anderen werden in die Ortszeit umgerechnet."""
     if isinstance(value, datetime):
         return (value if value.tzinfo else value.replace(tzinfo=LOCAL)).astimezone(LOCAL)
     return value
@@ -46,8 +46,8 @@ def busy_from_ics(text: str, first: date, last: date) -> dict[date, list[tuple[s
         day = start.date()
         while day <= end.date():  # über Mitternacht gehende Termine auf die Tage verteilen
             if first <= day <= last:
-                a = start if day == start.date() else datetime.combine(day, time(0), LOCAL)
-                b = end if day == end.date() else datetime.combine(day, time(23, 59), LOCAL)
+                a = start if day == start.date() else datetime.combine(day, time(0), start.tzinfo)
+                b = end if day == end.date() else datetime.combine(day, time(23, 59), start.tzinfo)
                 if b > a:
                     days.setdefault(day, []).append((a.strftime("%H:%M"), b.strftime("%H:%M")))
             day += timedelta(days=1)

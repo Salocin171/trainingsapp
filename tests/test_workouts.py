@@ -60,4 +60,4 @@ def test_step_target_survives_save_and_unknown_step_fields_are_rejected(tmp_path
     assert gs[0]["targetType"] == garmin.TARGET_TYPES["hr"]
     assert gs[1]["workoutSteps"][0]["targetType"] == garmin.TARGET_TYPES["pace"]
     with pytest.raises(plan_import.PlanError, match="target_type"):
-        plan_import._steps([{"kind": "interval", "seconds": 20, "low": 95, "high": 103, "target_type": "pace"}], "T")
+        plan_import.parse_steps([{"kind": "interval", "seconds": 20, "low": 95, "high": 103, "target_type": "pace"}], "T")

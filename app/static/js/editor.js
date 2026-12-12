@@ -95,27 +95,32 @@ function stepRow(s, list, index) {
     <label class="inline"><input type="number" min="0" max="200" value="${s.low}"><span class="unit">%</span></label>
     <label class="inline"><input type="number" min="0" max="200" value="${s.high}"><span class="unit">%</span></label>
     <select class="step-target" title="Woran sich dieser Schritt orientiert – unabhängig von den anderen Schritten"></select>
+    <input class="step-cadence" placeholder="rpm" value="${s.cadence ? [...new Set(s.cadence)].join("-") : ""}"
+      title="Trittfrequenz (optional), z. B. 90 oder 85-95">
     <span class="abs" title="Zielbereich aus deinen Schwellenwerten"></span>
     <button type="button" class="ghost" title="Entfernen">✕</button>`;
-  const [kind, dur, low, high, target] = row.querySelectorAll("select, input");
+  const [kind, dur, low, high, target, cadence] = row.querySelectorAll("select, input");
   const abs = row.querySelector(".abs");
   const showAbs = () => (abs.textContent = absoluteRange(s, form.sport.value, form.target.value));
   // Ziel je Schritt: z. B. Einlaufen nach Puls, Intervalle nach Pace – leer heißt „wie das Workout“
   const sportChoices = TARGETS_FOR[form.sport.value] || [];
   const choices = sportChoices.length ? [...new Set([form.target.value, ...sportChoices])] : [];
   if (s.target && !choices.includes(s.target)) delete s.target;  // z. B. nach Wechsel Laufen → Rad
-  target.style.visibility = choices.length ? "" : "hidden";  // Platz in der Zeile behalten
+  target.style.visibility = cadence.style.visibility = choices.length ? "" : "hidden";  // Platz in der Zeile behalten
   target.innerHTML = choices.map((k) => `<option value="${k}">${TARGET_SHORT[k]}</option>`).join("");
   target.value = stepTarget(s, form.target.value);
   const update = () => {
     Object.assign(s, { kind: kind.value, duration: Math.round(Number(dur.value) * 60), low: Number(low.value), high: Number(high.value) });
     if (choices.length && target.value !== form.target.value) s.target = target.value;
     else delete s.target;
+    // Trittfrequenz als Text ("90", "85-95"); der Server prüft und speichert sie als [von, bis]
+    if (cadence.value.trim() && choices.length) s.cadence = cadence.value.trim();
+    else delete s.cadence;
     showAbs();
     updatePreview();
   };
   showAbs();
-  [kind, dur, low, high, target].forEach((el) => el.addEventListener("input", update));
+  [kind, dur, low, high, target, cadence].forEach((el) => el.addEventListener("input", update));
   row.querySelector("button").onclick = () => { list.splice(index, 1); renderSteps(); };
   return row;
 }

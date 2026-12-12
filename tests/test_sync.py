@@ -11,7 +11,7 @@ from helpers import SETTINGS
 
 
 def test_zwo_is_valid_xml_with_intervals(intervals_workout):
-    root = ElementTree.fromstring(zwift.to_zwo(intervals_workout))
+    root = ElementTree.fromstring(zwift.to_zwo(intervals_workout, SETTINGS))
     blocks = root.find("workout")
     assert [b.tag for b in blocks] == ["Warmup", "IntervalsT", "Cooldown"]
     assert blocks[1].get("Repeat") == "5"
@@ -70,9 +70,9 @@ def test_steps_can_use_their_own_target():
     assert "- 4m 100% Pace" in intervals.to_text(run)
     steps = plan_import.compact_steps("w15@70-80hr, 4x(i4@100, r2@60-70 puls)", "Test")
     assert steps[0]["target"] == "hr" and "target" not in steps[1]["steps"][0]
-    assert plan_import._steps("w15@70-80hr, i4@100", "Test")[0]["target"] == "hr"
+    assert plan_import.parse_steps("w15@70-80hr, i4@100", "Test")[0]["target"] == "hr"
     with pytest.raises(plan_import.PlanError):
-        plan_import._steps([{"kind": "steady", "minutes": 5, "low": 70, "target": "rpe"}], "Test")
+        plan_import.parse_steps([{"kind": "steady", "minutes": 5, "low": 70, "target": "rpe"}], "Test")
 
 
 def test_swim_target_uses_css():
@@ -214,3 +214,46 @@ def test_zwift_folder_is_found_under_onedrive(tmp_path):
     ids = tmp_path / "OneDrive" / "Dokumente" / "Zwift" / "Workouts" / "123456"
     ids.mkdir(parents=True)
     assert zwift.workouts_dir(home=tmp_path) == ids
+
+
+def test_zwift_only_steers_watts_other_targets_become_text():
+    w = {"date": "2026-11-03", "sport": "ride", "name": "Puls", "target": "power", "id": 1,
+         "steps": [{**step("warmup", 10, 60, 70), "target": "hr"},
+                   repeat(3, {**step("interval", 5, 95, 100), "cadence": [90, 90]}, step("recovery", 3, 55)),
+                   step("cooldown", 5, 0)]}
+    blocks = ElementTree.fromstring(zwift.to_zwo(w, SETTINGS)).find("workout")
+    assert [b.tag for b in blocks] == ["FreeRide", "IntervalsT", "FreeRide"]
+    assert "bpm" in blocks[0].find("textevent").get("message")  # Puls nur als Text
+    assert blocks[1].get("Cadence") == "90" and blocks[2].find("textevent") is None
+
+
+def test_cadence_in_garmin_and_intervals():
+    w = {"date": "2026-11-03", "sport": "ride", "target": "power",
+         "steps": [{**step("steady", 10, 70), "cadence": [85, 95]}, {**step("recovery", 5, 0), "cadence": [90, 90]}]}
+    steps = garmin.to_garmin_json(w, SETTINGS)["workoutSegments"][0]["workoutSteps"]
+    assert steps[0]["targetType"]["workoutTargetTypeKey"] == "power.zone"
+    assert (steps[0]["secondaryTargetValueOne"], steps[0]["secondaryTargetValueTwo"]) == (85, 95)
+    assert steps[1]["targetType"]["workoutTargetTypeKey"] == "cadence" and steps[1]["targetValueOne"] == 87
+    assert intervals.to_text(w).splitlines() == ["- 10m 70% 85-95rpm", "- 5m 90rpm"]
+
+
+def test_intervals_text_flattens_nested_repeats():
+    w = {"sport": "run", "target": "pace", "steps": [repeat(2, repeat(2, step("interval", 1, 110)), step("recovery", 2, 60))]}
+    assert intervals.to_text(w).splitlines() == ["2x", "- 1m 110% Pace", "- 1m 110% Pace", "- 2m 60% Pace"]
+
+
+def test_garmin_push_uploads_before_deleting_the_old_workout(monkeypatch, intervals_workout):
+    calls = []
+
+    class Client:
+        def upload_workout(self, data):
+            calls.append("upload")
+            raise RuntimeError("Garmin nicht erreichbar")
+
+        def delete_workout(self, workout_id):
+            calls.append("delete")
+
+    monkeypatch.setattr(garmin, "client", lambda: Client())
+    with pytest.raises(RuntimeError):
+        garmin.push({**intervals_workout, "sync": {"garmin": {"workout_id": 5}}}, SETTINGS)
+    assert calls == ["upload"]  # alte Fassung bleibt auf der Uhr

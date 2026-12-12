@@ -24,6 +24,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from app import config, exercises, plan_import
+from app.workouts import total_duration
 
 BASE = f"http://127.0.0.1:{config.PORT}"
 logging.getLogger("httpx").setLevel(logging.WARNING)  # keine Zeile pro Anfrage im MCP-Log
@@ -164,18 +165,9 @@ def get_recommendations() -> list[dict]:
     return [{
         "index": i, "date": d["date"], "weekday": d["weekday"], "kind": d["kind"], "sport": d.get("sport"),
         "name": (d.get("workout") or {}).get("name"), "tss": round(d.get("tss") or 0),
-        "minutes": _minutes(sum(s.get("duration", 0) for s in _flat((d.get("workout") or {}).get("steps", [])))),
+        "minutes": _minutes(total_duration((d.get("workout") or {}).get("steps", []))),
         "reasons": d["reasons"], "heat": d.get("heat", False),
     } for i, d in enumerate(days)]
-
-
-def _flat(steps):
-    for s in steps:
-        if s.get("kind") == "repeat":
-            for _ in range(int(s.get("count", 1))):
-                yield from _flat(s.get("steps", []))
-        else:
-            yield s
 
 
 @server.tool(annotations=READ)
@@ -297,6 +289,7 @@ def create_workout(date: str, sport: str, name: str = "", description: str = "",
             low/high in % (FTP bzw. Schwellentempo/CSS bzw. LTHR je nach target).
             Eigenes Ziel je Schritt möglich: Kurzform "w15@70-80hr, 4x(i4@103-106pace, r2@60-70hr)" bzw.
             "target": "hr" im Schritt – z. B. Einlaufen nach Puls, Intervalle nach Pace.
+            Trittfrequenz optional (selten nötig): "i8@90-95 90rpm" bzw. "cadence": [85, 95].
     time: Startzeit "07:30" (kommt vorne in den Namen). fueling: {"before", "during", "after", "day"} als Text →
             KH-Block in der Beschreibung; ohne fueling berechnet die App die Ernährung selbst.
     template: recovery, endurance, long, race_pace, tempo, sweetspot, threshold, vo2max, openers, brick, stabi, mobility.

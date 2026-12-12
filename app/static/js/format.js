@@ -5,7 +5,9 @@ export const escapeHtml = (text) =>
 
 export const sportColor = (sport) => getComputedStyle(document.documentElement).getPropertyValue(`--${sport || "other"}`).trim();
 
-export const fmtDate = (iso, opts = { day: "2-digit", month: "2-digit" }) => new Date(iso).toLocaleDateString("de-DE", opts);
+// Reines Datum mittags lesen: "2026-11-03" allein gilt als UTC und zeigt westlich davon den Vortag
+export const fmtDate = (iso, opts = { day: "2-digit", month: "2-digit" }) =>
+  new Date(/^\d{4}-\d\d-\d\d$/.test(iso) ? `${iso}T12:00` : iso).toLocaleDateString("de-DE", opts);
 export const fmtNum = (n) => String(n).replace(".", ",");
 export const fmtHours = (h) => `${fmtNum(Math.round(h * 10) / 10)} h`;
 

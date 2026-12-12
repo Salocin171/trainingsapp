@@ -181,3 +181,32 @@ def test_deleted_activity_is_not_imported_again(tmp_path):
     assert db.upsert_activities(double) == 1  # nächster Import holt sie nicht zurück
     assert [a["id"] for a in db.list_activities(today, today)] == ["garmin:1"]
     assert client.delete("/api/activities/garmin%3A2").status_code == 404
+
+
+def test_foreign_host_and_origin_are_rejected():
+    """Schutz vor DNS-Rebinding (fremder Host liest Einstellungen) und fremden Seiten (POST z. B. Sicherung einspielen)."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    client = TestClient(app)
+    assert client.get("/api/settings").status_code == 200
+    assert client.get("/api/settings", headers={"host": "evil.example"}).status_code == 400
+    body = {"date": "2026-11-03", "sport": "run", "name": "x", "steps": []}
+    assert client.post("/api/workouts", json=body, headers={"origin": "https://evil.example"}).status_code == 403
+    assert client.post("/api/workouts", json=body, headers={"origin": "http://127.0.0.1:8000"}).status_code == 200
+
+
+def test_invalid_workout_input_is_422_not_500():
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    client = TestClient(app)
+    bad_step = {"date": "2026-11-03", "sport": "ride", "steps": [{"kind": "steady", "duration": 600, "low": None}]}
+    assert client.post("/api/workouts", json=bad_step).status_code == 422
+    assert client.post("/api/workouts", json={"date": "abc", "steps": []}).status_code == 422
+    manual = {"date": "2026-11-03", "sport": "run", "minutes": 30, "time": "99:99"}
+    assert client.post("/api/activities/manual", json=manual).status_code == 422
+    # Trittfrequenz als Text aus dem Editor → [von, bis]
+    ok = {"date": "2026-11-03", "sport": "ride", "steps": [{"kind": "steady", "duration": 600, "low": 70, "cadence": "85-95"}]}
+    saved = client.post("/api/workouts", json=ok).json()
+    assert db.get_workout(saved["workout"]["id"])["steps"][0]["cadence"] == [85, 95]

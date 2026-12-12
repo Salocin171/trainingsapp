@@ -46,10 +46,8 @@ async function upload(files) {
     li.textContent = `${file.name} …`;
     list.prepend(li);
     try {
-      const res = await fetch(`/api/activities/file?name=${encodeURIComponent(file.name)}${sport ? `&sport=${sport}` : ""}`,
+      const data = await api(`/api/activities/file?name=${encodeURIComponent(file.name)}${sport ? `&sport=${sport}` : ""}`,
         { method: "POST", body: file });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail || res.statusText);
       const km = data.distance ? ` · ${(data.distance / 1000).toFixed(1).replace(".", ",")} km` : "";
       li.innerHTML = `<b>✓</b> ${escapeHtml(SPORT_LABEL[data.sport] || data.sport)} am ${data.date.split("-").reverse().join(".")}
         · ${fmtMin(data.duration)}${km} · ${Math.round(data.tss)} TSS`;

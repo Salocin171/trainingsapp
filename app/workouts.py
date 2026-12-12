@@ -14,7 +14,8 @@ Ein Workout ist ein dict:
 Ein Schritt:
     {"kind": "warmup" | "interval" | "recovery" | "steady" | "cooldown",
      "duration": Sekunden, "low": %, "high": %,
-     "target": "power" | "pace" | "hr"}       # optional: weicht vom Ziel des Workouts ab (z. B. Einlaufen nach Puls)
+     "target": "power" | "pace" | "hr",       # optional: weicht vom Ziel des Workouts ab (z. B. Einlaufen nach Puls)
+     "cadence": [von, bis]}                   # optional: Trittfrequenz in rpm (Laufen: Schritte pro Minute)
 oder eine Wiederholung:
     {"kind": "repeat", "count": 5, "steps": [Schritt, ...]}
 """
@@ -31,6 +32,11 @@ TARGETS = ("power", "pace", "hr")
 def step_target(workout: dict, s: dict) -> str:
     """Ziel eines Schritts: eigenes "target" des Schritts, sonst das des Workouts."""
     return s.get("target") if s.get("target") in TARGETS else workout.get("target", "power")
+
+
+def lthr_for(sport: str, settings: dict) -> float:
+    """Schwellenpuls der Sportart (Schwimmen und Sonstiges: der vom Laufen)."""
+    return settings["lthr_ride"] if sport == "ride" else settings["lthr_row"] if sport == "row" else settings["lthr_run"]
 
 
 def step(kind: str, minutes: float, low: float, high: float | None = None) -> dict:

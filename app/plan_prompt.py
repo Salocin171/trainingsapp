@@ -166,6 +166,7 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
               "mit s = Sekunden (r20s); @von-bis in %; 4x(…) = Wiederholung.",
               "- Schritt mit eigenem Ziel: hr / pace / power hinter die % (w15@70-80hr = Einwärmen nach % LTHR), "
               "sonst gilt das \"target\" des Workouts.",
+              "- Trittfrequenz nur wenn nötig: dahinter z. B. 90rpm oder 85-95rpm (i8@90-95 90rpm).",
               "- % bedeutet: " + ", ".join(PERCENT_OF[x] for x in sports) + " (mehr % = schneller)."
               + (" Schwimmpausen ohne %." if "swim" in sports else ""),
               *(f"- Zonen {SPORT_DE[x]}: {_zones(x)}" for x in sports),

@@ -78,7 +78,7 @@ def sport_from_text(text: str | None) -> str:
         return "run"
     if "strength" in t:
         return "strength"
-    if any(k in t for k in ("yoga", "pilates", "stretch", "mobility")):
+    if any(k in t for k in ("yoga", "pilates", "stretch", "mobility", "breathwork")):
         return "mobility"
     return "other"
 
@@ -182,9 +182,11 @@ def _time(text: str | None) -> datetime | None:
     if not text:
         return None
     try:
-        return datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+        t = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
     except ValueError:
         return None
+    # ohne Zeitzone gilt UTC (GPX-Standard); gemischte Angaben in einer Datei ließen sich sonst nicht vergleichen
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
 def _num(el) -> float | None:

@@ -76,6 +76,8 @@ def test_restore_ignores_unknown_tables_and_columns():
      b'"rows": [[1, "2026-01-01"]]}}}', "falsche Anzahl"),
     (b'{"format": "trainingsapp-backup", "version": 1, "tables": {"workouts": {"columns": ["id", "date", "data"], '
      b'"rows": [[1, "2026-01-01", "{kaputt"]]}}}', "beschädigt"),
+    (b'{"format": "trainingsapp-backup", "version": 1, "tables": {"library": {"columns": ["id", "data"], '
+     b'"rows": [[1, "{kaputt"]]}}}', "beschädigt"),
 ])
 def test_parse_rejects_bad_files(raw, message):
     with pytest.raises(backup.BackupError, match=message):

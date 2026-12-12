@@ -23,11 +23,14 @@ Format (Beispiel: app/static/plan-example.json):
 - Ein Workout hat entweder "steps" oder "template" + "minutes" (Vorlagen aus templates.py).
 - Schritte: "kind" (warmup | interval | recovery | steady | cooldown), Dauer als "minutes" oder
   "seconds", Intensität "low"/"high" in % (FTP / Schwellentempo bzw. CSS / LTHR je nach "target").
-  Wiederholung: {"repeat": 4, "steps": [...]}. Optional je Schritt "target" (power | pace | hr), wenn er anders
-  gesteuert wird als das Workout – z. B. Einlaufen nach Puls, Intervalle nach Pace.
+  Wiederholung: {"repeat": 4, "steps": [...]}; eine Wiederholung in einer Wiederholung wird ausgeschrieben.
+  Optional je Schritt "target" (power | pace | hr), wenn er anders gesteuert wird als das Workout – z. B. Einlaufen
+  nach Puls, Intervalle nach Pace. Optional "cadence": 90, "85-95" oder [85, 95] (Trittfrequenz in rpm, beim Laufen
+  Schritte pro Minute).
 - Kurzform (spart viel Text, z. B. für KI-Pläne): "steps": "w15@50-75, 4x(i8@97-102, r4@50-55), c10@50-65"
   w/i/r/s/c = warmup/interval/recovery/steady/cooldown, Zahl = Minuten (Suffix s = Sekunden), @von-bis in %,
-  danach optional hr / pace / power für ein eigenes Ziel des Schritts ("w15@70-80hr").
+  danach optional hr / pace / power für ein eigenes Ziel des Schritts ("w15@70-80hr") und eine Trittfrequenz
+  ("i8@97-102 90rpm", "s20@70 85-95rpm").
 - "time": "08:00" → Startzeit (steht dann vorne im Namen, daraus rechnet die Ernährung den Zeitpunkt).
 - "fueling": {"before": "…", "during": "90 g/h", "after": "…", "day": "6–10 g/kg"} → KH-Block in der Beschreibung.
   Ohne "fueling" berechnet die App die Ernährung selbst (app/nutrition.py).
@@ -39,6 +42,7 @@ Format (Beispiel: app/static/plan-example.json):
   "garmin" = Übung aus dem Garmin-Katalog (app/exercises.py, Suche per MCP find_exercises); ohne Kennung ordnet die
   App den Namen zu, unbekannte Übungen stehen auf der Uhr nur als Notiz. "weight" in kg (Hinweis auf der Uhr).
 """
+import copy
 import re
 from datetime import date, timedelta
 
@@ -58,12 +62,14 @@ PLAN_KEYS = {"name", "start", "weeks", "workouts", "description"}
 WEEK_KEYS = {"week", "days", "name", "description"}
 WORKOUT_KEYS = {"sport", "name", "description", "target", "steps", "template", "minutes", "circuit", "date", "time",
                 "fueling"}
-STEP_KEYS = {"kind", "minutes", "seconds", "duration", "low", "high", "target"}
+STEP_KEYS = {"kind", "minutes", "seconds", "duration", "low", "high", "target", "cadence"}
 REPEAT_KEYS = {"repeat", "count", "kind", "steps"}
 FUEL_KEYS = {"before": "Vorher", "during": "Während", "after": "Danach", "day": "Tagesziel"}
 KIND_LETTERS = {"w": "warmup", "i": "interval", "r": "recovery", "s": "steady", "c": "cooldown"}
 COMPACT_STEP = re.compile(r"([wirsc])\s*(\d+(?:[.,]\d+)?)\s*(s|sek|m|min)?\s*(?:@\s*(\d+(?:[.,]\d+)?)"
-                          r"(?:\s*-\s*(\d+(?:[.,]\d+)?))?\s*%?\s*(hr|hf|puls|pace|power|watt)?)?", re.I)
+                          r"(?:\s*-\s*(\d+(?:[.,]\d+)?))?\s*%?\s*(hr|hf|puls|pace|power|watt)?)?"
+                          r"(?:\s*(\d+(?:\s*-\s*\d+)?)\s*rpm)?", re.I)
+CADENCE_LIMITS = (20, 250)  # rpm (Rad, Rudern) bzw. Schritte pro Minute (Laufen)
 COMPACT_TARGETS = {"hr": "hr", "hf": "hr", "puls": "hr", "pace": "pace", "power": "power", "watt": "power"}
 
 
@@ -116,13 +122,33 @@ def compact_steps(text: str, where: str) -> list[dict]:
         high = float(m[5].replace(",", ".")) if m[5] else low
         unit = "seconds" if (m[3] or "").lower() in ("s", "sek") else "minutes"
         out.append({"kind": KIND_LETTERS[m[1].lower()], unit: amount, "low": low, "high": high,
-                    **({"target": COMPACT_TARGETS[m[6].lower()]} if m[6] else {})})
+                    **({"target": COMPACT_TARGETS[m[6].lower()]} if m[6] else {}),
+                    **({"cadence": m[7]} if m[7] else {})})
     if not out:
         raise PlanError(f"{where}: 'steps' ist leer")
     return out
 
 
-def _steps(raw: list | str, where: str) -> list[dict]:
+def parse_cadence(raw, where: str) -> list[int]:
+    """Trittfrequenz: 90, "85-95", "90 rpm" oder [85, 95] → [von, bis]."""
+    if isinstance(raw, str):
+        m = re.fullmatch(r"\s*(\d+)\s*(?:[-–]\s*(\d+))?\s*(?:rpm)?\s*", raw, re.I)
+        if not m:
+            raise PlanError(f"{where}: Trittfrequenz wie 90 oder \"85-95\" erwartet, bekommen: {raw!r}")
+        raw = [m[1], m[2] or m[1]]
+    values = raw if isinstance(raw, list) else [raw, raw]
+    if len(values) != 2:
+        raise PlanError(f"{where}: Trittfrequenz als [von, bis] erwartet")
+    low, high = sorted(int(_number(v, where)) for v in values)
+    if low < CADENCE_LIMITS[0] or high > CADENCE_LIMITS[1]:
+        raise PlanError(f"{where}: Trittfrequenz muss zwischen {CADENCE_LIMITS[0]} und {CADENCE_LIMITS[1]} liegen")
+    return [low, high]
+
+
+def parse_steps(raw: list | str, where: str, strict: bool = True, nested: bool = False) -> list[dict]:
+    """Schritte prüfen und ins gespeicherte Format bringen. strict=False (gespeicherte Workouts aus Editor und API):
+    unbekannte Felder werden verworfen statt gemeldet. Eine Wiederholung in einer Wiederholung wird ausgeschrieben –
+    Editor, Detailansicht und intervals.icu kennen nur eine Ebene."""
     if isinstance(raw, str):
         raw = compact_steps(raw, where)
     if not isinstance(raw, list) or not raw:
@@ -135,14 +161,18 @@ def _steps(raw: list | str, where: str) -> list[dict]:
         is_repeat = "repeat" in s or s.get("kind") == "repeat"
         # Unbekannte Felder nicht still verwerfen – sonst landet z. B. ein falsch benanntes Ziel als Puls auf der Uhr
         unknown = sorted(k for k in s if k not in (REPEAT_KEYS if is_repeat else STEP_KEYS))
-        if unknown:
+        if unknown and strict:
             hint = " – eigenes Ziel des Schritts heißt 'target' (power | pace | hr)" if not is_repeat else ""
             raise PlanError(f"{here}: unbekannte Felder {', '.join(map(repr, unknown))}{hint}")
         if is_repeat:
             count = int(_number(s.get("repeat", s.get("count")), here))
             if count < 1:
                 raise PlanError(f"{here}: Wiederholungen müssen ≥ 1 sein")
-            out.append(repeat(count, *_steps(s.get("steps"), f"{here} (Wiederholung)")))
+            inner = parse_steps(s.get("steps"), f"{here} (Wiederholung)", strict, nested=True)
+            if nested:
+                out += [copy.deepcopy(x) for _ in range(count) for x in inner]
+            else:
+                out.append(repeat(count, *inner))
             continue
         kind = s.get("kind", "steady")
         if kind not in STEP_KINDS:
@@ -160,7 +190,9 @@ def _steps(raw: list | str, where: str) -> list[dict]:
         target = s.get("target")
         if target not in (None, "", *TARGETS):
             raise PlanError(f"{here}: unbekanntes Ziel {target!r} (erlaubt: {', '.join(TARGETS)})")
-        out.append(step(kind, minutes, low, high) | ({"target": target} if target else {}))
+        cadence = s.get("cadence")
+        out.append(step(kind, minutes, low, high) | ({"target": target} if target else {})
+                   | ({"cadence": parse_cadence(cadence, f"{here}, cadence")} if cadence not in (None, "", []) else {}))
     return out
 
 
@@ -256,7 +288,7 @@ def _workout(raw: dict, day: date, where: str, warnings: list | None = None) -> 
         raise PlanError(f"{where}: unbekannter Sport {sport!r} (erlaubt: {', '.join(SPORTS)})")
     if "steps" in raw:
         workout = {"sport": sport, "name": "Workout", "description": "", "template": "",
-                   "target": templates.default_target(sport), "steps": _steps(raw["steps"], where)}
+                   "target": templates.default_target(sport), "steps": parse_steps(raw["steps"], where)}
     elif "template" in raw:
         kind = raw["template"]
         if kind not in templates.TEMPLATES:

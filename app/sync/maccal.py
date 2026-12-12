@@ -10,7 +10,7 @@ import sys
 import time
 from datetime import date
 
-from ..workouts import estimate_tss, step_target, total_duration
+from ..workouts import estimate_tss, lthr_for, step_target, total_duration
 
 SPORT_DE = {"swim": "Schwimmen", "ride": "Radfahren", "run": "Laufen", "strength": "Stabi / Kraft",
             "mobility": "Dehnen / Yoga", "other": "Sonstiges"}
@@ -37,13 +37,18 @@ def target_text(workout: dict, step: dict, settings: dict) -> str:
     if target == "power":
         lo, hi, unit = round(settings["ftp"] * low / 100), round(settings["ftp"] * high / 100), " W"
     elif target == "hr":
-        lthr = settings["lthr_ride"] if sport == "ride" else settings["lthr_row"] if sport == "row" else settings["lthr_run"]
+        lthr = lthr_for(sport, settings)
         lo, hi, unit = round(lthr * low / 100), round(lthr * high / 100), " bpm"
     else:  # mehr % = schneller
         base, unit = {"swim": ("css", " /100 m"), "row": ("row_pace", " /500 m")}.get(sport, ("threshold_pace", " /km"))
         base = settings[base]
         lo, hi = _pace(base / (low / 100)), _pace(base / (high / 100))
     return f"{lo}{unit}" if lo == hi else f"{lo}–{hi}{unit}"
+
+
+def cadence_text(cadence: list[int]) -> str:
+    lo, hi = cadence
+    return f"{lo} rpm" if lo == hi else f"{lo}–{hi} rpm"
 
 
 def step_lines(workout: dict, steps: list[dict], settings: dict, indent: str = "") -> list[str]:
@@ -56,7 +61,8 @@ def step_lines(workout: dict, steps: list[dict], settings: dict, indent: str = "
             minutes = s["duration"] / 60
             duration = f"{minutes:g} min" if minutes >= 1 else f"{s['duration']} s"
             target = target_text(workout, s, settings)
-            lines.append(f"{indent}• {duration} {KIND_DE.get(s['kind'], s['kind'])}" + (f" – {target}" if target else ""))
+            lines.append(f"{indent}• {duration} {KIND_DE.get(s['kind'], s['kind'])}" + (f" – {target}" if target else "")
+                         + (f" · {cadence_text(s['cadence'])}" if s.get("cadence") else ""))
     return lines
 
 

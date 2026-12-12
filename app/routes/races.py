@@ -1,6 +1,4 @@
 """Weitere Wettkämpfe (B/C). Das A-Rennen steht in den Einstellungen (goal_name, goal_date)."""
-from datetime import date
-
 from fastapi import APIRouter, HTTPException
 
 from .. import db, races
@@ -24,10 +22,6 @@ def race_types():
 def save_race(body: RaceIn):
     if body.priority not in ("B", "C") or body.race_type not in races.DISTANCES:
         raise HTTPException(400, f"Priorität B/C und eine Distanz aus {', '.join(races.DISTANCES)} erwartet")
-    try:
-        date.fromisoformat(body.date)
-    except ValueError:
-        raise HTTPException(400, "Datum im Format JJJJ-MM-TT erwartet") from None
     return db.save_race(body.model_dump())
 
 

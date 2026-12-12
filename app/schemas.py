@@ -2,18 +2,28 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
+from . import plan_import
 from .races import DISTANCES
 from .sync import TARGETS
 from .workouts import SPORTS
+
+
+
+def _iso(value: str) -> str:
+    date.fromisoformat(value)  # ValueError → 422 mit Feldname
+    return value
+
+
+IsoDate = Annotated[str, AfterValidator(_iso)]  # JJJJ-MM-TT, als Text gespeichert
 
 # --- Workouts ----------------------------------------------------------------
 
 
 class WorkoutIn(BaseModel):
     id: int | None = None
-    date: str
+    date: IsoDate
     sport: str = "ride"
     name: str = "Workout"
     description: str = ""
@@ -26,6 +36,12 @@ class WorkoutIn(BaseModel):
     feel: int | None = None      # Befinden 1–5
     note: str = ""
     circuit: dict | None = None  # Zirkel-Timer: work/rest/round_rest (s), rounds, exercises
+
+    @field_validator("steps")
+    @classmethod
+    def _valid_steps(cls, value: list[dict]) -> list[dict]:
+        """Wie beim Plan-Import prüfen – ein Schritt ohne Dauer oder mit low: null legte sonst den Kalender lahm."""
+        return plan_import.parse_steps(value, "Workout", strict=False) if value else []
 
 
 class CopyIn(BaseModel):
@@ -44,6 +60,13 @@ class LibraryIn(BaseModel):
     workout_id: int | None = None
     workout: dict | None = None
     name: str = ""
+
+    @field_validator("workout")
+    @classmethod
+    def _valid_steps(cls, value):
+        if value and value.get("steps"):
+            value = {**value, "steps": plan_import.parse_steps(value["steps"], "Workout", strict=False)}
+        return value
 
 
 class ApplyLibraryIn(BaseModel):
@@ -95,7 +118,7 @@ class ApplyConflictsIn(BaseModel):
 class RaceIn(BaseModel):
     id: int | None = None
     name: str
-    date: str
+    date: IsoDate
     priority: str = "B"       # B = Mini-Taper + Erholung, C = durchtrainieren
     race_type: str = "other"  # Schlüssel aus races.DISTANCES (z. B. run_marathon, half) → Taper/Erholung
 
@@ -116,22 +139,16 @@ class GoalIn(BaseModel):
 
 class ManualActivityIn(BaseModel):
     """Einheit von Hand eintragen (ohne Uhr). TSS aus Puls, sonst aus der Anstrengung."""
-    date: str
+    date: IsoDate
     sport: Literal[SPORTS]
     minutes: Annotated[float, Field(gt=0, le=24 * 60)]
     name: str = ""
-    time: str = ""                                          # HH:MM, optional
+    time: Annotated[str, Field(pattern=r"^$|^([01]\d|2[0-3]):[0-5]\d$")] = ""  # HH:MM, optional
     km: Annotated[float, Field(ge=0, le=1000)] | None = None
     avg_hr: Annotated[float, Field(ge=30, le=250)] | None = None
     rpe: Annotated[float, Field(ge=0, le=10)] | None = None
     feel: Annotated[int, Field(ge=1, le=5)] | None = None
     note: str = ""
-
-    @field_validator("date")
-    @classmethod
-    def _iso_date(cls, value: str) -> str:
-        date.fromisoformat(value)
-        return value
 
 
 Positive = Annotated[float, Field(gt=0)]

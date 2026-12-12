@@ -92,7 +92,7 @@ def test_rowing_on_garmin_and_calendar():
     assert data["sportType"]["sportTypeKey"] == "other"
     assert steps[1]["workoutSteps"][0]["targetType"]["workoutTargetTypeKey"] == "no.target"
     assert "/500 m" in data["description"]  # Split steht im Text
-    assert garmin._sport("indoor_rowing") == "row" and garmin._sport("running") == "run"
+    assert garmin.sport_from_text("indoor_rowing") == "row" and garmin.sport_from_text("running") == "run"
 
 
 def test_short_race_has_no_race_phase_fueling():
@@ -213,3 +213,8 @@ def test_intervals_credentials_from_settings(monkeypatch):
     saved = client.post("/api/setup/intervals", json={"api_key": " k ", "athlete_id": "i1"}).json()
     assert saved["intervals_api_key"] == "k" and calls[0]["intervals_athlete_id"] == "i1"
     assert client.get("/api/status").json()["intervals"] is True
+
+
+def test_gpx_with_mixed_time_zones():
+    mixed = GPX.replace(b"2026-11-28T08:00:20Z", b"2026-11-28T08:00:20")  # ein Punkt ohne Zeitzone
+    assert activity_files.parse_file("lauf.gpx", mixed, SETTINGS)["duration"] > 0

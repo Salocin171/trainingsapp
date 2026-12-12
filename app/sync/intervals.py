@@ -13,7 +13,7 @@ from datetime import date, timedelta
 import httpx
 
 from .. import config
-from ..workouts import fmt_duration, step_target
+from ..workouts import flatten, fmt_duration, step_target
 
 BASE = "https://intervals.icu/api/v1"
 SPORT = {"ride": "Ride", "run": "Run", "swim": "Swim", "row": "Rowing", "strength": "WeightTraining",
@@ -45,6 +45,11 @@ def _http(settings: dict | None = None) -> tuple[httpx.Client, str]:
 
 
 def _line(s: dict, workout: dict) -> str:
+    lo, hi = s.get("cadence") or (0, 0)
+    return _target_line(s, workout) + (f" {lo}rpm" if lo == hi else f" {lo}-{hi}rpm") * bool(lo)
+
+
+def _target_line(s: dict, workout: dict) -> str:
     suffix = TARGET_SUFFIX.get(step_target(workout, s), "")
     low, high = round(s.get("low", 0)), round(s.get("high", s.get("low", 0)))
     if not low and not high:  # Pause, Stabi, Dehnen: nur Dauer
@@ -64,7 +69,8 @@ def to_text(workout: dict) -> str:
             if current:
                 blocks.append("\n".join(current))
                 current = []
-            lines = [f"{int(s['count'])}x"] + [_line(c, workout) for c in s.get("steps", []) if c.get("kind") != "repeat"]
+            # verschachtelte Wiederholungen kennt intervals.icu nicht → aufgelöst innerhalb des Blocks
+            lines = [f"{int(s['count'])}x"] + [_line(c, workout) for c in flatten(s.get("steps", []))]
             blocks.append("\n".join(lines))
         else:
             current.append(_line(s, workout))

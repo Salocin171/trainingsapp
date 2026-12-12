@@ -30,7 +30,8 @@ function stepLine(s, w) {
   const pct = Number(s.low) === Number(s.high) ? `${s.low} %` : `${s.low}–${s.high} %`;
   const abs = absoluteRange(s, w.sport, w.target);
   const zone = Number(s.low) || Number(s.high) ? ` · ${pct}` : "";
-  return `${KIND_LABEL[s.kind] || escapeHtml(s.kind)} ${stepDuration(s.duration)}${zone}${abs ? ` · <span class="abs">${abs}</span>` : ""}`;
+  const rpm = s.cadence ? ` · ${[...new Set(s.cadence)].join("–")} rpm` : "";
+  return `${KIND_LABEL[s.kind] || escapeHtml(s.kind)} ${stepDuration(s.duration)}${zone}${abs ? ` · <span class="abs">${abs}</span>` : ""}${rpm}`;
 }
 
 function renderDetailSteps(w) {
