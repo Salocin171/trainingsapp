@@ -128,10 +128,10 @@ function renderSteps() {
     if (s.kind !== "repeat") return box.append(stepRow(s, steps, i));
     const block = document.createElement("div");
     block.className = "repeat";
-    block.innerHTML = `<div class="head">Wiederholung <input type="number" min="1" value="${s.count}"> ×
+    block.innerHTML = `<div class="head">Wiederholung <input type="number" min="1" step="1" value="${s.count}"> ×
       <button type="button" class="small">+ Schritt</button><button type="button" class="ghost" title="Entfernen">✕</button></div>`;
     const [count] = block.querySelectorAll("input");
-    count.oninput = () => { s.count = Number(count.value) || 1; updatePreview(); };
+    count.oninput = () => { s.count = Math.max(1, Math.round(Number(count.value)) || 1); updatePreview(); };
     const [add, remove] = block.querySelectorAll("button");
     add.onclick = () => { s.steps.push({ kind: "interval", duration: 300, low: 95, high: 100 }); renderSteps(); };
     remove.onclick = () => { steps.splice(i, 1); renderSteps(); };
