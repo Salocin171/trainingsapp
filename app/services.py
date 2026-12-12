@@ -66,8 +66,9 @@ def store_workout(data: dict, settings: dict | None = None) -> dict:
     settings = settings or db.get_settings()
     workout = db.save_workout(data)
     ready = connected(settings)
-    auto = {t for t in settings["auto_sync"] if supports(t, workout.get("sport")) and ready.get(t)}
-    targets = sorted(set((workout.get("sync") or {}).keys()) | auto)
+    auto = {t for t in settings["auto_sync"] if ready.get(t)}
+    # auch bereits übertragene Ziele nur, wenn sie die Sportart (noch) verstehen – z. B. Laufen nicht mehr an Zwift
+    targets = sorted(t for t in set((workout.get("sync") or {}).keys()) | auto if supports(t, workout.get("sport")))
     if workout.get("status") == "done" or not targets:
         return {"workout": summarize(workout), "errors": {}}
     return sync_workout(workout, targets, settings)

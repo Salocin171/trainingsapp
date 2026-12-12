@@ -10,7 +10,7 @@ TARGETS = {
 
 
 # Sportarten, die ein Ziel versteht (fehlt der Eintrag: alle)
-SUPPORTED_SPORTS = {"zwift": {"ride", "run"}}
+SUPPORTED_SPORTS = {"zwift": {"ride"}}  # Laufen in Zwift nutzt kaum jemand
 
 
 def supports(target: str, sport: str) -> bool:

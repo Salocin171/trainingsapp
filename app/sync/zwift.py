@@ -1,4 +1,4 @@
-"""Zwift: Workouts als .zwo-Datei in den lokalen Zwift-Ordner schreiben.
+"""Zwift: Rad-Workouts als .zwo-Datei in den lokalen Zwift-Ordner schreiben.
 
 Zwift liest beim Start alle Dateien aus ~/Documents/Zwift/Workouts/<Zwift-ID>/
 (Windows: oft unter OneDrive umgeleitet) und zeigt sie unter "Custom Workouts". Einen Kalender hat Zwift dafür nicht,
@@ -35,7 +35,7 @@ def _pct(value: float) -> str:
     return f"{float(value) / 100:.3f}"
 
 
-NATIVE = {"ride": "power", "run": "pace"}  # Zwift steuert nur Watt (Rad) bzw. % der Schwellenpace (Laufen)
+NATIVE = {"ride": "power"}  # Zwift steuert nur Watt
 
 
 def _native(workout: dict, s: dict) -> bool:
@@ -83,13 +83,12 @@ def _segments(workout: dict, steps: list[dict], settings: dict) -> list[str]:
 
 
 def to_zwo(workout: dict, settings: dict) -> str:
-    sport = "run" if workout.get("sport") == "run" else "bike"
     body = "\n        ".join(_segments(workout, workout.get("steps", []), settings))
     return f"""<workout_file>
     <author>Trainingsapp</author>
     <name>{escape(workout.get("date", "") + " " + workout.get("name", "Workout"))}</name>
     <description>{escape(workout.get("description", ""))}</description>
-    <sportType>{sport}</sportType>
+    <sportType>bike</sportType>
     <tags><tag name={quoteattr("Trainingsapp")}/></tags>
     <workout>
         {body}
@@ -104,9 +103,8 @@ def _filename(workout: dict) -> str:
 
 
 def push(workout: dict, settings: dict) -> dict:
-    if workout.get("sport") not in ("ride", "run"):
-        raise RuntimeError("Zwift unterstützt nur Rad- und Lauf-Workouts.")
-    # Hinweis: Beim Laufen interpretiert Zwift die Prozentwerte als % des Schwellentempos.
+    if workout.get("sport") != "ride":
+        raise RuntimeError("An Zwift gehen nur Rad-Workouts.")
     target = workouts_dir(settings.get("zwift_dir", "")) / _filename(workout)
     target.write_text(to_zwo(workout, settings), encoding="utf-8")
     if (workout.get("sync") or {}).get("zwift", {}).get("path") != str(target):

@@ -225,6 +225,8 @@ def test_zwift_only_steers_watts_other_targets_become_text():
     assert [b.tag for b in blocks] == ["FreeRide", "IntervalsT", "FreeRide"]
     assert "bpm" in blocks[0].find("textevent").get("message")  # Puls nur als Text
     assert blocks[1].get("Cadence") == "90" and blocks[2].find("textevent") is None
+    with pytest.raises(RuntimeError, match="nur Rad"):
+        zwift.push({**w, "sport": "run"}, SETTINGS)
 
 
 def test_cadence_in_garmin_and_intervals():
@@ -257,3 +259,11 @@ def test_garmin_push_uploads_before_deleting_the_old_workout(monkeypatch, interv
     with pytest.raises(RuntimeError):
         garmin.push({**intervals_workout, "sync": {"garmin": {"workout_id": 5}}}, SETTINGS)
     assert calls == ["upload"]  # alte Fassung bleibt auf der Uhr
+
+
+def test_run_already_sent_to_zwift_saves_without_error():
+    from app import services
+
+    w = db.save_workout({"date": "2026-11-03", "sport": "run", "name": "Lauf", "steps": [step("steady", 30, 70)],
+                         "sync": {"zwift": {"path": "/gibt/es/nicht.zwo"}}})
+    assert services.store_workout(w, SETTINGS)["errors"] == {}
