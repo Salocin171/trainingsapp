@@ -165,7 +165,11 @@ dialog {
   width: min(760px, 96vw); max-height: 92vh;
 }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
-.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+/* Handy: Wischen im Dialog oder auf dem Hintergrund scrollt nicht die Seite dahinter mit */
+html:has(dialog[open]) { overflow: hidden; }
+dialog { overscroll-behavior: contain; }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.grid > * { min-width: 0; }  /* lange Auswahltexte machen die Spalte nicht breiter als den Dialog */
 .grid .wide { grid-column: 1 / -1; }
 label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
 label.inline { flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-size: 13px; }
@@ -440,7 +444,7 @@ code { font-size: 12px; background: var(--bg); padding: 0 4px; border-radius: 4p
     width: 100%; overflow: visible; padding: 10px; display: grid; gap: 10px; align-items: start;
     grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   }
-  .grid, .race-grid { grid-template-columns: 1fr 1fr; }
+  .grid, .race-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .plan-weeks { grid-template-columns: 1fr; }
   .step { grid-template-columns: 1fr 1fr 1fr 1fr; }
   .step .abs { grid-column: 3 / -2; }
