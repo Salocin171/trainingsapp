@@ -283,6 +283,7 @@ export async function refreshStatus() {
   const s = state.connected = await api("/api/status");
   const names = { garmin: "Garmin", intervals: "intervals.icu", zwift: "Zwift", calendar: "Kalender" };
   if (!meta.mac_calendar) delete names.calendar;
+  if (meta.platform === "online") delete names.zwift;
   $("#status").innerHTML = Object.entries(names)
     .map(([k, l]) => `<span class="pill ${s[k] ? "on" : ""}" title="${l}: ${s[k] ? "verbunden" : "nicht eingerichtet – siehe Einstellungen → Uhr & Geräte"}">${s[k] ? "●" : "○"}<span class="pill-label"> ${l}</span></span>`)
     .join("");

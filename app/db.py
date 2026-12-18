@@ -184,15 +184,21 @@ def set_db_path(path: Path) -> None:
     _db_path = path
 
 
-_initialized: Path | None = None  # Datei, deren Schema in diesem Prozess schon geprüft wurde
+def db_path() -> Path:
+    """Datenbank des angemeldeten Nutzers (Online-Version), sonst die dieses Computers."""
+    folder = config.current_user_dir()
+    return folder / "training.db" if folder else _db_path
+
+
+_initialized: set[Path] = set()  # Dateien, deren Schema in diesem Prozess schon geprüft wurde
 
 
 def init_db() -> None:
     """Tabellen anlegen und ältere Datenbanken anpassen – einmal pro Datei und Prozess, nicht bei jeder Abfrage."""
-    global _initialized
-    _db_path.parent.mkdir(parents=True, exist_ok=True)
-    new = not _db_path.exists()
-    with closing(sqlite3.connect(_db_path)) as conn, conn:
+    path = db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not path.exists()
+    with closing(sqlite3.connect(path)) as conn, conn:
         conn.row_factory = sqlite3.Row
         conn.executescript(SCHEMA)
         columns = {r["name"] for r in conn.execute("PRAGMA table_info(activities)")}
@@ -203,14 +209,15 @@ def init_db() -> None:
         conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES ('setup_done', ?)", ("false" if new else "true",))
         # Vor dem Schalter gab es Hitzetraining immer – ältere Datenbanken behalten es, neue starten ohne
         conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES ('heat_training', ?)", ("false" if new else "true",))
-    _initialized = _db_path
+    _initialized.add(path)
 
 
 @contextmanager
 def connect():
-    if _initialized != _db_path or not _db_path.exists():  # Datei gelöscht → neu anlegen statt leerer DB
+    path = db_path()
+    if path not in _initialized or not path.exists():  # Datei gelöscht → neu anlegen statt leerer DB
         init_db()
-    conn = sqlite3.connect(_db_path)
+    conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     try:
         yield conn

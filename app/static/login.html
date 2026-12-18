@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anmelden – Trainingsapp</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <form class="card login" id="login">
+    <img class="logo" src="/static/logo.png" alt="">
+    <h1 id="login-title">Anmelden</h1>
+    <p id="login-hint" class="muted" hidden>Lege dein Passwort fest (mindestens 10 Zeichen). Danach bist du angemeldet. Merke dir
+      auch deinen Namen, du brauchst beides für die nächste Anmeldung. Deine
+      Trainingsdaten und deine Garmin-Anmeldung liegen auf dem Server; wer ihn betreibt, hat technisch Zugriff darauf.</p>
+    <label id="login-name">Name <input name="name" autocomplete="username" autocapitalize="none" required></label>
+    <label>Passwort <input type="password" name="password" autocomplete="current-password" required></label>
+    <p id="login-error" class="data-error" role="alert" hidden></p>
+    <button class="primary" id="btn-login">Anmelden</button>
+  </form>
+  <script type="module" src="/static/js/login.js"></script>
+</body>
+</html>

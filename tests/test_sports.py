@@ -22,7 +22,7 @@ RUNNER = {**SETTINGS, "main_sport": "run", "race_type": "run_half", "goal_name":
 def test_heat_training_is_off_for_new_and_kept_for_old_databases(tmp_path):
     db.set_db_path(tmp_path / "neu.db")
     assert db.get_settings()["heat_training"] is False
-    db._initialized = None  # zweiter Start der App mit derselben (inzwischen alten) Datenbank
+    db._initialized.clear()  # zweiter Start der App mit derselben (inzwischen alten) Datenbank
     assert db.get_settings()["heat_training"] is False
 
     old = tmp_path / "alt.db"

@@ -2,11 +2,12 @@
 //
 // Ein Modul je Bereich; jedes bindet seine Knöpfe selbst (bind…). Gemeinsames steht in core.js (API, Zustand,
 // Meldungen), format.js (Datum, Dauer, Tempo), labels.js (Bezeichnungen) und workout.js (TSS, Profil, Zielwerte).
-import { api, dataChanged, meta, onDataChanged, state, toast } from "./core.js";
+import { $, api, dataChanged, meta, onDataChanged, state, toast, withBusy } from "./core.js";
 import { bindActivities, importActivities } from "./activities.js";
 import { bindAnalysis } from "./analysis.js";
 import { bindBackup } from "./backup.js";
 import { initCalendar } from "./calendar.js";
+import { bindAccess } from "./access.js";
 import { bindEditor } from "./editor.js";
 import { bindFeedback } from "./feedback.js";
 import { bindGoals } from "./goals.js";
@@ -42,6 +43,11 @@ async function main() {
   bindActivities();
   bindZones();
   bindBackup();
+  bindAccess();
+  $("#btn-logout").onclick = withBusy($("#btn-logout"), async () => {
+    await api("/api/logout", { method: "POST" });
+    location.href = "/login";
+  });
 
   await refreshStatus().catch(() => {});
   if (!state.settings.setup_done) openSetup();

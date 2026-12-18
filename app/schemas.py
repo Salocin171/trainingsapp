@@ -213,6 +213,16 @@ class GarminLoginIn(BaseModel):
     code: str = ""  # MFA-Code im zweiten Schritt
 
 
+class LoginIn(BaseModel):
+    name: str = Field(max_length=100)
+    password: str = Field(max_length=200)
+
+
+class NewPasswordIn(BaseModel):
+    token: str = Field(max_length=200)  # aus dem Einmal-Link
+    password: str = Field(max_length=200)
+
+
 Number = Annotated[int | float, Field(ge=0)]  # int bleibt int (FTP 250, nicht 250.0)
 
 

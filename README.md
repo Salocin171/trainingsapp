@@ -60,6 +60,8 @@ neuen Computer – die App prüft die Datei, zeigt den Inhalt und legt vorher ei
 nach außen sendet, steht ebenfalls dort. Zweites Profil zum Ausprobieren (Mac):
 `TRAININGSAPP_DATA_DIR=~/Trainingsapp-Test ./Trainingsapp.command`.
 
+Für mehrere Nutzer mit Konten auf einem eigenen Server: [`docs/online.md`](docs/online.md).
+
 > Die Garmin-Anbindung nutzt die inoffizielle Bibliothek [`garminconnect`](https://github.com/cyberjunky/python-garminconnect)
 > und kann jederzeit brechen (dann meist `pip install -U garminconnect`). Ernährungswerte sind Richtwerte, keine
 > medizinische Beratung.
@@ -111,6 +113,8 @@ eintragen*.
 Details, Regeln und Formeln: [docs/funktionen.md](docs/funktionen.md) · Plan-Format: [docs/plan-format.md](docs/plan-format.md)
 
 ## Claude per MCP
+
+(Für die Online-Version, auch auf dem Handy: [`docs/online.md`](docs/online.md#5-claude-verbinden-auch-auf-dem-handy).)
 
 [`app/mcp_server.py`](app/mcp_server.py) macht die App für Claude bedienbar („Was steht diese Woche an?“, „Plane mir
 Dienstag 75 min Sweet Spot und schick es an Garmin“). Er spricht mit der **laufenden** App, also am besten mit Autostart.

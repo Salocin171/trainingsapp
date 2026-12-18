@@ -67,8 +67,9 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }  /* auch bei Elementen mit display: flex/grid */
-/* Nur auf einer Plattform sichtbar (main.js setzt platform-mac / platform-windows am body) */
+/* Nur auf einer Plattform sichtbar (main.js setzt platform-mac / -windows / -online am body) */
 body:not(.platform-mac) .mac-only, body:not(.platform-windows) .win-only { display: none !important; }
+body.platform-online .local-only, body:not(.platform-online) .online-only { display: none !important; }
 body {
   margin: 0;
   font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
@@ -1108,3 +1109,8 @@ dialog.restore { width: min(540px, 94vw); }
 .copy-date button { padding: 2px 8px; font-size: 14px; color: var(--muted); }
 .copy-quick { gap: 6px; margin-top: 8px; }
 #btn-lib-delete { font-size: 12px; }
+
+/* Anmeldung (login.html, nur Online-Version) */
+.login { width: min(360px, calc(100% - 32px)); margin: auto; display: flex; flex-direction: column; gap: 12px; }
+.login h1 { font-size: 20px; margin: 0; }
+.login p { margin: 0; }

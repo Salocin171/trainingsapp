@@ -1,0 +1,26 @@
+# Online-Version als Dienst (Ubuntu), Einrichtung: docs/online.md
+[Unit]
+Description=Trainingsapp (Online-Version)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=trainingsapp
+WorkingDirectory=/opt/trainingsapp
+# Genau ein Prozess: offene Garmin-Codes und Fehlversuche stehen im Speicher
+ExecStart=/opt/trainingsapp/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8765
+# „Heute“ und die Termine rechnen in dieser Zeitzone
+Environment=TZ=Europe/Berlin
+Restart=always
+RestartSec=5
+# Daten nur für den Dienst lesbar: /var/lib/trainingsapp
+StateDirectory=trainingsapp
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

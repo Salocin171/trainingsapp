@@ -246,6 +246,7 @@ Leistung bzw. Tempo und wird mit Garmin-Daten am genauesten.
 - **Datenschutz**: Der Server hört nur auf `127.0.0.1`, es gibt kein Konto und keine Nutzungsstatistik. Nach außen geht
   nur, was eingerichtet ist (Garmin, intervals.icu, iCal-Links, Kalender-App, Zwift-Ordner), dazu alle 30 Minuten die
   Update-Prüfung bei GitHub (`git fetch`, ohne Trainingsdaten).
+  Anders bei der Online-Version mit Konten: dort liegen die Daten auf dem Server, siehe [online.md](online.md).
 
 Die **Hilfe** (Knopf **?** oben rechts) erklärt die ersten Schritte und die Begriffe TSS, CTL, ATL, TSB und Schwellen.
 

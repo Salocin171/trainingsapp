@@ -1,6 +1,6 @@
 // Einstellungen → Daten & Datenschutz: Speicherort, Sicherung herunterladen und wiederherstellen (mit Prüfung und
 // Rückfrage), dazu die Hilfe „Erste Schritte“ im Kopf der App.
-import { $, api, toast, withBusy } from "./core.js";
+import { $, api, meta, toast, withBusy } from "./core.js";
 import { escapeHtml, fmtDate } from "./format.js";
 
 const settingsDialog = $("#settings");
@@ -24,7 +24,8 @@ async function showInfo() {
   const box = $("#data-info");
   try {
     const i = await api("/api/backup/info");
-    box.innerHTML = `<div><span class="label">Gespeichert in</span><code>${escapeHtml(i.db_path)}</code></div>
+    const path = i.db_path && `<div><span class="label">Gespeichert in</span><code>${escapeHtml(i.db_path)}</code></div>`;
+    box.innerHTML = `${path}
       <div><span class="label">Inhalt</span>${escapeHtml(contents(i))} · ${fmtSize(i.size)}</div>`;
   } catch (e) {
     box.innerHTML = `<p class="data-error">${escapeHtml(e.message)}</p>`;
@@ -56,14 +57,15 @@ async function restoreFrom(file) {
     return;
   }
   const b = check.backup, c = check.current;
+  const online = meta.platform === "online", place = online ? "auf dem Server" : "auf diesem Computer";
   $("#restore-text").innerHTML = `
-    <p>Die Daten auf diesem Computer werden durch die Sicherung ersetzt.</p>
+    <p>Die Daten ${place} werden durch die Sicherung ersetzt.</p>
     <dl class="restore-compare">
       <dt>Sicherung${b.created ? ` vom ${fmtWhen(b.created)}` : ""}</dt><dd>${escapeHtml(contents(b))}${b.goal_name ? ` · Ziel: ${escapeHtml(b.goal_name)}` : ""}</dd>
-      <dt>Jetzt auf diesem Computer</dt><dd>${escapeHtml(contents(c))}${c.goal_name ? ` · Ziel: ${escapeHtml(c.goal_name)}` : ""}</dd>
+      <dt>Jetzt ${place}</dt><dd>${escapeHtml(contents(c))}${c.goal_name ? ` · Ziel: ${escapeHtml(c.goal_name)}` : ""}</dd>
     </dl>
-    <p class="muted small">Vorher legt die App eine Kopie der jetzigen Daten im Ordner <code>backups</code> neben der
-      Datenbank an. Zugangsdaten (intervals.icu, iCal-Links, Garmin) bleiben, wie sie sind.</p>`;
+    <p class="muted small">Vorher legt die App eine Kopie der jetzigen Daten ${online ? "auf dem Server an (zurückholen kann sie der Betreiber)"
+    : "im Ordner <code>backups</code> neben der Datenbank an"}. Zugangsdaten (intervals.icu, iCal-Links, Garmin) bleiben, wie sie sind.</p>`;
   restoreDialog.returnValue = "";
   restoreDialog.showModal();
   const answer = await new Promise((resolve) =>

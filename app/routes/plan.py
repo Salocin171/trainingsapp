@@ -4,14 +4,15 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse
 
-from .. import db, services
+from .. import config, db, services
 from ..schemas import PlanIn, PromptIn
 from ..workouts import summarize
 
 router = APIRouter(prefix="/api/plan")
 
 # Geprüfte Pläne für den Import per Kennung (MCP: Plan nur einmal senden, dann mit preview_id bestätigen)
-_previews: dict[str, PlanIn] = {}
+# Nur die letzte je Nutzer: Nutzerordner (lokal None) → (Kennung, Plan)
+_previews: dict = {}
 
 
 @router.post("/preview")
@@ -19,8 +20,7 @@ def preview_plan(body: PlanIn):
     warnings: list[str] = []
     workouts, first, last = services.parse_plan(body.plan, body.start, warnings)
     preview_id = uuid4().hex[:8]
-    _previews.clear()  # nur die letzte Vorschau merken
-    _previews[preview_id] = body
+    _previews[config.current_user_dir()] = preview_id, body
     return {"workouts": [summarize(w) for w in workouts], "start": first.isoformat(), "end": last.isoformat(),
             "existing": len(services.replaceable(first, last)), "warnings": warnings, "preview_id": preview_id}
 
@@ -33,9 +33,10 @@ def import_plan(body: PlanIn):
 @router.post("/import/{preview_id}")
 def import_previewed_plan(preview_id: str, replace: bool | None = None):
     """Zuletzt geprüften Plan importieren, ohne ihn erneut zu senden."""
-    body = _previews.pop(preview_id, None)
-    if body is None:
+    known_id, body = _previews.get(config.current_user_dir(), (None, None))
+    if preview_id != known_id:
         raise HTTPException(404, "Vorschau nicht mehr vorhanden – Plan erneut prüfen")
+    _previews.pop(config.current_user_dir(), None)
     return services.import_plan(body.plan, body.start, body.replace if replace is None else replace)
 
 

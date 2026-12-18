@@ -42,36 +42,36 @@ TARGET_TYPES = {
     "pace": {"workoutTargetTypeId": 6, "workoutTargetTypeKey": "pace.zone"},
 }
 
-_client = None
+_clients: dict = {}  # Token-Ordner → Client (online hat jeder Nutzer einen eigenen Ordner)
 
 
 def client():
     """Angemeldeten Garmin-Client liefern (Tokens aus der einmaligen Anmeldung)."""
-    global _client
-    if _client is None:
+    folder = config.garmin_token_dir()
+    if folder not in _clients:
         from garminconnect import Garmin
 
-        if not config.GARMIN_TOKEN_DIR.exists():
+        if not folder.exists():
             raise RuntimeError("Nicht bei Garmin angemeldet – in den Einstellungen „Einrichtung“ öffnen und Garmin verbinden.")
         g = Garmin()
-        g.login(str(config.GARMIN_TOKEN_DIR))
-        _client = g
-    return _client
+        g.login(str(folder))
+        _clients[folder] = g
+    return _clients[folder]
 
 
 def is_connected() -> bool:
-    return config.GARMIN_TOKEN_DIR.exists()
+    return config.garmin_token_dir().exists()
 
 
 # Anmeldung aus dem Browser (Einrichtungsdialog). Das Passwort wird nicht gespeichert, nur die Sitzungs-Tokens.
-_pending_mfa: dict = {}
+_pending_mfa: dict = {}  # Token-Ordner → (Client, Zustand), wartet auf den Code
 
 
 def _store_login(g) -> str:
-    global _client
-    config.GARMIN_TOKEN_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
-    g.client.dump(str(config.GARMIN_TOKEN_DIR))
-    _client = g
+    folder = config.garmin_token_dir()
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    g.client.dump(str(folder))
+    _clients[folder] = g
     return g.get_full_name() or ""
 
 
@@ -79,21 +79,22 @@ def login(email: str, password: str) -> dict:
     """Mit E-Mail und Passwort anmelden. {"mfa": True}, wenn Garmin einen Code verlangt (dann login_mfa)."""
     from garminconnect import Garmin
 
-    _pending_mfa.clear()
+    _pending_mfa.pop(config.garmin_token_dir(), None)
     g = Garmin(email.strip(), password, return_on_mfa=True)
     status, state = g.login()
     if status:  # "needs_mfa": Code per E-Mail/App, Anmeldung später fortsetzen
-        _pending_mfa.update(garmin=g, state=state)
+        _pending_mfa[config.garmin_token_dir()] = g, state
         return {"mfa": True}
     return {"mfa": False, "name": _store_login(g)}
 
 
 def login_mfa(code: str) -> dict:
-    if not _pending_mfa:
+    folder = config.garmin_token_dir()
+    if folder not in _pending_mfa:
         raise RuntimeError("Keine Anmeldung wartet auf einen Code – bitte E-Mail und Passwort erneut senden.")
-    g, state = _pending_mfa["garmin"], _pending_mfa["state"]
+    g, state = _pending_mfa[folder]
     g.resume_login(state, code.strip())
-    _pending_mfa.clear()
+    _pending_mfa.pop(folder, None)
     return {"mfa": False, "name": _store_login(g)}
 
 

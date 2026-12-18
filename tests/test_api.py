@@ -139,7 +139,7 @@ def test_setup_garmin_login_with_mfa(tmp_path, monkeypatch):
     assert ("mfa", {"state": 1}, "123456") in calls and ("dump", str(tmp_path / "tokens")) in calls
     # ohne wartende Anmeldung gibt es eine verständliche Meldung statt eines Absturzes
     assert "erneut" in client.post("/api/setup/garmin", json={"code": "1"}).json()["detail"]
-    garmin._client = None
+    garmin._clients.clear()
 
 
 def test_setup_garmin_explains_errors(monkeypatch):

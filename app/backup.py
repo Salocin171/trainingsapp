@@ -17,7 +17,7 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
-from . import db
+from . import config, db
 
 FORMAT = "trainingsapp-backup"
 VERSION = 1
@@ -136,19 +136,20 @@ def current_summary() -> dict:
 
 def info() -> dict:
     """Wo die Daten liegen und wie viel es ist (Einstellungen → Daten & Datenschutz)."""
-    path = db._db_path
-    return {"db_path": str(path), "data_dir": str(path.parent), "size": path.stat().st_size if path.exists() else 0,
+    path = db.db_path()
+    folder = "" if config.ONLINE_HOST else str(path.parent)  # Pfade auf dem Server gehen Nutzer nichts an
+    return {"db_path": folder and str(path), "data_dir": folder, "size": path.stat().st_size if path.exists() else 0,
             **current_summary()}
 
 
 def _safety_copy(now: datetime) -> Path:
     """Kopie der aktuellen Datenbank (sqlite-Backup, auch bei laufendem Server konsistent); alte Kopien aufräumen."""
-    folder = db._db_path.parent / "backups"
+    folder = db.db_path().parent / "backups"
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"vor-wiederherstellung-{now:%Y%m%d-%H%M%S}.db"
     with db.connect() as _:  # stellt sicher, dass die Datei existiert
         pass
-    with closing(sqlite3.connect(db._db_path)) as src, closing(sqlite3.connect(target)) as dst:
+    with closing(sqlite3.connect(db.db_path())) as src, closing(sqlite3.connect(target)) as dst:
         src.backup(dst)
     for old in sorted(folder.glob("vor-wiederherstellung-*.db"))[:-KEEP_SAFETY_COPIES]:
         old.unlink(missing_ok=True)
@@ -160,7 +161,7 @@ def restore(data: dict, now: datetime | None = None) -> dict:
     now = now or datetime.now()
     copy = _safety_copy(now)
     restored, skipped = [], []
-    conn = sqlite3.connect(db._db_path)
+    conn = sqlite3.connect(db.db_path())
     try:
         conn.execute("BEGIN")
         existing = set(_tables(conn))
@@ -193,4 +194,5 @@ def restore(data: dict, now: datetime | None = None) -> dict:
     finally:
         conn.close()
     db.init_db()  # ältere Sicherungen auf den aktuellen Stand bringen (fehlende Spalten, neue Einstellungen)
-    return {"safety_copy": str(copy), "restored": restored, "skipped": skipped, "summary": current_summary()}
+    return {"safety_copy": copy.name if config.ONLINE_HOST else str(copy),
+            "restored": restored, "skipped": skipped, "summary": current_summary()}

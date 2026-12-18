@@ -1,5 +1,5 @@
 """Einstellungen, Verbindungen, Import, Analyse, Einrichtung, Autostart und Updates."""
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import autostart, config, db, exercises, periodization, plan_import, services, updater
 from ..schemas import GarminLoginIn, IntervalsSetupIn, ManualActivityIn, SettingsIn, ZonesIn
@@ -7,6 +7,15 @@ from ..sync import TARGETS
 from ..workouts import FLAT_TSS_PER_HOUR
 
 router = APIRouter(prefix="/api")
+
+
+def local_only() -> None:
+    """Greift in diesen Computer ein (Update, Autostart, Kalender-App) – online darf das kein Nutzer."""
+    if config.ONLINE_HOST:
+        raise HTTPException(404, "Gibt es in der Online-Version nicht")
+
+
+LOCAL_ONLY = [Depends(local_only)]
 
 
 @router.get("/meta")
@@ -25,8 +34,8 @@ def meta():
         "main_sports": db.MAIN_SPORTS,
         "default_patterns": db.DEFAULT_PATTERNS,
         # Kalender-App (AppleScript) gibt es nur auf dem Mac – die Oberfläche blendet sie sonst aus
-        "platform": "mac" if config.IS_MAC else "windows" if config.IS_WINDOWS else "other",
-        "mac_calendar": config.IS_MAC,
+        "platform": "online" if config.ONLINE_HOST else "mac" if config.IS_MAC else "windows" if config.IS_WINDOWS else "other",
+        "mac_calendar": config.IS_MAC and not config.ONLINE_HOST,
     }
 
 
@@ -53,7 +62,7 @@ def get_status():
     return services.connected()
 
 
-@router.get("/calendars")
+@router.get("/calendars", dependencies=LOCAL_ONLY)
 def mac_calendars():
     """Kalender der Kalender-App des Macs (für die Auswahl, wohin Trainings eingetragen werden)."""
     try:
@@ -115,7 +124,7 @@ def autostart_status():
     return autostart.status()
 
 
-@router.post("/setup/autostart")
+@router.post("/setup/autostart", dependencies=LOCAL_ONLY)
 def autostart_install():
     try:
         return autostart.install()
@@ -125,12 +134,12 @@ def autostart_install():
 
 # --- Updates von GitHub --------------------------------------------------------
 
-@router.get("/update")
+@router.get("/update", dependencies=LOCAL_ONLY)
 def update_status(force: bool = False):
     return updater.status(force)
 
 
-@router.post("/update")
+@router.post("/update", dependencies=LOCAL_ONLY)
 def update_apply():
     try:
         return updater.apply()

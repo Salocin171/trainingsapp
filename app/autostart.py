@@ -66,9 +66,9 @@ def windows_status() -> dict:
 
 
 def status() -> dict:
-    if config.IS_WINDOWS:
+    if config.IS_WINDOWS and not config.ONLINE_HOST:
         return windows_status()
-    if config.IS_MAC:
+    if config.IS_MAC and not config.ONLINE_HOST:
         return mac_status()
     return {"supported": False, "platform": sys.platform, "installed": False, "this_folder": False, "active": False,
             "folder": str(config.ROOT), "log": "", "started": STARTED}

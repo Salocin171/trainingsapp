@@ -1,6 +1,7 @@
 r"""MCP-Server für die Trainingsapp – damit Claude (Claude Code, Claude Desktop) die App bedienen kann.
 
 Dünne Schicht über die HTTP-API der laufenden App (http://127.0.0.1:<PORT>), keine eigene Logik.
+In der Online-Version bindet main.py dieselben Werkzeuge unter /mcp ein (docs/online.md).
 Die App muss laufen (Trainingsapp.command bzw. Trainingsapp.bat, Autostart oder F5 in VS Code).
 
 Einmalig registrieren (für alle Claude-Code-Sitzungen), im Ordner der App ausführen:
@@ -18,6 +19,7 @@ if __package__ in (None, ""):  # als Skript gestartet → Projektordner importie
 
 import logging
 
+import anyio.from_thread
 import httpx
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -52,6 +54,21 @@ class AppNotRunning(ToolError):
     pass
 
 
+USER_DIR = "trainingsapp.user_dir"  # Schlüssel im ASGI-Scope; HTTP-Anfragen von außen können ihn nicht setzen
+
+
+async def _online_request(method: str, path: str, folder: Path, kwargs: dict) -> httpx.Response:
+    """Online läuft der MCP-Server in der App: Anfrage direkt an sie geben, mit dem Ordner des Nutzers."""
+    from app import main  # erst hier: main bindet dieses Modul ein
+
+    async def app(scope, receive, send):
+        await main.app({**scope, USER_DIR: folder}, receive, send)
+
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url=f"https://{config.ONLINE_HOST}") as client:
+        return await client.request(method, path, **kwargs)
+
+
 def _rename_sport(data, old: str, new: str):
     """Radfahren heißt in der App "ride", für Claude "bike": als Wert von sport/main_sport und als Schlüssel je Sport."""
     if isinstance(data, list):
@@ -66,7 +83,10 @@ def _api(method: str, path: str, text: bool = False, **kwargs):
     if "json" in kwargs:
         kwargs["json"] = _rename_sport(kwargs["json"], "bike", "ride")
     try:
-        r = httpx.request(method, BASE + path, timeout=120, **kwargs)
+        if config.ONLINE_HOST:  # Werkzeuge laufen in einem Thread, die App in der Ereignisschleife
+            r = anyio.from_thread.run(_online_request, method, path, config.current_user_dir(), kwargs)
+        else:
+            r = httpx.request(method, BASE + path, timeout=120, **kwargs)
     except httpx.ConnectError:
         raise AppNotRunning(f"Die Trainingsapp läuft nicht ({BASE}). Bitte {config.START_SCRIPT} starten.") from None
     if r.status_code >= 400:

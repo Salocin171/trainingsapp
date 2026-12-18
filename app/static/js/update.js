@@ -1,5 +1,5 @@
 // Updates von GitHub: Button „⬆ Update“ zeigen und auf Klick die neue Version holen.
-import { $, api, toast, withBusy } from "./core.js";
+import { $, api, meta, toast, withBusy } from "./core.js";
 
 const UPDATE_CHECK_MS = 30 * 60 * 1000;  // der Server fragt GitHub höchstens so oft
 
@@ -35,6 +35,7 @@ async function runUpdate() {
 export function initUpdates() {
   const note = sessionStorage.getItem("updateNote");
   if (note) { sessionStorage.removeItem("updateNote"); toast(note, 10000); }
+  if (meta.platform === "online") return;  // den Server aktualisiert der Betreiber
   checkForUpdate().catch(() => {});
   setInterval(() => checkForUpdate().catch(() => {}), UPDATE_CHECK_MS);
   $("#btn-update").onclick = withBusy($("#btn-update"), runUpdate);

@@ -22,13 +22,15 @@ TARGET_SUFFIX = {"power": "", "pace": " Pace", "hr": " LTHR"}
 
 
 def credentials(settings: dict | None = None) -> tuple[str, str]:
-    """(API-Key, Athleten-ID): aus den Einstellungen, sonst aus .env."""
+    """(API-Key, Athleten-ID): aus den Einstellungen, sonst aus .env (nur lokal – online gehört .env dem Betreiber)."""
     if settings is None:
         from .. import db  # erst hier: die Sync-Module brauchen die Datenbank sonst nicht
         settings = db.get_settings()
-    key = (settings.get("intervals_api_key") or "").strip() or config.INTERVALS_API_KEY
-    athlete = (settings.get("intervals_athlete_id") or "").strip() or config.INTERVALS_ATHLETE_ID
-    return key, athlete
+    key = (settings.get("intervals_api_key") or "").strip()
+    athlete = (settings.get("intervals_athlete_id") or "").strip()
+    if config.ONLINE_HOST:
+        return key, athlete
+    return key or config.INTERVALS_API_KEY, athlete or config.INTERVALS_ATHLETE_ID
 
 
 def is_connected(settings: dict | None = None) -> bool:

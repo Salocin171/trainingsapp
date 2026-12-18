@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta
 from . import (activity_files, analysis, availability, compliance, conflicts, db, duplicates, feedback, laps, library, nutrition,
                periodization, plan_import, plan_prompt, recommend, reports, volume, zones)
 from .load import compute_series, daily_tss
-from .sync import TARGETS, supports
+from .sync import TARGETS, available, supports
 from .sync import status as sync_status
 from .workouts import estimate_tss, summarize
 
@@ -45,6 +45,9 @@ def sync_workout(workout: dict, targets: list[str], settings: dict | None = None
     sync = dict(workout.get("sync") or {})
     errors = {}
     for name in targets:
+        if not available(name):
+            errors[name] = "gibt es in der Online-Version nicht"
+            continue
         try:
             sync[name] = TARGETS[name].push(workout, settings)
         except Exception as e:  # noqa: BLE001 – Fehlermeldung geht an die Oberfläche
@@ -77,7 +80,7 @@ def store_workout(data: dict, settings: dict | None = None) -> dict:
 def remove_workout(workout: dict) -> dict:
     """Workout löschen, auch auf den Geräten. Liefert Fehler pro Ziel."""
     errors = {}
-    for name in (workout.get("sync") or {}):
+    for name in filter(available, workout.get("sync") or {}):  # online: alte Zwift-/Kalender-Einträge überspringen
         try:
             TARGETS[name].remove(workout)
         except Exception as e:  # noqa: BLE001

@@ -25,6 +25,7 @@ export async function api(path, options = {}) {
   } catch {  // Server beendet, Computer im Ruhezustand o. Ä. – statt „Failed to fetch“
     throw new Error(OFFLINE);
   }
+  if (res.status === 401) location.href = "/login";  // Online-Version: Sitzung abgelaufen
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(errorText(data.detail) || res.statusText);
   return data;

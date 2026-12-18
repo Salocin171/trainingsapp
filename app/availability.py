@@ -6,9 +6,13 @@ Ende der Termine, inklusive Wiederholungen (z. B. Vorlesungen). Titel werden bew
 in den KI-Auftrag gelangen nur Uhrzeiten. Eintägige Ganztagstermine (Erinnerungen wie Abgaben, Geburtstage) blockieren
 nicht; mehrtägige (Reise, Urlaub) gelten als ganztägig belegt.
 """
+import ipaddress
+import socket
 from datetime import date, datetime, time, timedelta
 
 import httpx
+
+from . import config
 
 LOCAL = None  # Zeitzone dieses Computers (Tests setzen eine feste)
 MAX_CALENDARS = 5
@@ -67,6 +71,15 @@ def merge(slots: list) -> list:
     return [tuple(x) for x in out]
 
 
+def _public_only(request: httpx.Request) -> None:
+    """Online kommen die Links von anderen Nutzern: nichts im Netz des Servers abrufen (gilt auch je Weiterleitung).
+    shortcut: httpx löst den Namen danach erneut auf (DNS-Rebinding), bei offener Registrierung IP fest verbinden."""
+    for *_, address in socket.getaddrinfo(request.url.host, request.url.port or 443):
+        ip = ipaddress.ip_address(address[0])
+        if not (getattr(ip, "ipv4_mapped", None) or ip).is_global:
+            raise ValueError("Adresse nicht öffentlich")
+
+
 def busy(urls: list[str], first: date, last: date) -> tuple[dict[date, list], list[str]]:
     """Belegte Zeiten aus allen Kalendern zusammen und Fehlermeldungen je Kalender (ohne den Link zu verraten)."""
     combined: dict[date, list] = {}
@@ -74,7 +87,9 @@ def busy(urls: list[str], first: date, last: date) -> tuple[dict[date, list], li
     for i, url in enumerate([u.strip() for u in urls if u and u.strip()][:MAX_CALENDARS], 1):
         try:
             url = "https://" + url[len("webcal://"):] if url.startswith("webcal://") else url
-            r = httpx.get(url, timeout=20, follow_redirects=True)
+            hooks = {"request": [_public_only]} if config.ONLINE_HOST else {}
+            with httpx.Client(timeout=20, follow_redirects=True, event_hooks=hooks) as client:
+                r = client.get(url)
             r.raise_for_status()
             for day, slots in busy_from_ics(r.text, first, last).items():
                 combined.setdefault(day, []).extend(slots)

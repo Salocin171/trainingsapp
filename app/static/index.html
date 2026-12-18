@@ -25,6 +25,7 @@
       <button id="btn-plan">Plan importieren</button>
       <button id="btn-import" title="Laden, Datei hochladen oder von Hand eintragen">Aktivitäten</button>
       <button id="btn-settings">Einstellungen</button>
+      <button id="btn-logout" class="online-only">Abmelden</button>
       <button id="btn-help" class="icon" title="Hilfe und erste Schritte" aria-label="Hilfe und erste Schritte">?</button>
     </div>
   </header>
@@ -162,7 +163,7 @@
         <legend>Auf Geräte senden</legend>
         <label class="inline"><input type="checkbox" value="garmin"> Garmin</label>
         <label class="inline"><input type="checkbox" value="intervals"> intervals.icu (Wahoo u. a.)</label>
-        <label class="inline"><input type="checkbox" value="zwift"> Zwift</label>
+        <label class="inline local-only"><input type="checkbox" value="zwift"> Zwift</label>
         <label class="inline mac-only"><input type="checkbox" value="calendar"> Kalender</label>
         <span id="sync-state" class="muted"></span>
       </fieldset>
@@ -236,7 +237,7 @@
             <li data-step="goal"><span>Ziel</span></li>
             <li data-step="times"><span>Zeiten &amp; Start</span></li>
           </ol>
-          <p class="sheet-note">Alles lässt sich später unter Einstellungen ändern. Deine Daten bleiben auf diesem Computer.</p>
+          <p class="sheet-note">Alles lässt sich später unter Einstellungen ändern. Deine Daten bleiben <span class="local-only">auf diesem Computer</span><span class="online-only">auf dem Server</span>.</p>
         </div>
 
         <div class="sheet-panels">
@@ -275,7 +276,7 @@
 
             <div class="platform-detail" data-platform="garmin" hidden>
               <p>Die App übernimmt FTP, Schwellen, Max-Puls und Gewicht und lädt deine Aktivitäten des letzten Jahres.
-                Dein Passwort wird nicht gespeichert, nur die Anmeldung auf diesem Computer.</p>
+                Dein Passwort wird nicht gespeichert, nur die Anmeldung <span class="local-only">auf diesem Computer</span><span class="online-only">auf dem Server</span>.</p>
               <div class="grid" id="setup-garmin-login">
                 <label>E-Mail <input type="email" name="garmin_email" autocomplete="username"></label>
                 <label>Passwort <input type="password" name="garmin_password" autocomplete="current-password"></label>
@@ -366,7 +367,7 @@
             <details class="small muted ics-help"><summary>Wo finde ich den iCal-Link?</summary>
               <b>iCloud</b>: Kalender-App → Rechtsklick auf den Kalender → Teilen → „Öffentlicher Kalender“ → Link kopieren.
               <b>Outlook</b>: Einstellungen → Kalender → Freigegebene Kalender → „Kalender veröffentlichen“ → ICS-Link. Der Link
-              bleibt auf diesem Computer; an die KI gehen nur die belegten Uhrzeiten, keine Termintitel.</details>
+              bleibt <span class="local-only">auf diesem Computer</span><span class="online-only">auf dem Server</span>; an die KI gehen nur die belegten Uhrzeiten, keine Termintitel.</details>
 
             <div id="setup-autostart" class="autostart">
               <h3>Automatisch starten</h3>
@@ -732,6 +733,7 @@
           <button type="button" data-section="suggest">Vorschläge</button>
           <button type="button" data-section="devices">Uhr &amp; Geräte</button>
           <button type="button" data-section="times">Trainingszeiten</button>
+          <button type="button" data-section="claude" class="online-only">Claude</button>
           <button type="button" data-section="data">Daten &amp; Datenschutz</button>
         </nav>
 
@@ -866,17 +868,36 @@
               <div class="row">
                 <label class="inline"><input type="checkbox" name="auto_sync" value="garmin"> Garmin</label>
                 <label class="inline"><input type="checkbox" name="auto_sync" value="intervals"> intervals.icu</label>
-                <label class="inline"><input type="checkbox" name="auto_sync" value="zwift"> Zwift (nur Rad)</label>
+                <label class="inline local-only"><input type="checkbox" name="auto_sync" value="zwift"> Zwift (nur Rad)</label>
                 <label class="inline mac-only"><input type="checkbox" name="auto_sync" value="calendar"> Kalender</label>
               </div>
             </div>
             <div class="grid">
-              <label>Zwift-Ordner (leer = automatisch) <input name="zwift_dir"></label>
+              <label class="local-only">Zwift-Ordner (leer = automatisch) <input name="zwift_dir"></label>
               <label class="mac-only">Kalender für Trainings <select name="mac_calendar" class="mac-calendar"></select></label>
             </div>
             <div class="row mac-only">
               <button type="button" id="btn-bulk-calendar" class="small" title="Trägt fehlende Termine ein und korrigiert vorhandene">Geplante Workouts jetzt eintragen</button>
               <span class="muted small">Kalender = die Kalender-App dieses Macs. Liegt er bei iCloud, landen die Trainings auch auf dem iPhone.</span>
+            </div>
+            <div class="online-only">
+              <h4 class="data-h">Trainings im Kalender</h4>
+              <p class="muted small">Abonniere deinen Plan kostenlos im Kalender von iPhone, Mac, Google oder Outlook. Änderungen
+                kommen beim nächsten Abruf an, je nach Kalender nach etwa einer Stunde oder später. Verschieben kannst du
+                Trainings nur hier in der App.</p>
+              <p id="feed-state" class="muted small" role="status"></p>
+              <div id="feed-new" class="data-info" hidden>
+                <div><span class="label">Dein Link, nur jetzt sichtbar</span><code id="feed-value"></code></div>
+                <div class="row"><a id="feed-open">Auf diesem Gerät abonnieren</a>
+                  <button type="button" class="small" id="feed-copy">Link kopieren</button></div>
+                <span class="muted small">Am iPhone oder Mac „iCloud“ als Account wählen, dann erscheint der Kalender auf allen
+                  deinen Apple-Geräten. Google und Outlook: Link kopieren und dort als Kalender per URL hinzufügen.</span>
+              </div>
+              <div class="row">
+                <button type="button" id="feed-create" class="small">Link erzeugen</button>
+                <button type="button" id="feed-delete" class="small" hidden>Link löschen</button>
+              </div>
+              <p class="muted small">Wer den Link hat, kann deine geplanten Trainings lesen, aber nichts ändern.</p>
             </div>
           </section>
 
@@ -890,13 +911,41 @@
             <details class="small muted ics-help"><summary>Wo finde ich den iCal-Link?</summary>
               <b>iCloud</b>: Kalender-App → Rechtsklick auf den Kalender → Teilen → „Öffentlicher Kalender“ → Link kopieren.
               <b>Outlook</b>: Einstellungen → Kalender → Freigegebene Kalender → „Kalender veröffentlichen“ → ICS-Link. Der Link
-              bleibt auf diesem Computer; an die KI gehen nur die belegten Uhrzeiten, keine Termintitel.</details>
+              bleibt <span class="local-only">auf diesem Computer</span><span class="online-only">auf dem Server</span>; an die KI gehen nur die belegten Uhrzeiten, keine Termintitel.</details>
+          </section>
+
+          <section data-panel="claude" hidden>
+            <h3>Claude verbinden</h3>
+            <p class="lead">Claude liest dann deinen Plan und deine Auswertungen und plant Einheiten für dich, im Browser, am
+              Computer und auf dem Handy. Der Zugangsschlüssel gilt nur für dein Konto.</p>
+            <p id="key-state" class="muted small" role="status"></p>
+            <div id="key-new" class="data-info" hidden>
+              <div><span class="label">Zugangsschlüssel, nur jetzt sichtbar</span><code id="key-value"></code>
+                <button type="button" class="small" id="key-copy">Kopieren</button></div>
+            </div>
+            <div class="row">
+              <button type="button" id="key-create" class="primary">Schlüssel erzeugen</button>
+              <button type="button" id="key-delete" hidden>Schlüssel löschen</button>
+            </div>
+            <h4 class="data-h">So geht es</h4>
+            <ol class="howto">
+              <li>Hier den Schlüssel erzeugen und kopieren.</li>
+              <li>Im Browser <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">claude.ai → Connectors</a>
+                öffnen, <i>Add → Add custom connector</i> wählen und diese Adresse eintragen: <code id="key-url"></code></li>
+              <li>Als Anmeldung <i>API key</i> wählen, den Schlüssel einfügen, bei <i>Send as</i> „Authorization: Bearer“ nehmen
+                und hinzufügen.</li>
+              <li>Danach steht die Trainingsapp auch in der Claude-App auf dem Handy bereit, mit demselben Claude-Konto.</li>
+            </ol>
+            <p class="muted small">Wer den Schlüssel hat, kann deine Trainingsdaten lesen und ändern. Bei Verdacht hier löschen,
+              dann ist Claude sofort getrennt. Was Claude abfragt, geht an Anthropic.</p>
           </section>
 
           <section data-panel="data" hidden>
             <h3>Daten &amp; Datenschutz</h3>
-            <p class="lead">Deine Trainingsdaten liegen nur auf diesem Computer. Mit einer Sicherung ziehst du auf einen
+            <p class="lead local-only">Deine Trainingsdaten liegen nur auf diesem Computer. Mit einer Sicherung ziehst du auf einen
               neuen Computer um oder holst einen früheren Stand zurück.</p>
+            <p class="lead online-only">Deine Trainingsdaten und deine Garmin-Anmeldung liegen auf dem Server, getrennt von
+              anderen Nutzern. Wer den Server betreibt, hat technisch Zugriff darauf und kann dein Konto löschen.</p>
             <div id="data-info" class="data-info"></div>
             <div class="data-actions">
               <div class="data-action">
@@ -907,7 +956,7 @@
               </div>
               <div class="data-action">
                 <b>Sicherung wiederherstellen</b>
-                <p class="muted small">Ersetzt die Daten auf diesem Computer durch die aus der Datei. Die App prüft die Datei
+                <p class="muted small">Ersetzt die Daten <span class="local-only">auf diesem Computer</span><span class="online-only">auf dem Server</span> durch die aus der Datei. Die App prüft die Datei
                   vorher, zeigt dir den Inhalt und legt eine Kopie der jetzigen Daten an.</p>
                 <button type="button" id="btn-restore">Datei wählen …</button>
                 <input type="file" id="restore-file" accept=".json,application/json" hidden>
@@ -916,16 +965,18 @@
             </div>
             <h4 class="data-h">Was die App sendet</h4>
             <ul class="privacy">
-              <li><b>Nichts ohne dein Zutun.</b> Kein Konto, keine Werbung, keine Nutzungsstatistik. Die App läuft nur auf
+              <li class="online-only"><b>Nichts ohne dein Zutun.</b> Keine Werbung, keine Nutzungsstatistik. Sehen kannst du deine
+                Daten nur mit deinem Konto.</li>
+              <li class="local-only"><b>Nichts ohne dein Zutun.</b> Kein Konto, keine Werbung, keine Nutzungsstatistik. Die App läuft nur auf
                 diesem Computer; andere Geräte im Netzwerk erreichen sie nicht.</li>
               <li><b>Garmin und intervals.icu</b>, wenn du sie verbindest: Die App lädt dort deine Aktivitäten und Werte und
                 schickt geplante Workouts hin.</li>
-              <li><b>Kalender</b>: iCal-Links werden abgerufen, um belegte Zeiten zu lesen. Workouts landen in der
-                Kalender-App (Mac) oder als Datei im Zwift-Ordner, wenn du das einschaltest.</li>
-              <li><b>Updates</b>: Die App fragt etwa alle 30 Minuten bei GitHub nach, ob es eine neue Version gibt. Dabei
+              <li><b>Kalender</b>: iCal-Links werden abgerufen, um belegte Zeiten zu lesen. <span class="local-only">Workouts landen in der
+                Kalender-App (Mac) oder als Datei im Zwift-Ordner, wenn du das einschaltest.</span></li>
+              <li class="local-only"><b>Updates</b>: Die App fragt etwa alle 30 Minuten bei GitHub nach, ob es eine neue Version gibt. Dabei
                 gehen keine Trainingsdaten mit.</li>
               <li><b>KI</b>: Den KI-Auftrag (Plan importieren) gibst du selbst an eine KI weiter; er enthält Schwellen, Ziele,
-                Belastung und belegte Uhrzeiten, keine Termintitel. Ist Claude per MCP verbunden, sieht Claude die Daten,
+                Belastung und belegte Uhrzeiten, keine Termintitel. Ist Claude verbunden, sieht Claude die Daten,
                 die du abfragen lässt.</li>
             </ul>
           </section>
@@ -968,8 +1019,8 @@
           TCX-Datei hochladen oder von Hand eintragen.</li>
         <li><b>Planen.</b> Klick auf einen Tag legt ein Workout an. Links stehen Vorschläge mit Begründung, die du
           übernehmen kannst. Ganze Blöcke kommen über <i>Plan importieren</i>, auch von einer KI.</li>
-        <li><b>Aufs Gerät senden.</b> Beim Speichern eines Workouts: Garmin, Wahoo (über intervals.icu), Zwift oder der
-          Kalender. Was du automatisch senden willst, stellst du unter <i>Einstellungen → Uhr &amp; Geräte</i> ein.</li>
+        <li><b>Aufs Gerät senden.</b> Beim Speichern eines Workouts: Garmin, Wahoo (über intervals.icu)<span class="local-only">, Zwift
+          oder der Kalender</span>. Was du automatisch senden willst, stellst du unter <i>Einstellungen → Uhr &amp; Geräte</i> ein.</li>
         <li><b>Auswerten.</b> Klick auf eine erledigte Einheit zeigt Abschnitte und nimmt Anstrengung und Befinden auf.
           <i>Analyse</i> zeigt Fitness-Verlauf, Umfang, Rekorde und mehr.</li>
         <li><b>Sichern.</b> Ab und zu unter <i>Einstellungen → Daten &amp; Datenschutz</i> eine Sicherung herunterladen.</li>
