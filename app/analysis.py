@@ -381,21 +381,23 @@ def ef_series(activities: list[dict], today: date, ftp=0, threshold_pace: float 
     return out
 
 
-def zone_weeks(activities: list[dict], today: date, weeks: int = 8) -> list[dict]:
-    """Sekunden in Pulszone 1–5 pro Woche (Ausdauersportarten), älteste Woche zuerst."""
+def zone_weeks(activities: list[dict], today: date, hard_ids: set[str] = frozenset(), weeks: int = 8) -> list[dict]:
+    """Sekunden in Zone 1–5 pro Woche (Ausdauersportarten) und harte von allen Einheiten, älteste Woche zuerst."""
     first = monday(today) - timedelta(weeks=weeks - 1)
     out = []
     for i in range(weeks):
         start = first + timedelta(weeks=i)
         end = (start + timedelta(days=6)).isoformat()
         zones = [0] * 5
-        for a in activities:
+        week = [a for a in activities if a["sport"] in ENDURANCE_SPORTS and start.isoformat() <= a["date"] <= end]
+        for a in week:
             z = (a.get("metrics") or {}).get("hr_zones")
-            if z and a["sport"] in ENDURANCE_SPORTS and start.isoformat() <= a["date"] <= end:
+            if z:
                 zones = [x + y for x, y in zip(zones, z)]
         total = sum(zones)
         out.append({"week_start": start.isoformat(), "zones": zones,
-                    "low_pct": round((zones[0] + zones[1]) / total * 100) if total else None})
+                    "low_pct": round((zones[0] + zones[1]) / total * 100) if total else None,
+                    "sessions": len(week), "hard": sum(a["id"] in hard_ids for a in week)})
     return out
 
 

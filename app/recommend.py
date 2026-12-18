@@ -105,8 +105,9 @@ def _downgrade(kind: str) -> str:
 
 
 def analyze(series: list[dict], activities: list[dict], wellness: dict, settings: dict, today: date,
-            fb: dict | None = None, races: list[dict] | None = None) -> dict:
-    """Zustand, aktueller Block, Warnhinweise. `fb` = Ergebnis von feedback.evaluate()."""
+            fb: dict | None = None, races: list[dict] | None = None, hard_ids: set[str] = frozenset()) -> dict:
+    """Zustand, aktueller Block, Warnhinweise. `fb` = Ergebnis von feedback.evaluate(), `hard_ids` = harte Einheiten
+    (volume.hard_ids)."""
     current = series[-1] if series else {"ctl": 0, "atl": 0, "tsb": 0}
     week_ago = series[-8] if len(series) >= 8 else (series[0] if series else current)
     ramp = round(current["ctl"] - week_ago["ctl"], 1)
@@ -143,24 +144,26 @@ def analyze(series: list[dict], activities: list[dict], wellness: dict, settings
 
     recent = [a for a in activities if a["date"] >= (today - timedelta(days=28)).isoformat()
               and a["sport"] in ENDURANCE]
-    # 80/20: bevorzugt echte Zeit in Pulszonen (Z1–2 locker, Z3–5 intensiv), sonst grob über die Intensität
+    # 80/20 nach Einheiten (Session-Goal), dazu die Zeit in Z3–5 (Zonen, sonst grob über die Intensität) zur Info
     zones = [(a.get("metrics") or {}).get("hr_zones") for a in recent]
     zone_time = [sum(z) for z in zones if z]
     if sum(zone_time) > 3600 * 4:
         total_time = sum(zone_time)
         hard_time = sum(sum(z[2:]) for z in zones if z)
-        basis = "Pulszonen"
+        basis = "Zonen"
     else:
         total_time = sum(a["duration"] or 0 for a in recent)
         hard_time = sum(a["duration"] or 0 for a in recent if _activity_if(a) >= 0.85)
         basis = "geschätzt"
     if total_time > 3600 * 4:
-        share = round(hard_time / total_time * 100)
-        if share > 25:
-            warnings.append(f"{share} % der Ausdauerzeit (28 Tage, {basis}) war intensiv (Z3–5). "
-                            "Ziel ~20 % intensiv / 80 % locker.")
+        hard_count = sum(a.get("id") in hard_ids for a in recent)
+        share = round(hard_count / len(recent) * 100)
+        text = (f"{hard_count} von {len(recent)} Ausdauereinheiten hart ({share} %), nach Zeit "
+                f"{round(hard_time / total_time * 100)} % in Z3–5 (28 Tage, {basis})")
+        if share > 35:  # 3 Intervalltage je Belastungswoche (mit Entlastung ~30 %) sind noch kein Alarm
+            warnings.append(f"Viele harte Einheiten: {text}. Richtwert etwa 20 % der Einheiten.")
         else:
-            hints.append(f"Intensitätsverteilung ok: {share} % intensiv / {100 - share} % locker (28 Tage, {basis}).")
+            hints.append(f"Intensität: {text}.")
     if not activities:
         hints.append("Noch keine Aktivitäten importiert – Empfehlungen basieren nur auf Planung.")
     if week["heat"]:

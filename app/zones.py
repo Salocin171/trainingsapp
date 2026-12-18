@@ -362,6 +362,64 @@ def heart(inputs: dict) -> dict | None:
     return {**out, "zone2": zone2}
 
 
+# --- Eigene Pulszonen und FTP-Tests aus dem Verlauf einer Einheit ---------------------------------------------------
+
+HR_LTHR_KEY = {"ride": "lthr_ride", "run": "lthr_run", "swim": "lthr_run", "row": "lthr_row"}  # wie lthr_for
+POWER_BESTS = (60, 180, 720, 1200)  # Sekunden: was die FTP-Tests brauchen
+MAX_GAP = 30  # s – Garmin liefert höchstens 2000 Punkte; größere Lücken sind keine Bewegungszeit
+
+
+def stream_stats(stream: dict | None) -> dict:
+    """Verlauf → {"hr": {bpm: Sekunden}, "power": {Sekunden: beste Ø Watt}}. Klein genug zum Speichern; aus "hr"
+    rechnet die App die Pulszonen mit der jeweils aktuellen LTHR (hr_zone_seconds)."""
+    t = (stream or {}).get("t") or []
+    gaps = [max(0, min(round(t[i + 1]) - round(t[i]), MAX_GAP)) for i in range(len(t) - 1)] + [0]
+    hist: dict[str, int] = {}
+    for value, n in zip((stream or {}).get("hr") or [], gaps):
+        if value and n:
+            hist[str(round(value))] = hist.get(str(round(value)), 0) + n
+    per_second = [w or 0 for w, n in zip((stream or {}).get("power") or [], gaps) for _ in range(n)]
+    bests = {}
+    for d in POWER_BESTS:
+        if len(per_second) >= d and any(per_second):
+            total = best = sum(per_second[:d])
+            for i in range(d, len(per_second)):
+                total += per_second[i] - per_second[i - d]
+                best = max(best, total)
+            bests[str(d)] = round(best / d)
+    return {"hr": hist, "power": bests}
+
+
+def hr_zone_seconds(hist: dict, lthr: float, sport: str) -> list[int]:
+    """Sekunden in Zone 1–5 nach Friel (% LTHR; Rad eigene Grenzen, sonst die vom Laufen)."""
+    lows = [bpm(lthr, pct) for _, pct in FRIEL_HR["ride" if sport == "ride" else "run"][1:]]
+    zones = [0] * 5
+    for value, seconds in hist.items():
+        zones[sum(int(value) >= low for low in lows)] += seconds
+    return zones
+
+
+# Schwimmen nach Tempo statt Puls (am Handgelenk unter Wasser ungenau): % des CSS-Tempos, ab dem Zone 2 … 5 beginnt.
+# Zone 3 ab 90 % und Zone 4 ab 98 % wie bei geplanten Schritten (volume.INTENSITY_LIMITS).
+SWIM_ZONE_FROM = (80, 90, 98, 103)
+
+
+def swim_laps(laps: list[dict] | None) -> list[list]:
+    """Runden → [[Sekunden, m/s | None]] ohne Pausen. None = andere Schwimmart oder Technik (Tempo nicht mit der
+    Kraul-CSS vergleichbar, zählt als locker)."""
+    return [[round(l.get("duration") or 0), l.get("speed") if l.get("stroke") in (None, "Kraul") else None]
+            for l in laps or [] if l.get("distance")]
+
+
+def swim_zone_seconds(laps: list[list], css: float) -> list[int]:
+    """Sekunden in Zone 1–5 aus Runden-Tempo im Verhältnis zur CSS (Sekunden je 100 m)."""
+    zones = [0] * 5
+    for seconds, speed in laps:
+        # speed * css = Tempo in % der CSS-Geschwindigkeit (100 m / css)
+        zones[sum(speed * css >= low for low in SWIM_ZONE_FROM) if speed else 1] += seconds
+    return zones
+
+
 # --- VO2max -----------------------------------------------------------------------------------------------------------
 
 # Schätzfehler je Methode (± relativ). Feldtests liegen typischerweise bei 6–8 % (FRIEND bei trainierten Radsportlern

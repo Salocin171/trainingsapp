@@ -112,9 +112,10 @@ mit echten Werten, noch Geplantes geschätzt, verpasste Workouts werden nur gez�
 - **Je Sport**: Schwimmen und Laufen in km, sonst Stunden; Einheiten, davon erledigt, längste Einheit. Die Strecke
   geplanter Workouts kommt aus dem Namen („8–10 km“ → 9 km), sonst aus den Schritten (Tempo = Schwelle bzw. CSS ÷
   Intensität) – geschätzte Werte stehen mit „≈“.
-- **Ausdauer gegen Soll** der Woche (Schwimmen + Rad + Laufen), **Intensität** locker / mittel / hart (erledigt aus den
-  Pulszonen, geplant aus den Schritten; Grenzen Rad/Laufen 76 % und 88 %, Schwimmen 85 % und 98 % der CSS),
-  **harte Einheiten** (mindestens 10 min über der Hart-Grenze), **Form am Ende der Woche** inklusive der geplanten
+- **Ausdauer gegen Soll** der Woche (Schwimmen + Rad + Laufen), **Intensität** locker / mittel / hart (erledigt: Rad/Laufen nach
+  Puls, Schwimmen nach Tempo; geplant aus den Schritten; Grenzen Rad/Laufen 76 % und 88 %, Schwimmen 90 % und 98 % der CSS),
+  **harte Einheiten** als „x von y · z %“ (wie geplant ausgeführt zählt der Plan, sonst die Messung; hart = mindestens
+  10 min über der Hart-Grenze), **Form am Ende der Woche** inklusive der geplanten
   Workouts.
 
 ## Abschnitte einer Einheit (Klick auf eine Aktivität)
@@ -221,7 +222,13 @@ Danach: …“, gelten dessen Zahlen. Regeln in [`app/nutrition.py`](../app/nutr
     FTP-/VO2max-Verlauf (6 h zwischengespeichert, „↻ Garmin“ lädt neu).
   - *Leistungskurve* 90 vs. 365 Tage mit FTP-Schätzungen (95 % von 20 min, Critical Power, 60 min).
   - *Effizienz*: Watt bzw. Tempo bei gleichem Puls (Referenzpuls) lockerer Einheiten mit 28-Tage-Trend.
-  - *Zonen*: Zeit in Pulszonen pro Woche und Anteil locker (80/20).
+  - *Zonen*: Zeit je Zone pro Woche, Anteil locker und harte/alle Einheiten (80/20 meint meist den Anteil harter
+    Einheiten, Richtwert etwa 20 %; der Zeitanteil fällt lockerer aus). Schwimmen wird nach dem Runden-Tempo im
+    Verhältnis zur CSS gerechnet (nur Kraul; andere Schwimmarten und Technik zählen als locker), weil der Puls am
+    Handgelenk unter Wasser ungenau ist. Die übrigen Zonen rechnet die App selbst aus der eigenen
+    LTHR (Friel; Schwimmen ohne geladene Runden mit der LTHR vom Laufen): Beim Garmin-Import lädt sie den Verlauf jeder Einheit (bis
+    365 Tage zurück, höchstens 20 s je Import) und merkt sich nur Sekunden je Pulsschlag und die besten Watt. Eine neue
+    LTHR gilt damit auch rückwirkend; ohne geladenen Verlauf bleiben die Zonen der Uhr.
   - *Renntag*: Zielwerte, Zeiten und Verpflegung je Disziplin (Annahmen in `RACE_DEFAULTS`,
     [`app/static/js/raceday.js`](../app/static/js/raceday.js)).
 

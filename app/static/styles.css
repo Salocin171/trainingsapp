@@ -269,6 +269,8 @@ dialog.wide { width: min(1000px, 96vw); }
 .chart-legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin: 4px 0; flex-wrap: wrap; }
 .chart-legend i { display: inline-block; width: 12px; height: 4px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
 .zchart { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; height: 240px; align-items: end; margin-top: 8px; }
+.zweek > :not(.zstack) { white-space: nowrap; }
+@media (max-width: 560px) { .zchart { gap: 4px; } .zweek > :not(.zstack) { font-size: 11px; } }
 .zweek { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; }
 .zstack { width: 70%; display: flex; flex-direction: column; gap: 2px; border-radius: 4px 4px 0 0; overflow: hidden; }
 .zstack span { min-height: 2px; }

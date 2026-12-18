@@ -280,8 +280,11 @@ def recommendations(horizon: int) -> dict:
     recent_workouts = db.list_workouts((today - timedelta(days=21)).isoformat(), today.isoformat())
     fb = feedback.evaluate(feedback.entries(recent_workouts, activities), state["ctl"] - state["atl"], today)
     races = db.list_races()
+    month_ago = (today - timedelta(days=28)).isoformat()
+    hard = volume.hard_ids([a for a in activities if a["date"] >= month_ago],
+                           db.list_workouts(month_ago, today.isoformat()), today, settings)
     return {
-        "status": recommend.analyze(full_series, activities, wellness, settings, today, fb, races),
+        "status": recommend.analyze(full_series, activities, wellness, settings, today, fb, races, hard),
         # Vorschläge abgeschaltet (Einstellung "suggestions"): Zustand, Block und Warnungen bleiben
         "days": recommend.plan_days(settings, today, state, workouts, activities, wellness, horizon, fb, races)
         if settings.get("suggestions", True) else [],
@@ -434,7 +437,62 @@ def import_activities(source: str, days: int) -> dict:
             db.upsert_wellness(today, TARGETS["garmin"].import_wellness(today))
     except Exception as e:  # noqa: BLE001
         raise ExternalError(f"Import fehlgeschlagen: {e}") from e
+    if source == "garmin":
+        fill_stream_stats()
     return {"imported": count, "withheld": sum(not duplicates.twin(a, known) for a in withheld)}
+
+
+STREAM_DAYS = 365          # so weit zurück lädt die App Verläufe (eigene Pulszonen, FTP-Tests)
+STREAM_FETCH_SECONDS = 20  # je Import höchstens so lange; der Rest kommt beim nächsten Import
+
+
+def _swim_laps(activity: dict) -> list[list]:
+    """Runden einer Schwimmeinheit (Zwischenspeicher laps:<id> wie im Aktivitätsdialog, sonst von Garmin)."""
+    key = f"laps:{activity['id']}"
+    data = (db.get_cache(key) or (None, {}))[1]
+    if "laps" not in data:
+        data["laps"] = TARGETS["garmin"].import_laps(activity["id"].partition(":")[2], "swim")
+        db.set_cache(key, datetime.now().isoformat(timespec="minutes"), data)
+    return zones.swim_laps(data["laps"])
+
+
+def _load_stream_stats(activity: dict) -> dict:
+    key = f"stream:{activity['id']}"
+    cached = db.get_cache(key)
+    stats = cached[1] if cached else zones.stream_stats(TARGETS["garmin"].import_stream(activity["id"].partition(":")[2]))
+    if activity["sport"] == "swim":
+        stats["swim"] = _swim_laps(activity)
+    db.set_cache(key, datetime.now().isoformat(timespec="minutes"), stats)
+    return stats
+
+
+def fill_stream_stats(seconds: float = STREAM_FETCH_SECONDS) -> int:
+    """Verläufe der Garmin-Einheiten laden, neueste zuerst → Puls je Schlag (eigene Pulszonen) und beste Watt
+    (FTP-Tests). Gespeichert wird nur die kleine Zusammenfassung (zones.stream_stats)."""
+    if not TARGETS["garmin"].is_connected():
+        return 0
+    today = date.today()
+    known = db.cache_entries("stream:")
+
+    def missing(a: dict) -> bool:  # Verlauf fehlt, oder beim Schwimmen die Runden (kamen später dazu)
+        entry = known.get(f"stream:{a['id']}")
+        return entry is None or a["sport"] == "swim" and "swim" not in entry
+
+    todo = [a for a in reversed(db.list_activities((today - timedelta(days=STREAM_DAYS)).isoformat(), today.isoformat()))
+            if a["id"].startswith("garmin:") and a["sport"] in zones.HR_LTHR_KEY and missing(a)]
+    deadline, done, failures = time.monotonic() + seconds, 0, 0
+    for a in todo:
+        if time.monotonic() > deadline or failures == 3:  # 3× nacheinander: Garmin bremst, beim nächsten Import weiter
+            break
+        try:
+            _load_stream_stats(a)
+        except Exception:  # noqa: BLE001 – eine kaputte Einheit hält die älteren nicht auf
+            failures += 1
+            continue
+        done, failures = done + 1, 0
+    return done
+
+
 
 
 def import_file(filename: str, data: bytes, sport: str = "") -> dict:
@@ -668,7 +726,8 @@ def analysis_data(refresh: bool) -> dict:
     return {
         "efficiency": analysis.ef_series(activities, today, ftp_history if len(ftp_history) > 1 else ftp,
                                          settings.get("threshold_pace") or 0, _drifts(activities)),
-        "zones": analysis.zone_weeks(activities, today),
+        "zones": analysis.zone_weeks(activities, today, volume.hard_ids(
+            activities, db.list_workouts("0000-01-01", today.isoformat()), today, settings)),
         "power_curve": analysis.power_curve(activities, today, ftp),
         "garmin": garmin_metrics, "garmin_at": fetched_at, "garmin_error": garmin_error,
         **long_term(today, settings, all_activities),

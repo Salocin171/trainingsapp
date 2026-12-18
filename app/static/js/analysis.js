@@ -150,13 +150,20 @@ function zonesTab(d) {
     return `<div class="zweek">
       <div class="zstack" style="height:${(total / max) * 100}%">${w.zones.map((z, i) => z ? `<span style="flex:${z};background:${ZONE_COLORS[i]}"
         title="KW ${isoWeek(w.week_start)} · Zone ${i + 1}: ${fmtMin(z)}"></span>` : "").reverse().join("")}</div>
-      <b class="small">${w.low_pct != null ? `${w.low_pct} %` : "–"}</b>
+      <b class="small" title="Zeit locker (Zone 1–2)">${w.low_pct != null ? `${w.low_pct} %` : "–"}</b>
+      <span class="small" title="Harte von allen Einheiten">${w.sessions ? `${w.hard}/${w.sessions}` : "–"}</span>
       <span class="muted small">KW ${isoWeek(w.week_start)}</span></div>`;
   }).join("");
-  return `<p class="muted small">Zeit in Pulszonen (Schwimmen, Rad, Laufen) pro Woche. Die Zahl unter jedem Balken ist der
-      Anteil locker (Zone 1–2). Für Ironman-Vorbereitung sind ~80 % locker ein guter Richtwert.</p>
-    <div class="chart-legend">${ZONE_COLORS.map((c, i) => `<span><i style="background:${c}"></i>Zone ${i + 1}</span>`).join("")}</div>
-    <div class="zchart">${bars}</div>`;
+  const last = d.zones.slice(-4), sum = (key) => last.reduce((s, w) => s + w[key], 0);
+  const share = sum("sessions") ? `<p><b>Letzte 4 Wochen: ${sum("hard")} von ${sum("sessions")} Einheiten hart
+      (${Math.round((sum("hard") / sum("sessions")) * 100)} %)</b> – Richtwert etwa 20 %.</p>` : "";
+  return `${share}<div class="chart-legend">${ZONE_COLORS.map((c, i) => `<span><i style="background:${c}"></i>Zone ${i + 1}</span>`).join("")}</div>
+    <div class="zchart">${bars}</div>
+    <p class="muted small">Unter jedem Balken: Zeit locker (Zone 1–2) und harte / alle Einheiten.</p>
+    <details class="muted small"><summary>Wie wird gerechnet?</summary><p>Rad und Laufen nach Puls und deiner LTHR, Schwimmen
+      nach Tempo und CSS; ohne geladenen Verlauf nach den Zonen der Uhr. Hart ist eine Einheit, wenn sie so geplant und
+      ausgeführt war, sonst nach der Messung. Der Zeitanteil fällt lockerer aus als der Anteil der Einheiten, weil
+      Einfahren und Pausen mitzählen.</p></details>`;
 }
 
 export function bindAnalysis() {

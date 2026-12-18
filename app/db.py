@@ -325,15 +325,39 @@ def list_activities(start: str, end: str) -> list[dict]:
             "SELECT a.*, f.data AS feedback FROM activities a LEFT JOIN feedback f ON f.activity_id = a.id "
             "WHERE a.date >= ? AND a.date <= ? ORDER BY a.date", (start, end)
         ).fetchall()
-    return [{**dict(r), "metrics": json.loads(r["metrics"] or "{}"), "feedback": json.loads(r["feedback"] or "{}")}
-            for r in rows]
+    return _own_hr_zones([{**dict(r), "metrics": json.loads(r["metrics"] or "{}"),
+                           "feedback": json.loads(r["feedback"] or "{}")} for r in rows])
+
+
+def _own_hr_zones(activities: list[dict]) -> list[dict]:
+    """Zonen nach den eigenen Schwellen statt der Zonen der Uhr: Rad/Laufen/Rudern nach Puls (LTHR, Friel),
+    Schwimmen nach Runden-Tempo (CSS). Nur für Einheiten, deren Verlauf schon geladen ist (Zwischenspeicher
+    stream:<id>, siehe services.fill_stream_stats)."""
+    from .zones import HR_LTHR_KEY, hr_zone_seconds, swim_zone_seconds  # spät: zones → templates → … soll db nicht beim Import laden
+
+    if not activities:
+        return activities
+    stats = cache_entries("stream:")
+    settings = get_settings()
+    for a in activities:
+        entry = stats.get(f"stream:{a['id']}") or {}
+        hist = entry.get("hr")
+        lthr = settings.get(HR_LTHR_KEY.get(a["sport"], ""))
+        if a["sport"] == "swim" and entry.get("swim") and settings.get("css"):
+            a["metrics"]["hr_zones"] = swim_zone_seconds(entry["swim"], float(settings["css"]))
+        elif hist and lthr:
+            a["metrics"]["hr_zones"] = hr_zone_seconds(hist, float(lthr), a["sport"])
+    return activities
 
 
 def get_activity(activity_id: str) -> dict | None:
     with connect() as c:
         r = c.execute("SELECT a.*, f.data AS feedback FROM activities a LEFT JOIN feedback f ON f.activity_id = a.id "
                       "WHERE a.id = ?", (activity_id,)).fetchone()
-    return {**dict(r), "metrics": json.loads(r["metrics"] or "{}"), "feedback": json.loads(r["feedback"] or "{}")} if r else None
+    if not r:
+        return None
+    return _own_hr_zones([{**dict(r), "metrics": json.loads(r["metrics"] or "{}"),
+                           "feedback": json.loads(r["feedback"] or "{}")}])[0]
 
 
 def delete_activity(activity_id: str) -> bool:
@@ -433,6 +457,13 @@ def get_cache(key: str) -> tuple[str, object] | None:
     with connect() as c:
         row = c.execute("SELECT fetched_at, data FROM cache WHERE key = ?", (key,)).fetchone()
     return (row["fetched_at"], json.loads(row["data"])) if row else None
+
+
+def cache_entries(prefix: str) -> dict:
+    """Alle Einträge des Zwischenspeichers, deren Schlüssel mit prefix beginnt → {Schlüssel: Daten}."""
+    with connect() as c:
+        rows = c.execute("SELECT key, data FROM cache WHERE key >= ? AND key < ?", (prefix, prefix + "\uffff")).fetchall()
+    return {r["key"]: json.loads(r["data"]) for r in rows}
 
 
 def set_cache(key: str, fetched_at: str, data) -> None:

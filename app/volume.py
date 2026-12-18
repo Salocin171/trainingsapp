@@ -10,7 +10,7 @@ Strecke geplanter Workouts zusätzlich aus Name bzw. Tempo-Zielen.
 from calendar import monthrange
 from datetime import date, timedelta
 
-from . import periodization
+from . import compliance, periodization
 from .feedback import activity_intensity
 from .load import form_label
 from .templates import ENDURANCE_SPORTS, is_hard
@@ -105,7 +105,7 @@ def goal_progress(goal: dict, activities: list[dict], workouts: list[dict], toda
 
 # Grenzen in % der Schwelle: (locker unter, hart ab). Dazwischen Zone 3 (mittel).
 # Schwimmen in % der CSS-Geschwindigkeit – ruhige Bahnen liegen schon bei 85–95 %, hart ist erst CSS-Tempo.
-INTENSITY_LIMITS = {"swim": (85, 98)}
+INTENSITY_LIMITS = {"swim": (90, 98)}  # Grundlage der Vorlagen (bis 88 % CSS) bleibt locker
 DEFAULT_LIMITS = (76, 88)   # Rad/Laufen; 88 % wie compliance.HARD_PCT (Sweet Spot zählt als hart)
 HARD_MIN_SECONDS = 600      # so viel Zeit über der Hart-Grenze macht eine Einheit zur harten Einheit
 EASY_STEPS = ("warmup", "cooldown", "recovery")
@@ -151,6 +151,20 @@ def _workout_item(w: dict, settings: dict, done: bool) -> dict:
             "intensity": intensity}
 
 
+def hard_ids(activities: list[dict], workouts: list[dict], today: date, settings: dict) -> set[str]:
+    """IDs der harten Einheiten nach dem Zweck (Session-Goal): wie geplant ausgeführt zählt der Plan – der Puls hinkt
+    bei Intervallen hinterher –, ohne Plan oder bei anderer Ausführung die Messung."""
+    _, _, links = compliance.evaluate(workouts, activities, today, settings)
+    planned = {w["id"]: is_hard(w.get("template", "")) or _intensity_from_steps(w)[1] >= HARD_MIN_SECONDS
+               for w in workouts}
+    out = set()
+    for a in activities:
+        link = links.get(a["id"])
+        if planned[link["workout_id"]] if link and link["match"] == "same" else _activity_item(a)["hard"]:
+            out.add(a["id"])
+    return out
+
+
 def _load_end(load: dict | None) -> dict | None:
     """Fitness, Ermüdung und Form nach dem letzten Tag der Woche (Form = CTL − ATL, gerundet wie angezeigt)."""
     if not load:
@@ -168,7 +182,9 @@ def week_summary(settings: dict, monday: date, activities: list[dict], workouts:
     days = [(monday + timedelta(days=i)).isoformat() for i in range(7)]
     in_week = lambda d: days[0] <= d <= days[-1]  # noqa: E731
     imported = {(a["date"], a.get("sport")) for a in activities}
-    items = [_activity_item(a) for a in activities if in_week(a["date"])]
+    done = [a for a in activities if in_week(a["date"])]
+    hard = hard_ids(done, [w for w in workouts if in_week(w["date"])], today, settings)
+    items = [{**_activity_item(a), "hard": a["id"] in hard} for a in done]
     missed: dict[str, int] = {}  # Tag → verpasste Workouts
     for w in workouts:
         if not in_week(w["date"]):
@@ -228,6 +244,7 @@ def week_summary(settings: dict, monday: date, activities: list[dict], workouts:
             "endurance_done_seconds": sum(it["seconds"] for it in endurance if it["done"]),
             "tss": round(sum(it["tss"] for it in items)), "done_tss": round(sum(it["tss"] for it in items if it["done"])),
             "sessions": len(items), "done_sessions": sum(it["done"] for it in items), "missed": sum(missed.values()),
+            "endurance_sessions": len(endurance),
             "rest_days": sum(1 for d in day_list if not d["sessions"] and not d["missed"]),
         },
         "intensity": intensity,
