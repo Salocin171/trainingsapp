@@ -39,7 +39,7 @@ server = MCPServer(
         "Persönliche Trainingsapp für Triathlon, Laufen, Rad und Rudern (Schwerpunkt: main_sport in den Einstellungen; "
         "Vorbereitung auf das Saisonziel oder allgemeine Fitness ohne Wettkampf). Daten: geplante Workouts, importierte "
         "Aktivitäten (Garmin, intervals.icu, Dateien, von Hand), Belastung (CTL/ATL/TSB), Periodisierung bis zum "
-        "Wettkampf, Vorschläge mit Begründung. Sportarten: swim, ride, run, row (Rudern), strength (Stabi), mobility "
+        "Wettkampf, Vorschläge mit Begründung. Sportarten: swim, bike, run, row (Rudern), strength (Stabi), mobility "
         "(Dehnen/Yoga). Intensitäten in % von FTP (Rad), Schwellentempo (Laufen), CSS (Schwimmen) bzw. "
         "Schwellentempo pro 500 m (Rudern). Vor Änderungen am Plan zuerst get_status und get_calendar lesen. "
         "Workouts nur an Geräte senden (send_to), wenn der Nutzer das möchte."
@@ -52,7 +52,19 @@ class AppNotRunning(ToolError):
     pass
 
 
+def _rename_sport(data, old: str, new: str):
+    """Radfahren heißt in der App "ride", für Claude "bike": als Wert von sport/main_sport und als Schlüssel je Sport."""
+    if isinstance(data, list):
+        return [_rename_sport(x, old, new) for x in data]
+    if not isinstance(data, dict):
+        return data
+    return {new if k == old else k: new if k in ("sport", "main_sport") and v == old else _rename_sport(v, old, new)
+            for k, v in data.items()}
+
+
 def _api(method: str, path: str, text: bool = False, **kwargs):
+    if "json" in kwargs:
+        kwargs["json"] = _rename_sport(kwargs["json"], "bike", "ride")
     try:
         r = httpx.request(method, BASE + path, timeout=120, **kwargs)
     except httpx.ConnectError:
@@ -63,7 +75,7 @@ def _api(method: str, path: str, text: bool = False, **kwargs):
         except ValueError:
             detail = r.text
         raise ToolError(f"{method} {path} → {r.status_code}: {detail}")
-    return r.text if text else r.json()
+    return r.text if text else _rename_sport(r.json(), "ride", "bike")
 
 
 def _minutes(seconds) -> int:
@@ -232,24 +244,24 @@ def _long_term(d: dict) -> dict:
 
 @server.tool(annotations=READ)
 def estimate_zones(run_results: list[dict] | None = None, swim_results: list[dict] | None = None,
-                   row_results: list[dict] | None = None, ride: dict | None = None, hr: dict | None = None,
+                   row_results: list[dict] | None = None, bike: dict | None = None, hr: dict | None = None,
                    vo2: dict | None = None) -> dict:
     """Schwellen und Zone 2 aus Wettkampf-/Testergebnissen schätzen (ändert nichts).
     *_results: [{"meters": 10000, "seconds": 2580, "off"?: true = nicht mitrechnen}, …] – Laufen (Daniels-VDOT + persönliche Riegel-Kurve → Schwellentempo
     s/km), Schwimmen (CSS s/100 m, z. B. 400 m und 200 m), Rudern (Paul's Law → Schwelle s/500 m).
-    ride: {"ftp"?, "p20"? (Ø W 20-min-Test), "ramp"? (beste Minute Rampentest), "cp_short"/"cp_short_min",
+    bike: {"ftp"?, "p20"? (Ø W 20-min-Test), "ramp"? (beste Minute Rampentest), "cp_short"/"cp_short_min",
     "cp_long"/"cp_long_min"} – dazu automatisch die eigene Leistungskurve. hr: {"max_hr", "lthr_run", "lthr_ride"}.
     vo2: {"sex"? (m|f, nur Rudern), "weight"? kg, "rest_hr"?, "cooper_m"? (Strecke 12 min), "p5"? (W 5 min)} →
-    VO2max je Sportart (run/ride/row) aus mehreren Formeln; result.value = Wert, bei dem die meisten übereinstimmen.
+    VO2max je Sportart (run/bike/row) aus mehreren Formeln; result.value = Wert, bei dem die meisten übereinstimmen.
     Übernehmen in die Einstellungen mit update_settings (threshold_pace, ftp, css, row_pace)."""
     body = {"run": {"results": run_results or []}, "swim": {"results": swim_results or []},
-            "row": {"results": row_results or []}, "ride": ride or {}, "hr": hr or {}, "vo2": vo2 or {}, "save": False}
+            "row": {"results": row_results or []}, "bike": bike or {}, "hr": hr or {}, "vo2": vo2 or {}, "save": False}
     return _api("POST", "/api/zones", json=body)
 
 
 @server.tool(annotations=READ)
 def get_settings() -> dict:
-    """Einstellungen: main_sport (triathlon|run|ride|row), Schwellen (ftp, lthr_run, lthr_ride, lthr_row,
+    """Einstellungen: main_sport (triathlon|run|bike|row), Schwellen (ftp, lthr_run, lthr_ride, lthr_row,
     threshold_pace s/km, css s/100 m, row_pace s/500 m, max_hr, weight), Wettkampf (goal_name, goal_date, race_type;
     ohne goal_date = allgemeine Fitness), week_hours (+ Verlauf week_hours_history), recovery_every, target_ctl,
     week_pattern, auto_sync, suggestions (Vorschläge an/aus), heat_training."""
@@ -283,6 +295,7 @@ def create_workout(date: str, sport: str, name: str = "", description: str = "",
                    send_to: list[str] | None = None) -> dict:
     """Workout anlegen. Entweder `steps` oder `template` + `minutes`.
 
+    sport: swim | bike | run | row | strength (Kraft/Stabi) | mobility (Dehnen/Yoga) | other.
     steps – Kurzform (spart Tokens): "w15@50-75, 4x(i8@97-102, r4@50-55), c10@50-65" (w/i/r/s/c = warmup/interval/
             recovery/steady/cooldown, Zahl = Minuten, Suffix s = Sekunden, @von-bis in %) oder als Liste
             [{"kind": "warmup", "minutes": 10, "low": 65, "high": 75}, {"repeat": 4, "steps": [...]}].
@@ -471,7 +484,7 @@ SETTABLE = {"ftp", "lthr_run", "lthr_ride", "lthr_row", "max_hr", "threshold_pac
 def update_settings(values: dict) -> dict:
     """Einstellungen ändern, z. B. {"week_hours": 10, "target_ctl": 105} oder {"css": 86}.
     Erlaubt: ftp, lthr_run, lthr_ride, lthr_row, max_hr, threshold_pace (s/km), css (s/100 m), row_pace (s/500 m),
-    main_sport (triathlon|run|ride|row), suggestions (bool), heat_training (bool), weight, sweat_rate (l/h), goal_name,
+    main_sport (triathlon|run|bike|row), suggestions (bool), heat_training (bool), weight, sweat_rate (l/h), goal_name,
     goal_date ("" = ohne Wettkampf), race_type (Schlüssel wie bei add_race), week_hours (gilt ab der laufenden Woche, frühere Wochen behalten ihr Soll),
     week_hours_history ([{"start": Montag | "" = von Anfang an, "hours": h}] – Wochenstunden früherer Wochen korrigieren), recovery_every, cycle_start (Montag der 1. Belastungswoche, "" = vom
     Wettkampf rückwärts), taper_weeks (0 = Standard), target_ctl, week_pattern, auto_sync (garmin, intervals, zwift,

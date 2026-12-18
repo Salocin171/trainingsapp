@@ -35,7 +35,7 @@ def test_plan_import_days_dates_and_errors():
     assert workouts[1]["steps"] == [step("steady", 30, 80, 80)]
     for bad, message in [
         ({"weeks": [{"days": {"xyz": []}}]}, "unbekannter Tag"),
-        ({"weeks": [{"days": {"mon": [{"sport": "rudern", "template": "endurance"}]}}]}, "unbekannter Sport"),
+        ({"weeks": [{"days": {"mon": [{"sport": "golf", "template": "endurance"}]}}]}, "unbekannter Sport"),
         ({"weeks": [{"days": {"mon": [{"sport": "run", "steps": [{"kind": "interval", "low": 90}]}]}}]}, "Dauer fehlt"),
         ({"weeks": []}, "Keine Workouts"),
     ]:
@@ -146,3 +146,12 @@ def test_plan_prompt_without_own_pattern_uses_free_times():
     own = plan_prompt.build({**SETTINGS, "week_pattern": {"mon": [{"sport": "run", "type": "easy"}]}}, date(2026, 11, 23),
                             1, [], default_pattern=db.DEFAULT_SETTINGS["week_pattern"])
     assert "Mein übliches Wochenmuster" in own and "Mo: Laufen locker" in own and "Wann ich trainieren kann" not in own
+
+
+def test_sport_names_are_understood():
+    from app import plan_import
+
+    for name, sport in (("bike", "ride"), ("Radfahren", "ride"), ("ride", "ride"), ("Running", "run"), ("yoga", "mobility")):
+        assert plan_import.build_workout({"sport": name, "steps": "s30"}, date(2026, 12, 7))["sport"] == sport
+    with pytest.raises(plan_import.PlanError, match="unbekannter Sport 'golf'.*bike"):
+        plan_import.build_workout({"sport": "golf", "steps": "s30"}, date(2026, 12, 7))

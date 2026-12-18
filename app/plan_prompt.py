@@ -98,6 +98,7 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
         lines.append(f"Fitness (CTL) aktuell {round(ctl)}{recent}")
 
     example = "ride" if main == "triathlon" else sports[0]  # Sportart der Beispiel-Einheit im Format
+    names = ["bike" if x == "ride" else x for x in sports]  # so heißt Radfahren nach außen
     lines += ["", "## Vorgaben der App je Woche (Soll = alle Einheiten zusammen, auch Kraft/Stabi und Mobility)"]
     end = start + timedelta(weeks=weeks, days=-1)
     for i in range(weeks):
@@ -152,8 +153,8 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
               "", "## JSON-Format (genau so)",
               f'{{"name":"Block ab {start:%d.%m.}","start":"{start.isoformat()}","weeks":[{{"week":1,"days":{{'
               '"tue":[W,W],"sat":[W]}}]}',
-              f'W = {{"sport":"{example}","name":"Schwelle 4x8","time":"07:00","steps":"{_example_steps(example)}"}}',
-              f'  oder {{"sport":"{sports[-1]}","template":"endurance","minutes":60,"name":"Grundlage locker"}}',
+              f'W = {{"sport":"{"bike" if example == "ride" else example}","name":"Schwelle 4x8","time":"07:00","steps":"{_example_steps(example)}"}}',
+              f'  oder {{"sport":"{names[-1]}","template":"endurance","minutes":60,"name":"Grundlage locker"}}',
               '  Kraft: {"sport":"strength","template":"stabi","minutes":40} · Mobility: {"sport":"mobility",'
               '"template":"mobility","minutes":25}',
               '  Kraft mit eigenen Übungen: zusätzlich "circuit":{"work":40,"rest":20,"rounds":3,"round_rest":60,'
@@ -161,7 +162,7 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
               '"garmin":"SQUAT/GOBLET_SQUAT","reps":10,"weight":12}]} (Sekunden; reps = Wiederholungen, weight in kg)',
               '- "garmin" nur mit diesen Kennungen (sonst weglassen, dann zählt der Name): '
               + ", ".join(exercises.COMMON) + ".",
-              f"- sport: {' | '.join(sports)} | strength | mobility. Tage: mon…sun. \"description\" (kurz) optional.",
+              f"- sport: {' | '.join(names)} | strength | mobility. Tage: mon…sun. \"description\" (kurz) optional.",
               "- steps (Kurzform): w=Einwärmen, i=Intervall, r=Erholung, s=Konstant, c=Ausfahren; Zahl = Minuten, "
               "mit s = Sekunden (r20s); @von-bis in %; 4x(…) = Wiederholung.",
               "- Schritt mit eigenem Ziel: hr / pace / power hinter die % (w15@70-80hr = Einwärmen nach % LTHR), "

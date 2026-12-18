@@ -13,10 +13,10 @@ Einstellungen „Automatisch senden“ aktiv ist. Ein vollständiges Beispiel li
   "weeks": [
     { "week": 1, "days": {
       "tue": [
-        { "sport": "ride", "name": "Schwelle 4x8", "time": "07:00",
+        { "sport": "bike", "name": "Schwelle 4x8", "time": "07:00",
           "steps": "w15@50-75, 4x(i8@97-102, r4@50-55), c10@50-65" },
         { "sport": "strength", "template": "stabi", "minutes": 40 } ],
-      "sat": [ { "sport": "ride", "template": "long", "minutes": 210 } ]
+      "sat": [ { "sport": "bike", "template": "long", "minutes": 210 } ]
     } }
   ]
 }
@@ -28,7 +28,7 @@ Einstellungen „Automatisch senden“ aktiv ist. Ein vollständiges Beispiel li
 | `weeks[].week` | Wochennummer ab 1 |
 | `weeks[].days` | `mon`…`sun` (auch `Mo`…`So`, `Montag`…), Wert = Liste von Workouts |
 | `workouts[]` | alternativ Workouts mit festem `date` (JJJJ-MM-TT) |
-| `sport` | `swim`, `ride`, `run`, `strength` (Stabi), `mobility` (Dehnen/Yoga), `other` |
+| `sport` | `swim`, `bike`, `run`, `row`, `strength` (Stabi), `mobility` (Dehnen/Yoga), `other` – auch `ride`, `Radfahren`, `running` … werden erkannt |
 | `target` | `power` (% FTP), `pace` (% Schwellentempo bzw. CSS), `hr` (% LTHR) – Standard je Sport; gilt für alle Schritte ohne eigenes Ziel |
 | `template` + `minutes` | Vorlage statt Schritten: `recovery`, `endurance`, `long`, `race_pace`, `tempo`, `sweetspot`, `threshold`, `vo2max`, `openers`, `brick`, `stabi`, `mobility` |
 | `name`, `description` | Name und Beschreibung (optional) |

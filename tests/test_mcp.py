@@ -15,13 +15,8 @@ def test_mcp_server_tools(tmp_path, monkeypatch):
     db.set_db_path(tmp_path / "mcp.db")
     client = TestClient(app)
 
-    def fake_api(method, path, text=False, **kwargs):
-        r = client.request(method, path, **kwargs)
-        if r.status_code >= 400:
-            raise RuntimeError(r.json().get("detail"))
-        return r.text if text else r.json()
-
-    monkeypatch.setattr(mcp_server, "_api", fake_api)
+    monkeypatch.setattr(mcp_server.httpx, "request", lambda method, url, timeout, **kwargs: client.request(
+        method, url.removeprefix(mcp_server.BASE), **kwargs))
     call = lambda name, args: json.loads(asyncio.run(mcp_server.server.call_tool(name, args)).content[0].text)  # noqa: E731
 
     from datetime import date
@@ -35,13 +30,15 @@ def test_mcp_server_tools(tmp_path, monkeypatch):
     tools = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
     assert {"get_status", "get_calendar", "create_workout", "import_plan", "set_activity_feedback"} <= tools
 
-    created = call("create_workout", {"date": "2027-03-02", "sport": "ride", "name": "Schwelle 4x8", "steps": [
+    created = call("create_workout", {"date": "2027-03-02", "sport": "bike", "name": "Schwelle 4x8", "steps": [
         {"kind": "warmup", "minutes": 15, "low": 50, "high": 75},
         {"repeat": 4, "steps": [{"kind": "interval", "minutes": 8, "low": 97, "high": 102},
                                 {"kind": "recovery", "minutes": 4, "low": 50, "high": 55}]}]})
     wid = created["workout"]["id"]
     assert created["workout"]["minutes"] == 15 + 4 * 12
+    assert created["workout"]["sport"] == "bike" and db.get_workout(wid)["sport"] == "ride"  # nur nach außen "bike"
     assert call("update_workout", {"workout_id": wid, "rpe": 7, "note": "zäh"})["workout"]["rpe"] == 7
+    assert db.get_workout(wid)["sport"] == "ride"  # gelesen als "bike", zurückgeschrieben als "ride"
     assert [w["id"] for w in call("get_calendar", {"start": "2027-03-01", "end": "2027-03-07"})["workouts"]] == [wid]
     assert call("create_workout", {"date": "2027-03-03", "sport": "swim", "template": "threshold", "minutes": 50})["workout"]["sport"] == "swim"
     call("update_workout", {"workout_id": wid, "circuit": {"rounds": 3, "exercises": ["Plank"]}})
@@ -53,11 +50,18 @@ def test_mcp_server_tools(tmp_path, monkeypatch):
         "tue": [{"sport": "ride", "name": "VO2", "time": "6:30", "steps": "w15@55-75, 5x(i4@110-118, r4@50), c10@50"}]}}]},
         "start": "2027-03-08"})
     assert preview["start"] == "2027-03-08" and preview["warnings"] == ["Woche 1 Mo, Workout 1: Feld 'pace' unbekannt – ignoriert"]
-    assert preview["weeks"]["KW 10"]["workouts"][1].startswith("03-09 ride 06:30 · VO2 65′")
+    assert preview["weeks"]["KW 10"]["workouts"][1].startswith("03-09 bike 06:30 · VO2 65′")
     res = call("import_plan", {"preview_id": preview["preview_id"]})  # Plan nicht erneut senden
     assert res["created"] == 2 and db.list_workouts("2027-03-09", "2027-03-09")[0]["name"] == "06:30 · VO2"
     with pytest.raises(Exception):  # dieselbe Vorschau ist nur einmal importierbar
         call("import_plan", {"preview_id": preview["preview_id"]})
+
+    pattern = {"mon": [{"type": "easy", "sport": "bike"}]}
+    changed = call("update_settings", {"values": {"main_sport": "bike", "week_pattern": pattern}})
+    assert changed["main_sport"] == "bike" and changed["week_pattern"]["mon"] == pattern["mon"]
+    assert db.get_settings()["main_sport"] == "ride" and db.get_settings()["week_pattern"]["mon"][0]["sport"] == "ride"
+    brief = asyncio.run(mcp_server.server.call_tool("get_plan_brief", {})).content[0].text
+    assert '"sport":"bike"' in brief and "ride" not in brief
     brief = asyncio.run(mcp_server.server.call_tool("get_plan_brief", {"start": "2027-03-15", "weeks": 2})).content[0].text
     assert "Woche 2 (ab 22.03.)" in brief and "w=Einwärmen" in brief
     short = call("create_workout", {"date": "2027-03-04", "sport": "run", "steps": "w10@70-80, 3x(i6@97-101, r2@65), c10@65",

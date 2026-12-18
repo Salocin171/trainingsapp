@@ -57,6 +57,13 @@ DAY_NAMES = {
     6: ("sun", "so", "sonntag", "sunday"),
 }
 DAY_INDEX = {name: i for i, names in DAY_NAMES.items() for name in names}
+# Andere Namen für die Sportarten – KIs und Menschen schreiben selten genau "ride"
+SPORT_ALIASES = {
+    "ride": ("bike", "biking", "cycling", "rad", "radfahren"), "run": ("running", "lauf", "laufen"),
+    "swim": ("swimming", "schwimmen"), "row": ("rowing", "rudern"),
+    "strength": ("gym", "kraft", "stabi"), "mobility": ("yoga", "dehnen", "stretching"),
+}
+SPORT_INDEX = {name: sport for sport in SPORTS for name in (sport, *SPORT_ALIASES.get(sport, ()))}
 # Bekannte Felder – alles andere wird in der Vorschau als Warnung gemeldet statt still verworfen
 PLAN_KEYS = {"name", "start", "weeks", "workouts", "description"}
 WEEK_KEYS = {"week", "days", "name", "description"}
@@ -283,9 +290,10 @@ def _workout(raw: dict, day: date, where: str, warnings: list | None = None) -> 
     if not isinstance(raw, dict):
         raise PlanError(f"{where}: Workout-Objekt erwartet")
     _unknown(raw, WORKOUT_KEYS, where, warnings)
-    sport = raw.get("sport", "ride")
-    if sport not in SPORTS:
-        raise PlanError(f"{where}: unbekannter Sport {sport!r} (erlaubt: {', '.join(SPORTS)})")
+    sport = SPORT_INDEX.get(str(raw.get("sport", "ride")).strip().lower())
+    if not sport:
+        raise PlanError(f"{where}: unbekannter Sport {raw['sport']!r} "
+                        f"(erlaubt: {', '.join(SPORTS).replace('ride', 'bike')})")
     if "steps" in raw:
         workout = {"sport": sport, "name": "Workout", "description": "", "template": "",
                    "target": templates.default_target(sport), "steps": parse_steps(raw["steps"], where)}
