@@ -113,6 +113,31 @@ def mobility(sport, minutes):
     return [step("steady", minutes, 0)]
 
 
+# FTP-Tests (nur Rad, feste Dauer). Abschnitte „so hart wie möglich“ ohne Ziel: eine Vorgabe auf der Uhr würde bremsen.
+def _test_start() -> list[dict]:
+    return [step("warmup", 15, 50, 65), repeat(3, step("interval", 1, 100, 110), step("recovery", 1, 50, 60))]
+
+
+def ftp_20(sport, minutes):
+    return _test_start() + [step("interval", 5, 0), step("recovery", 10, 45, 55), step("interval", 20, 0),
+                            step("cooldown", 10, 40, 55)]
+
+
+def ftp_ramp(sport, minutes):
+    return ([step("warmup", 10, 45, 55)] + [step("interval", 1, p) for p in range(50, 151, 6)]
+            + [step("cooldown", 10, 40, 50)])
+
+
+def ftp_cp(sport, minutes):
+    return _test_start() + [step("recovery", 5, 50, 55), step("interval", 3, 0), step("recovery", 30, 40, 55),
+                            step("interval", 12, 0), step("cooldown", 10, 40, 55)]
+
+
+def ftp_12(sport, minutes):
+    return [step("warmup", 10, 50, 65), step("interval", 1, 0), step("recovery", 20, 35, 45), step("interval", 12, 0),
+            step("cooldown", 10, 40, 55)]
+
+
 class Template(NamedTuple):
     name: str
     build: Callable[[str, int], list[dict]]
@@ -135,6 +160,10 @@ TEMPLATES = {
     "brick": Template("Koppellauf", brick, 10, 60, False, ("run",)),
     "stabi": Template("Stabi / Kraft", stabi, 20, 70, False, ("strength",)),
     "mobility": Template("Dehnen / Yoga", mobility, 10, 75, False, ("mobility",)),
+    "ftp_20": Template("FTP-Test 20 min", ftp_20, 66, 66, True, ("ride",)),
+    "ftp_ramp": Template("FTP-Rampentest", ftp_ramp, 37, 37, True, ("ride",)),
+    "ftp_cp": Template("FTP-Test 3 + 12 min", ftp_cp, 81, 81, True, ("ride",)),
+    "ftp_12": Template("FTP-Test 1 + 12 min", ftp_12, 53, 53, True, ("ride",)),
 }
 
 # Sinnvolle Dauer je Sport (überschreibt min/max der Vorlage)
@@ -160,6 +189,13 @@ DESCRIPTIONS = {
              f"{', '.join(STABI_EXERCISES)}.",
     "mobility": "Dehnen / Yoga: Hüftbeuger, Hamstrings, Waden, Brustwirbelsäule, Schultern. "
                 "Ruhig atmen, nichts erzwingen.",
+    "ftp_20": "Einfahren mit 3 × 1 min hoher Trittfrequenz, 5 min so hart wie möglich, 10 min locker, dann 20 min so "
+              "hart wie möglich – gleichmäßig einteilen. FTP = 95 % der 20 min.",
+    "ftp_ramp": "Jede Minute etwas mehr Watt, bis es nicht mehr geht – dann ausfahren. FTP = 75 % der besten Minute.",
+    "ftp_cp": "Einfahren, 3 min so hart wie möglich, 30 min ganz locker, dann 12 min so hart wie möglich. FTP aus "
+              "Critical Power (beide Ausbelastungen).",
+    "ftp_12": "10 min locker einfahren, 1 min Vollgas, 20 min sehr locker (unter Grundlage, etwa 100 W – nur Laktat "
+              "abbauen), dann 12 min so hart wie möglich. FTP = Ø 12 min − 5 % der Sprint-Minute.",
 }
 SWIM_HINT = " Pausen am Beckenrand. Ziel in % der CSS-Geschwindigkeit."
 ROW_HINT = " Ziel in % der Schwellengeschwindigkeit (Split pro 500 m)."

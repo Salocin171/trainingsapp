@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import autostart, config, db, exercises, periodization, plan_import, services, updater
-from ..schemas import GarminLoginIn, IntervalsSetupIn, ManualActivityIn, SettingsIn, ZonesIn
+from ..schemas import FtpTestDecisionIn, GarminLoginIn, IntervalsSetupIn, ManualActivityIn, SettingsIn, ZonesIn
 from ..sync import TARGETS
 from ..workouts import FLAT_TSS_PER_HOUR
 
@@ -99,6 +99,19 @@ def zone_sources():
 def calculate_zones(body: ZonesIn):
     """Schwellen und Trainingszonen aus Wettkampf- und Testergebnissen schätzen (Modelle siehe app/zones.py)."""
     return services.zones_calculate(body.model_dump())
+
+
+@router.get("/ftp-test")
+def ftp_test():
+    return services.ftp_test_pending()
+
+
+@router.post("/ftp-test/{activity_id}")
+def ftp_test_decide(activity_id: str, body: FtpTestDecisionIn):
+    try:
+        return services.ftp_test_decide(activity_id, body.accept)
+    except services.ServiceError as e:
+        raise HTTPException(409, str(e)) from None
 
 
 @router.get("/analysis")

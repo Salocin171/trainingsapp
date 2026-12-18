@@ -36,6 +36,7 @@ VO2max (ml/kg/min), je Sportart mehrere Schätzungen; Vorschlag = Bereich, in de
     Garmin. Rudern: Concept2/Hagerman aus der 2000-m-Zeit (Y = a − b · Zeit in min, L/min → ÷ kg).
 Zonen der App (templates.ZONES) stehen immer mit dabei – danach richten sich die Workouts.
 """
+import re
 from math import exp, log, log10, sqrt
 from statistics import median, pstdev
 
@@ -199,7 +200,8 @@ def critical_power(p1: float, t1: float, p2: float, t2: float) -> float:
 
 
 def ride(inputs: dict, settings: dict, own_estimates: list[dict] | None = None) -> dict | None:
-    """inputs: ftp (bekannt), p20 (20-min-Test), ramp (beste Minute im Rampentest), cp_short/cp_short_min,
+    """inputs: ftp (bekannt), p20 (20-min-Test), ramp (beste Minute im Rampentest), p12 + p1 (12-min-Test nach
+    1 min Sprint und 20 min locker), cp_short/cp_short_min,
     cp_long/cp_long_min (zwei Ausbelastungen). own_estimates: FTP-Schätzungen aus der eigenen Leistungskurve."""
     candidates = []
     if inputs.get("ftp"):
@@ -208,6 +210,8 @@ def ride(inputs: dict, settings: dict, own_estimates: list[dict] | None = None) 
         candidates.append({"method": "95 % des 20-min-Tests", "watts": 0.95 * inputs["p20"]})
     if inputs.get("ramp"):
         candidates.append({"method": "75 % der besten Minute im Rampentest", "watts": 0.75 * inputs["ramp"]})
+    if inputs.get("p12") and inputs.get("p1"):
+        candidates.append({"method": "12-min-Test − 5 % der Sprint-Minute", "watts": inputs["p12"] - 0.05 * inputs["p1"]})
     s, l = inputs.get("cp_short"), inputs.get("cp_long")
     ts, tl = (inputs.get("cp_short_min") or 3) * 60, (inputs.get("cp_long_min") or 12) * 60
     if s and l and tl > ts:
@@ -418,6 +422,36 @@ def swim_zone_seconds(laps: list[list], css: float) -> list[int]:
         # speed * css = Tempo in % der CSS-Geschwindigkeit (100 m / css)
         zones[sum(speed * css >= low for low in SWIM_ZONE_FROM) if speed else 1] += seconds
     return zones
+
+
+# Vorlage → (Name, FTP aus den besten Ø Watt je Dauer)
+FTP_TESTS = {
+    "ftp_20": ("20-min-Test", lambda p: 0.95 * p["1200"]),
+    "ftp_ramp": ("Rampentest", lambda p: 0.75 * p["60"]),
+    "ftp_cp": ("Critical-Power-Test 3 + 12 min", lambda p: critical_power(p["180"], 180, p["720"], 720)),
+    "ftp_12": ("12-min-Test mit Sprint", lambda p: p["720"] - 0.05 * p["60"]),
+}
+FTP_RANGE = (50, 600)  # W – außerhalb war es kein echter Test (z. B. abgebrochen)
+
+
+def ftp_test_kind(name: str) -> str | None:
+    """Test aus dem Namen der Aktivität (z. B. „FTP Test“ in Garmin, „Ramp Test“ in Zwift), sonst None."""
+    t = (name or "").lower()
+    if re.search(r"ramp\w*\s*-?\s*test|rampentest", t):
+        return "ftp_ramp"
+    if "ftp" not in t:
+        return None
+    if re.search(r"\bcp\b|critical", t):
+        return "ftp_cp"
+    return "ftp_12" if re.search(r"\b12\b", t) else "ftp_20"
+
+
+def ftp_from_test(kind: str, power: dict) -> int | None:
+    try:
+        ftp = FTP_TESTS[kind][1](power)
+    except (KeyError, ZeroDivisionError):
+        return None
+    return round(ftp) if FTP_RANGE[0] <= ftp <= FTP_RANGE[1] else None
 
 
 # --- VO2max -----------------------------------------------------------------------------------------------------------

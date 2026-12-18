@@ -703,6 +703,19 @@
     </form>
   </dialog>
 
+  <!-- Erkannter FTP-Test: neuen Wert übernehmen? -->
+  <dialog id="ftp-dialog" class="confirm" aria-labelledby="ftp-title" aria-describedby="ftp-text">
+    <form method="dialog">
+      <h2 id="ftp-title">FTP-Test erkannt</h2>
+      <p id="ftp-text" class="muted"></p>
+      <div class="confirm-actions">
+        <span class="grow"></span>
+        <button value="keep">Alte FTP behalten</button>
+        <button value="accept" class="primary">Übernehmen</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Rückfrage beim Schließen mit ungespeicherten Änderungen -->
   <dialog id="discard-dialog" class="confirm" aria-labelledby="discard-title" aria-describedby="discard-text">
     <form method="dialog">

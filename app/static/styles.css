@@ -824,6 +824,9 @@ dialog.onboarding { width: min(960px, 96vw); height: min(660px, 94vh); }
 .zc { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 24px; align-items: start; }
 .zc-in { display: flex; flex-direction: column; gap: 10px; }
 .zc-rows { display: flex; flex-direction: column; gap: 6px; }
+.zc-in .segmented { margin-bottom: 0; }
+.zc-in .hint { margin: 0; }
+.zc-plan { display: flex; gap: 8px; align-items: center; }
 .zc-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; color: var(--text); font-size: 13px; }
 .zc-row input { width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
 div.zc-row { display: flex; }

@@ -270,7 +270,8 @@ def estimate_zones(run_results: list[dict] | None = None, swim_results: list[dic
     """Schwellen und Zone 2 aus Wettkampf-/Testergebnissen schätzen (ändert nichts).
     *_results: [{"meters": 10000, "seconds": 2580, "off"?: true = nicht mitrechnen}, …] – Laufen (Daniels-VDOT + persönliche Riegel-Kurve → Schwellentempo
     s/km), Schwimmen (CSS s/100 m, z. B. 400 m und 200 m), Rudern (Paul's Law → Schwelle s/500 m).
-    bike: {"ftp"?, "p20"? (Ø W 20-min-Test), "ramp"? (beste Minute Rampentest), "cp_short"/"cp_short_min",
+    bike: {"ftp"?, "p20"? (Ø W 20-min-Test), "ramp"? (beste Minute Rampentest), "p12"+"p1"? (12-min-Test nach 1 min
+    Sprint: Ø W beider; FTP = p12 − 5 % p1), "cp_short"/"cp_short_min",
     "cp_long"/"cp_long_min"} – dazu automatisch die eigene Leistungskurve. hr: {"max_hr", "lthr_run", "lthr_ride"}.
     vo2: {"sex"? (m|f, nur Rudern), "weight"? kg, "rest_hr"?, "cooper_m"? (Strecke 12 min), "p5"? (W 5 min)} →
     VO2max je Sportart (run/bike/row) aus mehreren Formeln; result.value = Wert, bei dem die meisten übereinstimmen.
@@ -326,7 +327,9 @@ def create_workout(date: str, sport: str, name: str = "", description: str = "",
             Trittfrequenz optional (selten nötig): "i8@90-95 90rpm" bzw. "cadence": [85, 95].
     time: Startzeit "07:30" (kommt vorne in den Namen). fueling: {"before", "during", "after", "day"} als Text →
             KH-Block in der Beschreibung; ohne fueling berechnet die App die Ernährung selbst.
-    template: recovery, endurance, long, race_pace, tempo, sweetspot, threshold, vo2max, openers, brick, stabi, mobility.
+    template: recovery, endurance, long, race_pace, tempo, sweetspot, threshold, vo2max, openers, brick, stabi, mobility;
+            FTP-Tests (nur bike, feste Dauer): ftp_20, ftp_ramp, ftp_cp (3 + 12 min), ftp_12 (1 min Sprint, 20 min locker,
+            12 min Vollgas) – nach dem Import fragt die App den Nutzer, ob sie die neue FTP übernehmen soll.
     target: power | pace | hr (Standard je Sport) – gilt für alle Schritte ohne eigenes "target".
     circuit (Kraft/Stabi, Zirkel-Timer in der App, geht so auch an Garmin): {"work": 40, "rest": 20, "rounds": 3,
             "round_rest": 60, "exercises": [{"name": "Seitstütz", "garmin": "PLANK/SIDE_PLANK"},

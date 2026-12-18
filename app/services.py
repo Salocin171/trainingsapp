@@ -493,6 +493,52 @@ def fill_stream_stats(seconds: float = STREAM_FETCH_SECONDS) -> int:
     return done
 
 
+FTP_TEST_DAYS = 30  # so alte Tests fragt die App noch nach
+
+
+def ftp_test_pending() -> dict | None:
+    """Neuester FTP-Test (geplantes Test-Workout oder „FTP“/„Ramp Test“ im Namen), über den noch nicht entschieden
+    wurde und dessen Ergebnis von der eingestellten FTP abweicht – sonst None."""
+    settings, today = db.get_settings(), date.today()
+    start = (today - timedelta(days=FTP_TEST_DAYS)).isoformat()
+    rides = [a for a in db.list_activities(start, today.isoformat()) if a["sport"] == "ride"]
+    decided = db.cache_entries("ftptest:")
+    last_decided = max((d.get("date", "") for d in decided.values()), default="")
+    workouts = db.list_workouts(start, today.isoformat())
+    _, _, links = compliance.evaluate(workouts, rides, today, settings)
+    planned = {w["id"]: w.get("template") for w in workouts}
+    for a in reversed(rides):
+        if a["date"] < last_decided or f"ftptest:{a['id']}" in decided:
+            continue
+        link = links.get(a["id"])
+        kind = planned.get(link["workout_id"]) if link else None
+        kind = kind if kind in zones.FTP_TESTS else zones.ftp_test_kind(a["name"])
+        if not kind:
+            continue
+        stats = db.get_cache(f"stream:{a['id']}")
+        stats = stats[1] if stats else {}
+        if not stats and a["id"].startswith("garmin:") and TARGETS["garmin"].is_connected():
+            try:
+                stats = _load_stream_stats(a)
+            except Exception:  # noqa: BLE001 – beim nächsten Mal
+                continue
+        ftp = zones.ftp_from_test(kind, stats.get("power") or {})
+        if ftp and ftp != settings["ftp"]:
+            return {"activity_id": a["id"], "date": a["date"], "name": a["name"], "test": zones.FTP_TESTS[kind][0],
+                    "ftp": ftp, "current": settings["ftp"]}
+    return None
+
+
+def ftp_test_decide(activity_id: str, accept: bool) -> dict:
+    """Ergebnis des erkannten Tests übernehmen oder nicht; danach fragt die App nur noch nach neueren Tests."""
+    test = ftp_test_pending()
+    if not test or test["activity_id"] != activity_id:
+        raise ServiceError("Zu dieser Einheit gibt es keinen offenen FTP-Test mehr.")
+    if accept:
+        db.save_settings({"ftp": test["ftp"]})
+    db.set_cache(f"ftptest:{activity_id}", datetime.now().isoformat(timespec="minutes"),
+                 {"date": test["date"], "ftp": test["ftp"], "accepted": accept})
+    return db.get_settings()
 
 
 def import_file(filename: str, data: bytes, sport: str = "") -> dict:

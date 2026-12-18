@@ -17,7 +17,7 @@ import { bindSetup, openSetup } from "./setup.js";
 import { bindSidebar, initSidebarToggle, refreshSidebar } from "./sidebar.js";
 import { bindTimer } from "./timer.js";
 import { initUpdates } from "./update.js";
-import { bindZones } from "./zones.js";
+import { bindZones, checkFtpTest } from "./zones.js";
 
 async function main() {
   let serverMeta;
@@ -54,7 +54,8 @@ async function main() {
   dataChanged();
   refreshFromGarmin().catch((e) => toast(e.message, 6000));
   // Beim Öffnen die letzten 14 Tage nachladen, damit Wochenstunden und Ziele aktuell sind
-  importActivities(14).then(({ sources }) => sources.length && dataChanged()).catch((e) => toast(`Import: ${e.message}`, 6000));
+  importActivities(14).then(({ sources }) => sources.length && dataChanged()).catch((e) => toast(`Import: ${e.message}`, 6000))
+    .then(() => checkFtpTest()).catch(() => {});  // erkannter FTP-Test → nachfragen
   initUpdates();
 }
 

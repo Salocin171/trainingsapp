@@ -154,24 +154,62 @@ function ownRunChips() {
     ${garmin ? `<p class="hint">Die Garmin-Prognose ist selbst eine Schätzung (aus VO2max und Training) – echte Wettkampfzeiten sind besser.</p>` : ""}</div>`;
 }
 
+const FTP_TESTS = {  // Vorlage → Auswahltext, Ablauf und die Felder für das Ergebnis
+  ftp_20: { label: "20 min", text: "5 min hart, 10 min locker, dann 20 min Vollgas. FTP = 95 % davon.", fields: [["p20", "20 min, Ø Leistung"]] },
+  ftp_ramp: { label: "Rampe", text: "Jede Minute mehr Watt bis zum Abbruch. FTP = 75 % der besten Minute.", fields: [["ramp", "Beste Minute"]] },
+  ftp_cp: { label: "3 + 12", text: "3 min Vollgas, 30 min locker, 12 min Vollgas (Critical Power).", fields: [["cp_short", "3 min, Ø Leistung"], ["cp_long", "12 min, Ø Leistung"]] },
+  ftp_12: { label: "1 + 12", text: "1 min Sprint, 20 min sehr locker, 12 min Vollgas. FTP = 12 min − 5 % der Sprint-Minute.", fields: [["p1", "Sprint 1 min, Ø"], ["p12", "12 min, Ø Leistung"]] },
+};
+let ftpTest = "";   // gewählter Test im Bereich Rad
+let testDate = "";  // Datum für „Als Training eintragen“
+const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toLocaleDateString("sv-SE"); };
+
 function rideHtml() {
-  const f = (key, label, unit = "W", extra = "") => `<label class="zc-row"><span>${label}</span>
-    <span class="zc-unit"><input type="number" min="0" data-ride="${key}" value="${ride[key] ?? ""}" ${extra}> ${unit}</span></label>`;
-  const own = sources.ride_estimates || [];
-  return `<div class="zc-rows">
-      ${f("ftp", "Bekannte FTP")}
-      ${f("p20", "20-min-Test, Ø Leistung")}
-      ${f("ramp", "Rampentest, beste Minute")}
-    </div>
-    <span class="field-label">Critical Power: zwei Ausbelastungen</span>
-    <div class="zc-rows">
-      <label class="zc-row"><span class="zc-unit"><input type="number" min="1" data-ride="cp_short_min" value="${ride.cp_short_min ?? 3}"> min</span>
-        <span class="zc-unit"><input type="number" min="0" data-ride="cp_short" value="${ride.cp_short ?? ""}"> W</span></label>
-      <label class="zc-row"><span class="zc-unit"><input type="number" min="1" data-ride="cp_long_min" value="${ride.cp_long_min ?? 12}"> min</span>
-        <span class="zc-unit"><input type="number" min="0" data-ride="cp_long" value="${ride.cp_long ?? ""}"> W</span></label>
-    </div>
+  const f = (key, label) => `<label class="zc-row"><span>${label}</span>
+    <span class="zc-unit"><input type="number" min="0" data-ride="${key}" value="${ride[key] ?? ""}"> W</span></label>`;
+  ftpTest ||= Object.keys(FTP_TESTS).find((k) => FTP_TESTS[k].fields.some(([key]) => ride[key])) || "ftp_20";
+  const test = FTP_TESTS[ftpTest], own = sources.ride_estimates || [];
+  const pick = Object.entries(FTP_TESTS).map(([k, v]) =>
+    `<label><input type="radio" name="zc-test" data-test value="${k}" ${k === ftpTest ? "checked" : ""}><span>${v.label}</span></label>`).join("");
+  return `<div class="zc-rows">${f("ftp", "Bekannte FTP")}</div>
+    <span class="field-label">FTP-Test</span>
+    <div class="segmented" role="radiogroup" aria-label="FTP-Test">${pick}</div>
+    <p class="hint">${test.text}</p>
+    <div class="zc-rows">${test.fields.map(([key, label]) => f(key, label)).join("")}</div>
+    <div class="zc-plan"><input type="date" data-test-date value="${testDate || tomorrow()}" aria-label="Datum für den Test">
+      <button type="button" class="small" data-ftp-test="${ftpTest}">Test eintragen</button></div>
     ${own.length ? `<label class="inline"><input type="checkbox" data-ride="use_own" ${ride.use_own ? "checked" : ""}>
       Meine Leistungskurve einbeziehen (${own.length} Schätzung${own.length === 1 ? "" : "en"} aus 90 Tagen)</label>` : ""}`;
+}
+
+async function planFtpTest(kind) {
+  const date = dialog.querySelector("[data-test-date]").value;
+  if (!date) return toast("Erst ein Datum wählen.");
+  const t = await api(`/api/templates/${kind}?sport=ride`);
+  const workout = Object.fromEntries(["sport", "name", "description", "target", "template", "steps"].map((k) => [k, t[k]]));
+  const res = await api("/api/workouts", { method: "POST", body: { ...workout, date, status: "planned" } });
+  const errors = Object.values(res.errors || {});
+  toast(`${t.name} am ${fmtDate(date)} eingetragen${errors.length ? ` – Senden fehlgeschlagen: ${errors.join(", ")}` : ""}`, errors.length ? 8000 : 3500);
+  dataChanged();
+}
+
+// Nach dem Import: erkannten FTP-Test zeigen und fragen, ob die neue FTP gelten soll
+export async function checkFtpTest() {
+  const test = await api("/api/ftp-test");
+  if (!test) return;
+  const box = $("#ftp-dialog");
+  $("#ftp-text").textContent = `${test.test} am ${fmtDate(test.date)} („${test.name}“): FTP ${test.ftp} W statt bisher `
+    + `${test.current} W.` + (state.settings.garmin_profile && state.connected?.garmin
+      ? " Achtung: Garmin überschreibt die FTP beim nächsten Öffnen – abschalten unter Einstellungen → Körper & Schwellen." : "");
+  box.returnValue = "";
+  box.showModal();
+  box.addEventListener("close", async () => {
+    if (!["accept", "keep"].includes(box.returnValue)) return;  // Escape: beim nächsten Mal wieder fragen
+    try {
+      state.settings = await api(`/api/ftp-test/${encodeURIComponent(test.activity_id)}`, { method: "POST", body: { accept: box.returnValue === "accept" } });
+      if (box.returnValue === "accept") { toast(`FTP ist jetzt ${test.ftp} W`); dataChanged(); }
+    } catch (e) { toast(e.message, 6000); }
+  }, { once: true });
 }
 
 function hrHtml() {
@@ -460,6 +498,15 @@ export function bindZones() {
         t.closest(".zc-in").innerHTML = rowsHtml(d.sport);
         dialog.querySelector(`[data-sport="${d.sport}"][data-i="${d.i}"][data-field="${d.field}"]`)?.focus();
       }
+    } else if ("test" in d) {
+      ftpTest = t.value;
+      const box = dialog.querySelector('[data-zc="ride"]');
+      box.innerHTML = rideHtml();
+      box.querySelector("[data-test]:checked").focus();
+      return;
+    } else if ("testDate" in d) {
+      testDate = t.value;
+      return;
     } else if (d.ride) {
       ride[d.ride] = t.type === "checkbox" ? t.checked : t.value;
     } else if (d.hr) {
@@ -474,7 +521,9 @@ export function bindZones() {
   dialog.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.apply) {
+    if (b.dataset.ftpTest) {
+      planFtpTest(b.dataset.ftpTest).catch((err) => toast(err.message, 6000));
+    } else if (b.dataset.apply) {
       apply(b.dataset.apply, b.dataset.value).catch((err) => toast(err.message, 6000));
     } else if (b.dataset.ownRun) {  // eigenen Wettkampf in die passende oder eine freie Zeile
       const [meters, seconds] = b.dataset.ownRun.split(":").map(Number);

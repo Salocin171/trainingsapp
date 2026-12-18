@@ -37,7 +37,12 @@ Garmin übernehmen“ an, überschreibt Garmin FTP, LTHR und Schwellentempo beim
   Wettkampf markierte Garmin-Aktivitäten und die Garmin-Prognose.
 - **Rad**: FTP aus bekannter FTP, 95 % des 20-min-Tests, 75 % der besten Minute im Rampentest, Critical Power aus zwei
   Ausbelastungen und der eigenen Leistungskurve (90 Tage); bei mehreren der Median. Zone 2 = Coggan-Grundlage
-  (56–75 % FTP) ∩ Grundlage der App; alle Coggan-Zonen.
+  (56–75 % FTP) ∩ Grundlage der App; alle Coggan-Zonen. Dazu der 12-min-Test nach 1 min Sprint und 20 min sehr locker:
+  FTP = Ø 12 min − 5 % der Sprint-Minute.
+- **FTP-Tests planen und erkennen**: Im Bereich Rad trägt je ein Knopf einen Test als Workout ein (20-min-Test,
+  Rampentest, 3 + 12 min Critical Power, 1 + 12 min; Vorlagen `ftp_*` in `app/templates.py`). Nach dem Import erkennt
+  die App einen Test am zugeordneten Test-Workout oder am Namen („FTP …“, „Ramp Test“), rechnet die FTP aus den besten
+  Watt des Verlaufs und fragt, ob sie sie übernehmen soll – je Test einmal, ältere als der zuletzt entschiedene nicht mehr.
 - **Schwimmen**: CSS = kritische Geschwindigkeit aus zwei oder mehr Strecken (klassisch 400 m und 200 m). Für Zone 2
   gibt es beim Schwimmen keine einheitlichen Studienwerte – die App nimmt ihre Grundlage (80–88 % der CSS-Geschwindigkeit).
 - **Rudern**: Paul's Law (+5 s pro 500 m je Verdopplung der Strecke), mit zwei Strecken der persönliche Anstieg →

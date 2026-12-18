@@ -2,6 +2,7 @@
 import { $, api, dataChanged, state, toast, withBusy } from "./core.js";
 import { escapeHtml, fmtMin, todayIso } from "./format.js";
 import { FEEL_LABEL, MAIN_SPORT_SPORTS, RPE_LABEL, SPORT_LABEL } from "./labels.js";
+import { checkFtpTest } from "./zones.js";
 
 const dialog = $("#activities-dialog");
 const aform = $("#activities-form");
@@ -110,6 +111,7 @@ export function bindActivities() {
     if (!sources.length) return toast("Keine Quelle verbunden – siehe Einstellungen → Uhr & Geräte.", 6000);
     toast(`${total} Aktivitäten geladen`);
     dataChanged();
+    checkFtpTest().catch(() => {});
   });
   $("#activity-files").onchange = withBusy($("#activity-files"), async () => {
     await upload([...$("#activity-files").files]);

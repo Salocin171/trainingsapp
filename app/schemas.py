@@ -170,6 +170,8 @@ class RideZoneIn(BaseModel):
     ftp: Positive | None = None         # bekannte FTP
     p20: Positive | None = None         # Ø Watt im 20-min-Test
     ramp: Positive | None = None        # beste Minute im Rampentest
+    p12: Positive | None = None         # 12-min-Test nach 1 min Sprint und 20 min locker: Ø Watt der 12 min …
+    p1: Positive | None = None          # … und der Sprint-Minute
     cp_short: Positive | None = None    # zwei Ausbelastungen für Critical Power
     cp_short_min: Positive | None = None
     cp_long: Positive | None = None
@@ -190,6 +192,10 @@ class Vo2In(BaseModel):
     cooper_m: Annotated[float, Field(ge=500, le=6000)] | None = None  # Strecke im 12-min-Lauf
     p5: Positive | None = None                     # 5-min-Leistung (W)
     row_trained: bool = True
+
+
+class FtpTestDecisionIn(BaseModel):
+    accept: bool
 
 
 class ZonesIn(BaseModel):
