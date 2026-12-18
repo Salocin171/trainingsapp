@@ -342,5 +342,9 @@ den Server betreibt, steht in `%LOCALAPPDATA%\Trainingsapp\server-<port>.json` �
 Programm. Code: `app/winservice.py`, Tests: `tests/test_windows.py`; GitHub Actions prüft Start, Übernahme durch den
 Dienst und Abschalten auf einem echten Windows.
 
+**Garmin und intervals.icu gleichzeitig:** Überschneidet sich eine Einheit von intervals.icu zeitlich mit einer von Garmin,
+ist es dieselbe. Dann bleibt nur die von Garmin (sie hat auch Runden); RPE und Notiz wandern mit. Einheiten, die über Strava
+zu intervals.icu kamen, gibt dessen API nicht weiter. Die App überspringt sie und nennt nach dem Verbinden ihre Zahl.
+
 Warum Wahoo über intervals.icu? Die Wahoo-Cloud-API braucht einen freigeschalteten Entwickler-Account; intervals.icu
 ist offiziell angebunden und liefert zusätzlich Aktivitäten mit Trainingslast.

@@ -11,7 +11,7 @@ Services kennen kein HTTP. Erwartbare Fehler werfen sie als ServiceError (→ 40
 import time
 from datetime import date, datetime, timedelta
 
-from . import (activity_files, analysis, availability, compliance, conflicts, db, feedback, laps, library, nutrition,
+from . import (activity_files, analysis, availability, compliance, conflicts, db, duplicates, feedback, laps, library, nutrition,
                periodization, plan_import, plan_prompt, recommend, reports, volume, zones)
 from .load import compute_series, daily_tss
 from .sync import TARGETS, supports
@@ -414,17 +414,24 @@ def plan_brief(start: str, weeks_: int, notes: str | None) -> tuple[str, list[st
 
 # --- Garmin & andere Quellen -------------------------------------------------
 
-def import_activities(source: str, days: int) -> int:
+def import_activities(source: str, days: int) -> dict:
+    """→ {"imported": neue bzw. aktualisierte Einheiten ohne Doppelte, "withheld": Einheiten, die intervals.icu nicht
+    herausgibt und die auch nicht von Garmin da sind}"""
     if source not in ("garmin", "intervals"):
         raise ServiceError("Quelle muss garmin oder intervals sein")
     try:
-        count = db.upsert_activities(TARGETS[source].import_activities(db.get_settings(), days))
+        items = TARGETS[source].import_activities(db.get_settings(), days)
+        withheld = [a for a in items if a.get("withheld")]
+        items = [a for a in items if not a.get("withheld")]
+        count = db.upsert_activities(items)
+        count -= len(duplicates.clean_up() & {a["id"] for a in items})
+        known = db.list_activities((date.today() - timedelta(days=days + 1)).isoformat(), date.today().isoformat()) if withheld else []
         if source == "garmin":
             today = date.today().isoformat()
             db.upsert_wellness(today, TARGETS["garmin"].import_wellness(today))
     except Exception as e:  # noqa: BLE001
         raise ExternalError(f"Import fehlgeschlagen: {e}") from e
-    return count
+    return {"imported": count, "withheld": sum(not duplicates.twin(a, known) for a in withheld)}
 
 
 def import_file(filename: str, data: bytes, sport: str = "") -> dict:

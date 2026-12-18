@@ -110,6 +110,8 @@ def remove(workout: dict) -> None:
 
 
 def import_activities(settings: dict, days: int = 120) -> list[dict]:
+    """Einheiten, die über Strava zu intervals.icu kamen, darf die API nicht weitergeben: Sie liefert nur Kennung und
+    Startzeit ("_note"). Solche Einträge kommen als {"withheld": True, "start_time"} zurück, damit die App es sagen kann."""
     params = {"oldest": (date.today() - timedelta(days=days)).isoformat(), "newest": date.today().isoformat()}
     client, athlete = _http(settings)
     with client as h:
@@ -119,7 +121,9 @@ def import_activities(settings: dict, days: int = 120) -> list[dict]:
                  "EBikeRide": "ride", "Run": "run", "VirtualRun": "run", "TrailRun": "run", "Swim": "swim",
                  "OpenWaterSwim": "swim", "Rowing": "row", "VirtualRow": "row",
                  "WeightTraining": "strength", "Yoga": "mobility", "Pilates": "mobility"}
-    return [{
+    raw = [a for a in r.json() if a.get("start_date_local")]
+    withheld = [{"withheld": True, "start_time": a["start_date_local"]} for a in raw if a.get("_note") and not a.get("type")]
+    return withheld + [{
         "id": f"intervals:{a['id']}",
         "date": a["start_date_local"][:10],
         "sport": sport_map.get(a.get("type"), "other"),
@@ -133,4 +137,4 @@ def import_activities(settings: dict, days: int = 120) -> list[dict]:
             "avg_power": a.get("icu_average_watts"), "start_time": a.get("start_date_local"),
             "elevation_gain": a.get("total_elevation_gain"),
         }.items() if v} | ({"indoor": True} if a.get("type") in ("VirtualRide", "VirtualRun") or a.get("trainer") else {}),
-    } for a in r.json() if a.get("start_date_local")]
+    } for a in raw if not (a.get("_note") and not a.get("type"))]

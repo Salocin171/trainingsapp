@@ -88,7 +88,7 @@ def _is_race(a: dict) -> bool:
     return bool(a.get("race")) or str(m.get("event_type") or "").lower() == "race"
 
 
-def _start(a: dict) -> datetime | None:
+def start_of(a: dict) -> datetime | None:
     raw = a.get("start_time") or (a.get("metrics") or {}).get("start_time")
     if not raw:
         return None
@@ -154,12 +154,12 @@ def _brick_check(activities: list[dict]):
     """Funktion: startet der Lauf bis 60 min nach dem Ende einer Radeinheit? (braucht start_time)"""
     ride_ends = []
     for a in activities:
-        start = _start(a)
+        start = start_of(a)
         if a["sport"] == "ride" and start:
             ride_ends.append(start + timedelta(seconds=a.get("duration") or 0))
 
     def after_ride(a: dict) -> bool:
-        start = _start(a)
+        start = start_of(a)
         return bool(start) and any(timedelta(0) <= start - end <= timedelta(seconds=EF_BRICK_GAP) for end in ride_ends)
     return after_ride
 

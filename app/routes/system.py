@@ -66,7 +66,7 @@ def mac_calendars():
 
 @router.post("/import/{source}")
 def import_data(source: str, days: int = 120):
-    return {"imported": services.import_activities(source, days)}
+    return services.import_activities(source, days)
 
 
 @router.post("/activities/file")
