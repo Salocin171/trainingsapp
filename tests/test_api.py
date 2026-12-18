@@ -142,6 +142,19 @@ def test_setup_garmin_login_with_mfa(tmp_path, monkeypatch):
     garmin._client = None
 
 
+def test_setup_garmin_explains_errors(monkeypatch):
+    from fastapi.testclient import TestClient
+    from garminconnect import GarminConnectAuthenticationError, GarminConnectTooManyRequestsError
+
+    from app import main
+
+    for error, expected in ((GarminConnectAuthenticationError("401 Unauthorized (Invalid Username or Password)"), "E-Mail oder Passwort"),
+                            (GarminConnectTooManyRequestsError("429"), "eine Stunde warten"), (OSError("offline"), "offline")):
+        monkeypatch.setattr(garmin, "login", lambda *a, e=error: (_ for _ in ()).throw(e))
+        res = TestClient(main.app).post("/api/setup/garmin", json={"email": "a@b.de", "password": "x"})
+        assert res.status_code == 400 and expected in res.json()["detail"]
+
+
 def test_settings_are_validated():
     """PUT /api/settings speichert nur mitgeschickte Felder und lehnt Tippfehler, null und falsche Typen ab."""
     from fastapi.testclient import TestClient

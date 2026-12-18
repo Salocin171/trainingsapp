@@ -499,6 +499,11 @@ def setup_garmin(email: str, password: str, code: str) -> dict:
     try:
         res = garmin.login_mfa(code) if code else garmin.login(email, password)
     except Exception as e:  # noqa: BLE001 – Meldung geht an die Oberfläche
+        if type(e).__name__ == "GarminConnectTooManyRequestsError":
+            raise ServiceError("Garmin nimmt gerade keine Anmeldung an. Bitte etwa eine Stunde warten – weitere Versuche "
+                               "können die Sperre verlängern.") from e
+        if "Invalid Username or Password" in str(e):
+            raise ServiceError("E-Mail oder Passwort stimmt nicht. Es gelten die Zugangsdaten von Garmin Connect.") from e
         raise ServiceError(f"Garmin-Anmeldung fehlgeschlagen: {e}") from e
     if res["mfa"]:
         return res

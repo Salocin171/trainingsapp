@@ -39,9 +39,27 @@ function errorText(detail) {
 export function toast(msg, ms = 3500) {
   const el = $("#toast");
   el.textContent = msg;
+  // Als Popover neu öffnen: nur so liegt die Meldung über einem offenen Dialog statt unsichtbar dahinter
+  if (el.matches(":popover-open")) el.hidePopover();
+  el.showPopover();
   el.classList.add("show");
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => el.classList.remove("show"), ms);
+}
+
+// Stand einer Verbindung neben dem Knopf (.connect-state). kind: busy (Kreisel) | error | ok | "" (Hinweis)
+export function showState(id, text, kind = "") {
+  $(id).textContent = text;
+  $(id).dataset.kind = kind;
+}
+
+// Pflichtfelder prüfen: fehlt eins, Hinweis zeigen und hineinspringen. fields: [[Feld, "Bezeichnung"], …]
+export function missing(id, fields) {
+  const empty = fields.filter(([input]) => !input.value.trim());
+  if (!empty.length) return false;
+  showState(id, `Bitte noch eingeben: ${empty.map(([, label]) => label).join(" und ")}.`, "error");
+  empty[0][0].focus();
+  return true;
 }
 
 // Knopf während der Aktion sperren, Fehler als Meldung zeigen

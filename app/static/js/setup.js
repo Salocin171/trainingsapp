@@ -1,11 +1,11 @@
 // Einrichtung in fünf Schritten: Sport → Uhr → Werte → Ziel → Zeiten & Autostart. Beim ersten Start automatisch,
 // später über Einstellungen → „Einrichtung erneut durchgehen“.
-import { $, api, dataChanged, meta, state, toast, withBusy } from "./core.js";
+import { $, api, dataChanged, meta, missing, showState, state, toast, withBusy } from "./core.js";
 import { escapeHtml, paceToSec, secToPace, todayIso } from "./format.js";
 import { PLATFORMS } from "./labels.js";
 import { guardClose, showPanel } from "./sheet.js";
 import {
-  connectIntervals, fillCalendarSelect, icsLinks, isDefaultPattern, raceTypeOptions, refreshStatus, showThresholds,
+  connectIntervals, fillCalendarSelect, icsLinks, isDefaultPattern, loadYear, raceTypeOptions, refreshStatus, showThresholds,
 } from "./settings.js";
 
 const setupDialog = $("#setup-dialog");
@@ -62,9 +62,9 @@ export function openSetup(start = "sport") {
   suform.intervals_athlete_id.value = s.intervals_athlete_id || "";
   garminProfile = {};
   const connected = state.connected?.garmin;
-  $("#setup-garmin-state").textContent = connected ? "✓ Garmin ist verbunden" : "";
+  showState("#setup-garmin-state", connected ? "✓ Garmin ist verbunden" : "", "ok");
   $("#btn-setup-garmin").textContent = connected ? "Neu verbinden" : "Mit Garmin verbinden";
-  $("#setup-intervals-state").textContent = state.connected?.intervals ? "✓ intervals.icu ist verbunden" : "";
+  showState("#setup-intervals-state", state.connected?.intervals ? "✓ intervals.icu ist verbunden" : "", "ok");
   $("#setup-mfa").hidden = true;
   suform.garmin_code.value = suform.garmin_password.value = "";
   $("#setup-autostart").hidden = true;
@@ -175,48 +175,36 @@ async function installAutostart() {
 // --- Verbinden
 
 async function connectGarmin() {
+  const id = "#setup-garmin-state";
   const mfa = !$("#setup-mfa").hidden;
+  if (missing(id, mfa ? [[suform.garmin_code, "Code"]]
+    : [[suform.garmin_email, "E-Mail"], [suform.garmin_password, "Passwort"]])) return;
   const body = mfa ? { code: suform.garmin_code.value }
     : { email: suform.garmin_email.value, password: suform.garmin_password.value };
-  if (mfa ? !body.code : !body.email || !body.password) return toast(mfa ? "Code eingeben" : "E-Mail und Passwort eingeben");
-  $("#setup-garmin-state").textContent = "Verbinde …";
+  showState(id, mfa ? "Code wird geprüft …" : "Verbinde mit Garmin … das kann einen Moment dauern.", "busy");
   let res;
   try {
     res = await api("/api/setup/garmin", { method: "POST", body });
   } catch (e) {
-    $("#setup-garmin-state").textContent = "";
-    throw e;
+    return showState(id, e.message, "error");
   }
   if (res.mfa) {
     $("#setup-mfa").hidden = false;
     suform.garmin_code.focus();
-    $("#setup-garmin-state").textContent = "Garmin hat dir einen Code geschickt – eintragen und nochmal klicken.";
-    return;
+    return showState(id, "Garmin hat dir einen Code geschickt – eintragen und nochmal klicken.");
   }
   suform.garmin_password.value = suform.garmin_code.value = "";
   $("#setup-mfa").hidden = true;
   garminProfile = res.profile || {};
   fillValues(garminProfile);
   const found = Object.keys(garminProfile).filter((k) => !k.endsWith("_seen")).length;
-  $("#setup-garmin-state").textContent = `✓ Verbunden${res.name ? ` als ${res.name}` : ""}` +
+  const text = `✓ Verbunden${res.name ? ` als ${res.name}` : ""}` +
     (found ? ` – ${found} Werte übernommen, im nächsten Schritt prüfen.` : " – keine Leistungswerte gefunden, im nächsten Schritt selbst eintragen.");
   refreshStatus();
-  // Verlauf im Hintergrund laden (dauert etwas) – Fitness/Form brauchen ca. 6 Wochen, besser ein Jahr
-  api("/api/import/garmin?days=365", { method: "POST" })
-    .then((r) => { toast(`${r.imported} Garmin-Aktivitäten importiert`); dataChanged(); })
-    .catch((e) => toast(`Import: ${e.message}`, 8000));
+  loadYear("garmin", id, text);  // ohne await: die Einrichtung geht inzwischen weiter
 }
 
-async function setupIntervals() {
-  $("#setup-intervals-state").textContent = "Prüfe …";
-  try {
-    await connectIntervals(suform.intervals_api_key.value, suform.intervals_athlete_id.value);
-  } catch (e) {
-    $("#setup-intervals-state").textContent = "";
-    throw e;
-  }
-  $("#setup-intervals-state").textContent = "✓ Verbunden – dein letztes Jahr wird im Hintergrund geladen.";
-}
+const setupIntervals = () => connectIntervals("#setup-intervals-state", suform.intervals_api_key, suform.intervals_athlete_id);
 
 // --- Abschließen
 

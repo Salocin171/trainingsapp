@@ -1,6 +1,6 @@
 // Einstellungen in Bereichen (Sport & Ziel, Schwellen, Periodisierung, Wettkämpfe, Vorschläge, Geräte, Zeiten).
 // Speichern bleibt unten immer sichtbar; wer mit Änderungen schließt, wird gefragt, ob sie verworfen werden sollen.
-import { $, api, dataChanged, meta, state, toast, withBusy } from "./core.js";
+import { $, api, dataChanged, meta, missing, showState, state, toast, withBusy } from "./core.js";
 import { escapeHtml, fmtDate, fmtHours, paceToSec, secToPace, sportColor, todayIso } from "./format.js";
 import { MAIN_SPORT_SPORTS, PLATFORMS, RACE_GROUP, SLOT_TYPES, SPORT_LABEL, WEEKDAYS } from "./labels.js";
 import { guardClose, showPanel } from "./sheet.js";
@@ -163,6 +163,7 @@ function renderDependent() {
 }
 
 function openSettings(section = "sport") {
+  showState("#intervals-check-state", "");
   const s = state.settings;
   fill(s);
   fillCalendarSelect(sform.mac_calendar, s.mac_calendar);
@@ -302,14 +303,37 @@ export async function refreshFromGarmin() {
   }
 }
 
-// intervals.icu-Zugang prüfen und speichern; danach das letzte Jahr im Hintergrund laden
-export async function connectIntervals(apiKey, athleteId) {
-  const saved = await api("/api/setup/intervals", { method: "POST", body: { api_key: apiKey, athlete_id: athleteId } });
-  state.settings = { ...state.settings, intervals_api_key: saved.intervals_api_key, intervals_athlete_id: saved.intervals_athlete_id };
-  await refreshStatus();
-  api("/api/import/intervals?days=365", { method: "POST" })
-    .then((r) => { toast(`${r.imported} Aktivitäten von intervals.icu geladen`); dataChanged(); })
-    .catch((e) => toast(`Import: ${e.message}`, 8000));
+// Letztes Jahr laden (Fitness/Form brauchen ca. 6 Wochen, besser ein Jahr) und den Stand neben dem Knopf zeigen –
+// dazu als Meldung, falls der Dialog inzwischen zu ist
+export async function loadYear(source, id, text) {
+  showState(id, `${text} Dein letztes Jahr wird geladen, du kannst schon weitermachen …`, "busy");
+  try {
+    const { imported, withheld } = await api(`/api/import/${source}?days=365`, { method: "POST" });
+    const result = `${imported} ${imported === 1 ? "Einheit" : "Einheiten"} geladen.` + (withheld
+      ? ` ${withheld} weitere kamen über Strava zu intervals.icu und dürfen dort nicht abgerufen werden – verbinde deine Uhr direkt mit intervals.icu.` : "");
+    showState(id, `${text} ${result}`, "ok");
+    toast(result, withheld ? 10000 : 3500);
+    dataChanged();
+  } catch (e) {
+    showState(id, `${text} Einheiten laden hat nicht geklappt: ${e.message}`, "error");
+    toast(e.message, 8000);
+  }
+}
+
+// intervals.icu-Zugang prüfen und speichern, danach das letzte Jahr laden. → true, wenn verbunden
+export async function connectIntervals(id, key, athlete) {
+  if (missing(id, [[key, "API-Key"], [athlete, "Athleten-ID"]])) return false;
+  showState(id, "Verbinde mit intervals.icu …", "busy");
+  try {
+    const saved = await api("/api/setup/intervals", { method: "POST", body: { api_key: key.value, athlete_id: athlete.value } });
+    state.settings = { ...state.settings, intervals_api_key: saved.intervals_api_key, intervals_athlete_id: saved.intervals_athlete_id };
+    await refreshStatus();
+  } catch (e) {
+    showState(id, e.message, "error");
+    return false;
+  }
+  loadYear("intervals", id, "✓ Verbunden.");
+  return true;
 }
 
 // Einstellungen verlassen, um einen anderen Dialog zu öffnen – mit Rückfrage, falls etwas geändert wurde
@@ -344,12 +368,11 @@ export function bindSettings() {
   $("#btn-open-zones").onclick = () => leaveFor(() => openZones().catch((e) => toast(e.message, 6000)));
   $("#btn-save-settings").onclick = withBusy($("#btn-save-settings"), saveSettings);
   $("#btn-intervals-check").onclick = withBusy($("#btn-intervals-check"), async () => {
-    await connectIntervals(sform.intervals_api_key.value, sform.intervals_athlete_id.value);
+    if (!await connectIntervals("#intervals-check-state", sform.intervals_api_key, sform.intervals_athlete_id)) return;
     // gespeichert: zählt nicht mehr als ungespeicherte Änderung
     baseline = { ...baseline, intervals_api_key: sform.intervals_api_key.value.trim(), intervals_athlete_id: sform.intervals_athlete_id.value.trim() };
     renderDependent();
     updateDirty();
-    toast("intervals.icu verbunden – das letzte Jahr wird im Hintergrund geladen");
   });
   $("#btn-add-race").onclick = withBusy($("#btn-add-race"), addRace);
   $("#btn-bulk-calendar").onclick = withBusy($("#btn-bulk-calendar"), async () => {

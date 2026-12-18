@@ -307,7 +307,7 @@ code { font-size: 12px; background: var(--bg); padding: 0 4px; border-radius: 4p
 .slot button.ghost { font-size: 12px; padding: 2px 4px; }
 
 #toast {
-  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+  position: fixed; inset: auto auto 18px 50%; margin: 0; border: 0; transform: translateX(-50%);  /* inset/margin/border: Vorgaben für Popover aufheben */
   background: var(--text); color: var(--panel); padding: 8px 14px; border-radius: 8px;
   opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 80vw;
 }
@@ -760,6 +760,15 @@ dialog.onboarding { width: min(960px, 96vw); height: min(660px, 94vh); }
 .platform-detail p { margin: 0 0 10px; max-width: 72ch; }
 .platform-detail .grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin-bottom: 10px; }
 .platform-detail input { background: var(--panel); }
+/* Stand einer Verbindung neben dem Knopf: lädt (Kreisel), Fehler, verbunden */
+.connect-state { flex: 1 1 200px; font-size: 13px; color: var(--muted); }
+.connect-state[data-kind="error"] { color: var(--danger); }
+.connect-state[data-kind="ok"] { color: var(--done); }
+.connect-state[data-kind="busy"]::before {
+  content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 7px; vertical-align: -2px;
+  border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(1turn); } }
 .howto { margin: 0 0 12px; padding-left: 20px; }
 .howto li { margin: 3px 0; }
 .autostart { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
@@ -784,6 +793,7 @@ dialog.onboarding { width: min(960px, 96vw); height: min(660px, 94vh); }
 
 @media (prefers-reduced-motion: reduce) {
   .switch input, .switch input::after, .choice { transition: none; }
+  .connect-state::before { animation-duration: 4s !important; }  /* langsam statt aus: es soll erkennbar laden */
 }
 @media (max-width: 700px) {
   dialog.sheet { height: 94vh; }
