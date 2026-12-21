@@ -49,12 +49,23 @@ def _warm_cool(sport: str) -> tuple[int, int]:
 MIN_WARM_COOL = {"swim": (5, 5), "row": (5, 5)}  # kürzer nicht (Rad, Laufen: 10 + 5 min)
 
 
-def _with_intervals(kind: str, zone: str):
+# Wettkampftempo in Blöcken von höchstens einem Fünftel der Renndauer, zusammen höchstens 80 % davon (4 × 1000 m für
+# 5 km, 4 × 2 km für 10 km) – eigene Ableitung: 3 × 15 min im 5-km-Tempo sind länger als das Rennen und nicht zu schaffen.
+RACE_BLOCK_SHARE, RACE_TOTAL_SHARE = 0.2, 0.8
+
+
+def _with_intervals(kind: str, zone: str, race_seconds: float | None = None):
     """Einwärmen, n × (Belastung/Pause), Rest locker auffüllen, Ausfahren. Reicht die Zeit nicht für die üblichen
     Wiederholungen, werden erst Ein- und Ausfahren kürzer, dann die Wiederholungen weniger – die Einheit bleibt so lang
-    wie geplant (wichtig bei wenigen Wochenstunden)."""
+    wie geplant (wichtig bei wenigen Wochenstunden). race_seconds: erwartete Dauer dieser Disziplin im Rennen, begrenzt
+    die Blöcke im Wettkampftempo."""
     def build(sport: str, minutes: int) -> list[dict]:
         on, off, n_min, n_max = INTERVALS[kind][sport if sport in ENDURANCE_SPORTS else "ride"]
+        if race_seconds:
+            race = race_seconds / 60
+            on = min(on, max(1, round(race * RACE_BLOCK_SHARE * 2) / 2))  # auf halbe Minuten
+            n_max = min(n_max, max(1, round(race * RACE_TOTAL_SHARE / on)))
+            n_min = min(n_min, n_max)
         warm, cool = _warm_cool(sport)
         need = warm + cool + n_min * (on + off)
         if minutes < need:
@@ -234,6 +245,9 @@ def build(kind: str, sport: str, minutes: int, settings: dict | None = None) -> 
     description = DESCRIPTIONS[kind] + SPORT_HINT.get(sport, "")
     steps = t.build(sport, minutes)
     race = zones.race_range(sport, settings.get("race_type"), settings) if settings and kind in ("race_pace", "brick") else None
+    if race and kind == "race_pace":
+        seconds = (zones.race_seconds(settings.get("race_type"), settings) or {}).get(sport)
+        steps = _with_intervals("race_pace", "race", seconds)(sport, minutes)
     if race:  # Schritte im Standard-Wettkampftempo auf das der Wettkampfart setzen
         default = _z(sport, "race")
         steps = [*map(lambda s: _with_range(s, default, race), steps)]
@@ -293,7 +307,10 @@ def build_for_tss(kind: str, sport: str, target_tss: float) -> dict:
     return build(kind, sport, best)
 
 
-def is_hard(kind: str) -> bool:
+def is_hard(kind: str, sport: str = "", settings: dict | None = None) -> bool:
+    """Harte Vorlage? Wettkampftempo hängt vom Rennen ab: 5 km oder Sprint sind hart, Langdistanz nicht."""
+    if kind == "race_pace" and sport and settings:
+        return is_hard_workout(build(kind, sport, 0, settings))
     t = TEMPLATES.get(kind)
     return bool(t and t.hard)
 

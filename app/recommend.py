@@ -11,6 +11,7 @@ Ablauf:
 Jede Anpassung wird als Begründung mitgegeben, damit nachvollziehbar bleibt, warum.
 """
 from datetime import date, timedelta
+from functools import cache
 
 from . import periodization, races as race_rules, templates, zones
 from .load import form_label, step_load
@@ -286,6 +287,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
         hard_dates.setdefault(sport, set()).add(date.fromisoformat(d))
     rotation: dict[str, int] = {}
     heat_used: dict[str, int] = {}
+    is_hard = cache(lambda kind, sport: templates.is_hard(kind, sport, settings))
 
     suggestions = []
     for offset in range(horizon):
@@ -353,6 +355,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
                     kind = "race_pace" if block == "peak" and day.isocalendar().week % 2 == 0 else "long"
                 else:
                     kind = "recovery" if slot_type == "recovery" else "endurance"
+                easy = "long" if slot_type == "long" else "endurance"  # Ersatz, wenn die Intensität raus muss
 
                 # --- Regeln -----------------------------------------------------------
                 if days_left is not None and 0 < days_left <= 3:
@@ -364,20 +367,20 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
                 if block == "transition":
                     kind = "recovery" if kind == "recovery" else "endurance"
                     reasons.append("Regeneration nach dem Wettkampf: nur locker")
-                if templates.is_hard(kind) and info["recovery"]:
-                    kind = "endurance"
+                if is_hard(kind, sport) and info["recovery"]:
+                    kind = easy
                     reasons.append("Entlastungswoche: Intensität raus")
                 if not settings.get("own_spacing_rules"):  # sonst regelt der Nutzer die Abstände selbst
                     gap = min((abs((day - d).days) for d in hard_dates.get(sport, ())), default=99)
-                    if templates.is_hard(kind) and gap < 2:
+                    if is_hard(kind, sport) and gap < 2:
                         reasons.append(f"Harte {SPORT_DE[sport]}-Einheit am Vortag oder Folgetag")
-                        kind = "endurance"
-                    if templates.is_hard(kind) and sport != "swim" and hard_today - {"swim"}:
+                        kind = easy
+                    if is_hard(kind, sport) and sport != "swim" and hard_today - {"swim"}:
                         reasons.append("Heute schon eine harte Einheit")
-                        kind = "endurance"
-                if templates.is_hard(kind) and tsb < -25:
+                        kind = easy
+                if is_hard(kind, sport) and tsb < -25:
                     reasons.append(f"Hohe Ermüdung (TSB {tsb:.0f}) – Intensität raus")
-                    kind = "endurance"
+                    kind = easy
                 if tsb < -35:
                     reasons.append(f"Sehr hohe Ermüdung (TSB {tsb:.0f}) – nur Regeneration")
                     kind, minutes = "recovery", min(minutes, 40)
@@ -385,9 +388,9 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
                                     or wellness.get("hrv_status") in POOR_HRV):
                     reasons.append("Garmin meldet niedrige Bereitschaft / HRV")
                     kind, minutes = _downgrade(kind), minutes * 0.7
-                if fb and fb["easy_until"] and iso <= fb["easy_until"] and templates.is_hard(kind):
+                if fb and fb["easy_until"] and iso <= fb["easy_until"] and is_hard(kind, sport):
                     reasons.append(fb["reason"])
-                    kind = "endurance"
+                    kind = easy
                 if fb and fb["reduce_until"] and iso <= fb["reduce_until"]:
                     minutes *= 0.8
                 if effect and effect["type"] == "before":
@@ -398,7 +401,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
                         kind, minutes = "openers", 30 if sport == "ride" else 20
                         race_week_opener_done = True
                     else:
-                        if templates.is_hard(kind) and (prio == "C" or days <= 3):
+                        if is_hard(kind, sport) and (prio == "C" or days <= 3):
                             kind = _downgrade(kind)  # bei langem Taper bleibt früh noch etwas Intensität
                         if prio == "B":  # Umfang sinkt Richtung Renntag: 90 % → 60 %
                             minutes *= 0.6 + 0.3 * (days - 1) / max(1, taper - 1)
@@ -409,7 +412,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
                     if days <= rest:
                         kind, minutes = "recovery", min(minutes, 40)
                     else:  # keine Intensität, Umfang steigt von 70 % auf 90 %
-                        kind = "endurance" if templates.is_hard(kind) or kind == "race_pace" else kind
+                        kind = "endurance" if is_hard(kind, sport) or kind == "race_pace" else kind
                         minutes *= 0.7 + 0.2 * (days - rest) / max(1, recovery - rest)
                     reasons.append(f"Erholung nach {race_name} (Tag {days}/{recovery})")
 
@@ -430,7 +433,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
                     f"Belastungswoche {info['cycle_week']}/{info['cycle_len'] - 1}" if info["cycle_week"] else "")
                 reasons.append(" · ".join(x for x in (info["block_name"], week_label,
                                                       f"{SPORT_DE[sport]} {TYPE_DE.get(slot_type, '')}") if x))
-            if templates.is_hard(kind):
+            if is_hard(kind, sport):
                 hard_today.add(sport)
                 hard_dates.setdefault(sport, set()).add(day)
             tss = estimate_tss(workout)

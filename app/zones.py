@@ -472,10 +472,15 @@ ALL_OUT = ((60, 133), (180, 120), (720, 110), (1200, 105))
 #             > 1,00, Olympisch 1,00, 70.3 0,90, Ironman 0,80; zitiert bei tri247) – für Altersklassen 8–12 Punkte
 #             darunter, Mitteldistanz nahe Allen/Coggan (0,83–0,87). Radmarathon eigene Annahme.
 #   Schwimmen CSS ≈ Tempo über 1500 m (Swim Smooth), längere Strecken etwas langsamer – eigene Abstufung.
-RACE_RUN_METERS = {"run_5k": 5000, "run_10k": 10000, "run_half": 21097.5, "run_marathon": 42195, "tri_sprint": 5000,
-                   "tri_olympic": 10000, "half": 21097.5, "ironman": 42195}
+# Strecken (m). Zeitfahren und Ruder-Langstrecke haben keine feste Länge – hier 40 km (≈ 1 h) und 6 km; Ultralauf,
+# Radmarathon und „anderer Wettkampf“ fehlen, weil ihre Länge zu verschieden ist.
+RACE_METERS = {
+    "run_5k": {"run": 5000}, "run_10k": {"run": 10000}, "run_half": {"run": 21097.5}, "run_marathon": {"run": 42195},
+    "tri_sprint": {"swim": 750, "ride": 20000, "run": 5000}, "tri_olympic": {"swim": 1500, "ride": 40000, "run": 10000},
+    "half": {"swim": 1900, "ride": 90000, "run": 21097.5}, "ironman": {"swim": 3800, "ride": 180000, "run": 42195},
+    "ride": {"ride": 40000}, "row_2k": {"row": 2000}, "row_long": {"row": 6000},
+}
 TRI_RUN_FACTOR = 0.92
-RACE_ROW_METERS = {"row_2k": 2000, "row_long": 6000}
 RACE_RIDE = {"ride": (95, 100), "ride_granfondo": (65, 75), "tri_sprint": (88, 95), "tri_olympic": (83, 90),
              "half": (78, 85), "ironman": (68, 76)}
 RACE_SWIM = {"tri_sprint": (99, 103), "tri_olympic": (97, 100), "half": (95, 99), "ironman": (93, 97)}
@@ -485,20 +490,20 @@ def race_range(sport: str, race_type: str | None, s: dict | None = None) -> tupl
     """Wettkampftempo in % (FTP, Schwellengeschwindigkeit bzw. CSS-Geschwindigkeit) für die Wettkampfart, None = keine
     passende Strecke (dann gilt der Bereich der Vorlage)."""
     r = resolve(s or {}) if s else {}
-    if sport == "run" and race_type in RACE_RUN_METERS:
+    meters = RACE_METERS.get(race_type, {}).get(sport)
+    if sport == "run" and meters:
         pace = r.get("threshold_pace") or 300  # nur für die leichte Abhängigkeit vom Niveau
         lo, hi = 20.0, 90.0
         for _ in range(40):  # VDOT dieser Schwelle
             mid = (lo + hi) / 2
             lo, hi = (mid, hi) if threshold_pace_for_vdot(mid) > pace else (lo, mid)
-        meters = RACE_RUN_METERS[race_type]
         ratio = threshold_pace_for_vdot(lo) / (predict_seconds(lo, meters) / meters * 1000)
         ratio *= TRI_RUN_FACTOR if race_type.startswith(("tri_", "half", "ironman")) else 1
         return round(ratio * 97.5), round(ratio * 102.5)
-    if sport == "row" and race_type in RACE_ROW_METERS:
+    if sport == "row" and meters:
         split = r.get("row_pace") or 135
         d60 = THRESHOLD_MINUTES * 60 / split * 500
-        race_split = split - 5 * log10(d60 / RACE_ROW_METERS[race_type]) / log10(2)
+        race_split = split - 5 * log10(d60 / meters) / log10(2)
         ratio = split / race_split
         return round(ratio * 98.5), round(ratio * 101.5)
     if sport == "ride":
@@ -506,6 +511,34 @@ def race_range(sport: str, race_type: str | None, s: dict | None = None) -> tupl
     if sport == "swim":
         return RACE_SWIM.get(race_type)
     return None
+
+
+# Radgeschwindigkeit in der Ebene aus Luft- und Rollwiderstand wie in der Renntag-Planung (static/js/raceday.js, dort
+# einstellbar). CdA 0,30 m² (zwischen Oberlenker und Aeroposition) ist eine eigene Annahme – für „kurz oder lang?“ genau genug.
+RIDE_CDA, RIDE_CRR, BIKE_KG, DRIVETRAIN, AIR_DENSITY, GRAVITY = 0.30, 0.004, 9, 0.976, 1.2, 9.81
+
+
+def ride_speed(watts: float, weight: float) -> float:
+    """m/s in der Ebene für eine Leistung."""
+    lo, hi = 1.0, 25.0
+    for _ in range(40):
+        v = (lo + hi) / 2
+        need = (0.5 * AIR_DENSITY * RIDE_CDA * v ** 3 + RIDE_CRR * (weight + BIKE_KG) * GRAVITY * v) / DRIVETRAIN
+        lo, hi = (lo, v) if need > watts else (v, hi)
+    return lo
+
+
+def race_seconds(race_type: str | None, s: dict) -> dict[str, float] | None:
+    """Erwartete Dauer je Disziplin (s, ohne Wechsel) aus den eigenen Schwellen und dem Wettkampftempo (Mitte von
+    race_range). None = Strecke oder eine Schwelle unbekannt."""
+    r, out = resolve(s), {}
+    for sport, meters in RACE_METERS.get(race_type, {}).items():
+        base = signal_base(sport, r)
+        if not base:
+            return None
+        effort = base * sum(race_range(sport, race_type, s)) / 200
+        out[sport] = meters / (ride_speed(effort, s.get("weight") or DEFAULT_WEIGHT) if sport == "ride" else effort)
+    return out or None
 
 
 def all_out_pct(seconds: float) -> float:
@@ -673,7 +706,7 @@ BIKE_LTHR_OFFSET = 5      # bpm unter LTHR Laufen – Erfahrungswert (eine Studi
 
 def fmt_threshold(key: str, value: float) -> str:
     if key in PACE_UNIT:
-        return f"{int(value // 60)}:{int(round(value % 60)):02d}{PACE_UNIT[key]}"
+        return "{}:{:02d}".format(*divmod(round(value), 60)) + PACE_UNIT[key]
     return f"{value:g} {'W' if key == 'ftp' else 'bpm'}"
 
 
@@ -715,13 +748,12 @@ def check_thresholds(s: dict, changed=None) -> list[dict]:
     weight, ftp = s.get("weight") or 0, value["ftp"]
     if ftp and weight:
         wkg, sex = ftp / weight, s.get("sex") or ""
+        text = f"FTP {ftp:g} W bei {weight:g} kg sind {{}}{wkg:.1f} W/kg".replace(".", ",")
         if wkg < WKG_LOW:
-            add(("ftp", "weight"), "hint", f"FTP {ftp:g} W bei {weight:g} kg sind nur {wkg:.1f} W/kg – FTP oder Gewicht "
-                                           "prüfen.".replace(".", ",", 1))
+            add(("ftp", "weight"), "hint", text.format("nur ") + " – FTP oder Gewicht prüfen.")
         elif _wkg_rating(wkg, sex) >= 4 and wkg >= FTP_RATINGS["m" if sex != "f" else "f"][3]:
-            add(("ftp", "weight"), "hint", f"FTP {ftp:g} W bei {weight:g} kg sind {wkg:.1f} W/kg – das ist die "
-                                           "höchste Stufe der Allen/Coggan-Tabelle (Profiniveau). FTP und Gewicht "
-                                           "prüfen.".replace(".", ",", 1))
+            add(("ftp", "weight"), "hint", text.format("") + " – das ist die höchste Stufe der Allen/Coggan-Tabelle "
+                                                             "(Profiniveau). FTP und Gewicht prüfen.")
     pace = value["threshold_pace"]
     if pace and ftp and weight and THRESHOLD_LIMITS["threshold_pace"][0] <= pace <= THRESHOLD_LIMITS["threshold_pace"][1]:
         run_level = _vdot_level(pace)
@@ -733,11 +765,11 @@ def check_thresholds(s: dict, changed=None) -> list[dict]:
     results = ((s.get("zone_inputs") or {}).get("run") or {}).get("results") or []
     if pace and results:
         r = run([dict(x) for x in results], {})
-        if r and abs(r["threshold_pace"] - pace) / pace > 0.08:
+        if r and r["vdot"] and abs(r["threshold_pace"] - pace) / pace > 0.08:  # vdot None = alle Zeiten außerhalb der Formeln
             add(("threshold_pace",), "hint", f"Deine Laufzeiten im Zonenrechner ergeben eine Schwelle von "
                                              f"{fmt_threshold('threshold_pace', r['threshold_pace'])} (VDOT "
-                                             f"{r['vdot']:g}) – eingestellt ist {fmt_threshold('threshold_pace', pace)}."
-                                             .replace(".", ","))
+                                             + f"{r['vdot']:g}".replace(".", ",")
+                                             + f") – eingestellt ist {fmt_threshold('threshold_pace', pace)}.")
     return out
 
 
@@ -1053,7 +1085,7 @@ def zone_agreement(sport: str, minutes: list, s: dict, context: dict | None = No
     fits = abs(mean) <= HR_TOLERANCE or drift
     bpm_diff = round(mean * lthr / 100)
     reasons = [text for key, text in (("heat", "Wärme"), ("indoor", "Rolle/Laufband ohne Fahrtwind"),
-                                      ("brick", "direkt nach dem Rad")) if (context or {}).get(key)]
+                                      ("brick", "Koppellauf direkt nach dem Rad")) if (context or {}).get(key)]
     signal_word = "diesen Watt" if sport == "ride" else "diesem Tempo"
     if drift:
         text = (f"Passt am Anfang, später Puls-Drift (+{second - first:.0f} % LTHR in der zweiten Hälfte) – Ermüdung, "

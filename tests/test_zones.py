@@ -153,3 +153,37 @@ def test_vo2max_api_uses_garmin_and_power_curve():
     names = [e["name"] for e in res["run"]["estimates"]]
     assert names == ["Daniels-VDOT", "Garmin", "Herzfrequenz-Verhältnis"]
     assert res["ride"]["result"] is None and "Rampentest (Bereich Rad)" in res["ride"]["missing"]
+
+
+def test_settings_survive_race_times_outside_the_formulas():
+    """Marathon in 5:30 h (über der Grenze der Daniels-Formeln) darf die Einstellungen nicht unlesbar machen."""
+    from app import services
+
+    db.save_settings({"zone_inputs": {"run": {"results": [{"meters": 42195, "seconds": 19800}]}}})
+    assert services.settings_with_hints()["zone_inputs"]
+    text = zones.check_thresholds({"ftp": 60, "weight": 72.5})[0]["text"]
+    assert "72,5 kg" in text and "0,8 W/kg" in text and text.endswith("prüfen.")
+    slow = {"threshold_pace": 240, "zone_inputs": {"run": {"results": [{"meters": 10000, "seconds": 3000}]}}}
+    assert zones.check_thresholds(slow)[0]["text"].endswith("4:00/km.")
+    assert zones.fmt_threshold("threshold_pace", 299.7) == "5:00/km"
+
+
+def test_race_pace_blocks_fit_the_race():
+    """Blöcke im Wettkampftempo sind höchstens ein Fünftel der Renndauer lang, zusammen höchstens etwa 80 %."""
+    from app import templates
+
+    for race_type, legs in zones.RACE_METERS.items():
+        s = {**db.DEFAULT_SETTINGS, "race_type": race_type}
+        expected = zones.race_seconds(race_type, s)
+        for sport in legs:
+            for minutes in (60, 90, 120):
+                w = templates.build("race_pace", sport, minutes, s)
+                block = next(x for x in w["steps"] if x["kind"] == "repeat")
+                on = block["steps"][0]["duration"]
+                assert on <= expected[sport] * 0.2 + 30 and block["count"] * on <= expected[sport] * 0.8 + 60, (race_type, sport)
+    five = {**db.DEFAULT_SETTINGS, "race_type": "run_5k"}
+    assert templates.is_hard("race_pace", "run", five)
+    assert not templates.is_hard("race_pace", "run", {**five, "race_type": "ironman"})
+    ironman = zones.race_seconds("ironman", {**db.DEFAULT_SETTINGS, "ftp": 250, "weight": 75})
+    assert 5.2 < ironman["ride"] / 3600 < 6.0  # 180 W ≈ 32 km/h
+    assert zones.race_seconds("run_ultra", five) is None and zones.race_seconds("run_5k", {}) is None
