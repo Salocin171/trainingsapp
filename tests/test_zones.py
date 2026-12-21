@@ -139,8 +139,23 @@ def test_vo2max_published_formulas():
     assert v is None
     # Concept2, Mann > 75 kg, trainiert: 15,7 − 1,5 · 7,0 = 5,2 L/min → 5200 / 80 = 65,0; Geschlecht ist Pflicht
     two_k = [{"meters": 2000, "seconds": 420}]
-    assert zones.vo2max({"weight": 80, "sex": "m"}, None, {}, two_k, None)["row"]["estimates"][0]["value"] == 65.0
+    rower = {"weight": 80, "sex": "m"}
+    assert zones.vo2max({**rower, "row_trained": True}, None, {}, two_k, None)["row"]["estimates"][0]["value"] == 65.0
+    # untrainiert: 10,7 − 0,9 · 7,0 = 4,4 L/min → 55,0; ohne Angabe keine der beiden Formeln, sondern eine Rückfrage
+    assert zones.vo2max({**rower, "row_trained": False}, None, {}, two_k, None)["row"]["estimates"][0]["value"] == 55.0
+    assert zones.vo2max(rower, {"vdot": 50.0}, {}, two_k, None)["row"]["missing"][:1] == ["Trainingsstand Rudern"]
     assert "Geschlecht" in zones.vo2max({"weight": 80}, {"vdot": 50.0}, {}, two_k, None)["row"]["missing"]
+    # Uth 2005: Faktor 14,5 für Frauen → 14,5 · 190 / 50 = 55,1
+    uth = zones.vo2max({"rest_hr": 50, "sex": "f"}, {"vdot": 50.0}, {}, [], 190)["run"]["estimates"][1]
+    assert uth["value"] == 55.1 and "Frauen" in uth["note"]
+
+
+def test_vo2max_drops_impossible_values_with_a_note():
+    run = zones.vo2max({"cooper_m": 700, "rest_hr": 26}, {"vdot": 50.0}, {}, [], 200)["run"]
+    assert [e["key"] for e in run["estimates"]] == ["daniels"] and run["result"]["value"] == 50
+    assert [(d["key"], d["value"]) for d in run["dropped"]] == [("cooper", 4.4), ("uth", 117.7)]
+    only = zones.vo2max({"cooper_m": 700}, None, {}, [], None)["run"]   # nur Unmögliches: kein Ergebnis, aber ein Hinweis
+    assert only["result"] is None and only["dropped"]
 
 
 def test_vo2max_api_uses_garmin_and_power_curve():

@@ -65,8 +65,10 @@ Hart ist ein Schritt ab dem Sweet Spot der Vorlagen, mittel ab Z3 (Tempo).
 - **VO2max** je Sportart aus mehreren Formeln: Laufen – Daniels-VDOT (aus den Laufzeiten), Cooper-Test
   ((Strecke in 12 min − 504,9) / 44,73), Garmin; Rad – FRIEND-Gleichung (1,74 · W·6,12/kg + 3,5 aus der Spitzenleistung
   im Rampentest), 5-min-Test (16,6 + 8,87 · W/kg, Sitko et al.; unterschätzt gut Trainierte), Garmin; Rudern –
-  Concept2/Hagerman aus der 2000-m-Zeit. Für alle Sportarten zusätzlich das Herzfrequenz-Verhältnis (Uth et al. 2004:
-  15,3 · HFmax/HFRuhe). Jede Schätzung bekommt ihren Schätzfehler (6–8 %); Vorschlag = Mittelwert der Methoden an der
+  Concept2/Hagerman aus der 2000-m-Zeit (zwei Formeln je nach Trainingsstand – ohne Angabe fragt die App nach). Für alle
+  Sportarten zusätzlich das Herzfrequenz-Verhältnis (15,3 · HFmax/HFRuhe, Frauen 14,5; Uth et al. 2004, Uth 2005). Für wen
+  eine Formel gilt, steht unter dem Ergebnis; Werte unter 10 oder über 97 ml/kg/min zählen nicht mit und werden genannt.
+  Jede Schätzung bekommt ihren Schätzfehler (6–8 %); Vorschlag = Mittelwert der Methoden an der
   Stelle, an der sich die meisten Fehlerbereiche überlappen, Ausreißer zählen nicht mit. Das Punktdiagramm zeigt jede
   Methode, das grüne Band die Übereinstimmung. Schwimmen: keine geprüfte Feldtest-Formel, daher kein Wert.
 

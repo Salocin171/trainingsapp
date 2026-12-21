@@ -31,6 +31,7 @@ const SOURCES = {
   vo2: [["Daniels' Running Formula (VDOT)", "https://us.humankinetics.com/products/daniels-running-formula-4th-edition"],
     ["Cooper-Test (Cooper 1968)", "https://en.wikipedia.org/wiki/Cooper_test"],
     ["Uth et al. 2004: Heart Rate Ratio Method (Eur J Appl Physiol)", "https://link.springer.com/doi/10.1007/s00421-003-0988-y"],
+    ["Uth 2005: Faktor für Frauen (Int J Sports Med)", "https://pubmed.ncbi.nlm.nih.gov/16237622/"],
     ["Kokkinos et al. 2018: FRIEND-Gleichung fürs Radergometer", "https://indigo.uic.edu/articles/journal_contribution/A_New_Generalized_Cycle_Ergometry_Equation_for_Predicting_Maximal_Oxygen_Uptake_The_Fitness_Registry_and_the_Importance_of_Exercise_National_Database_FRIEND_/10755203/1"],
     ["Jurov et al. 2023: Welche Gleichung passt für Radsportler? (Frontiers in Physiology)", "https://pmc.ncbi.nlm.nih.gov/articles/PMC9939680/"],
     ["Sitko et al.: 5-min-Test sagt VO2max voraus (IJSPP)", "https://lida.sport-iat.de/ta/Record/4073413?lng=en"],
@@ -101,7 +102,7 @@ function initRows(inputs) {
   ride = { use_own: true, ...(inputs.ride || {}) };
   const s = state.settings;
   hr = { ...Object.fromEntries(HR_KEYS.map((k) => [k, s[k] ?? ""])), ...(inputs.hr || {}) };
-  vo2 = { row_trained: true, ...(inputs.vo2 || {}) };
+  vo2 = { ...(inputs.vo2 || {}) };
   if (!vo2.weight && s.weight) vo2.weight = s.weight;
 }
 
@@ -123,7 +124,7 @@ function collect() {
     ride: Object.fromEntries(Object.entries(ride).map(([k, v]) => [k, k === "use_own" ? Boolean(v) : num(v)])),
     hr: Object.fromEntries(HR_KEYS.map((k) => [k, within(hr[k], hrRange(k))])),
     vo2: {
-      sex: vo2.sex || null, row_trained: vo2.row_trained !== false,
+      sex: vo2.sex || null, row_trained: vo2.row_trained ?? null,
       ...Object.fromEntries(Object.entries(VO2_RANGE).map(([k, range]) => [k, within(vo2[k], range)])),
     },
   };
@@ -234,6 +235,7 @@ function vo2Html() {
     <span class="zc-unit"><input type="number" min="0" step="any" ${attrs} value="${(key in hr && attrs.includes("data-hr") ? hr[key] : vo2[key]) ?? ""}"><i class="zc-u">${unit}</i></span></label>`;
   const own = sources.vo2 || {};
   const sex = (v, label) => `<label><input type="radio" name="zc-sex" data-vo2="sex" value="${v}" ${vo2.sex === v ? "checked" : ""}><span>${label}</span></label>`;
+  const trained = (v, label) => `<label><input type="radio" name="zc-row-trained" data-vo2="row_trained" value="${v}" ${vo2.row_trained === v ? "checked" : ""}><span>${label}</span></label>`;
   return `<div class="zc-rows">
       ${f("weight", "Gewicht", "kg", 'data-vo2="weight"')}
       ${f("rest_hr", "Ruhepuls", "bpm", 'data-vo2="rest_hr"')}
@@ -246,9 +248,10 @@ function vo2Html() {
       ${f("p5", "Rad: 5 min Vollgas, Ø", "W", `data-vo2="p5" placeholder="${own.p5 ? Math.round(own.p5) : ""}"`)}
     </div>
     ${own.p5 && !vo2.p5 ? `<p class="hint">Leer = deine besten 5 min der letzten 90 Tage (${Math.round(own.p5)} W).</p>` : ""}
-    <span class="field-label">Für die Ruder-Formel</span>
+    <span class="field-label">Für Ruder-Formel und Puls-Methode</span>
     <div class="segmented" role="radiogroup" aria-label="Geschlecht">${sex("m", "Mann")}${sex("f", "Frau")}</div>
-    <label class="inline"><input type="checkbox" data-vo2="row_trained" ${vo2.row_trained !== false ? "checked" : ""}> Regelmäßig im Rudertraining</label>
+    <span class="field-label">Seit Jahren mindestens 4-mal pro Woche Rudern?</span>
+    <div class="segmented" role="radiogroup" aria-label="Seit Jahren mindestens 4-mal pro Woche Rudern?">${trained(true, "Ja")}${trained(false, "Nein")}</div>
     <p class="hint">Außerdem genutzt: Laufzeiten, Rampentest (Rad) und 2000 m (Rudern) aus den anderen Bereichen${Object.keys(own.garmin || {}).length ? " sowie die VO2max deiner Garmin-Uhr" : ""}.</p>`;
 }
 
@@ -436,7 +439,10 @@ function renderVo2(v) {
   }).join("");
   const without = Object.entries(VO2_SPORT).filter(([k]) => !v[k]?.result)
     .map(([k, label]) => `${label} (fehlt: ${(v[k]?.missing || []).filter((m) => !m.startsWith("Ruhepuls")).map(escapeHtml).join(", ") || "Angaben"})`);
+  const dropped = new Map(Object.keys(VO2_SPORT).flatMap((k) => v[k]?.dropped || []).map((d) => [d.key, d]));
+  const droppedText = [...dropped.values()].map((d) => `${escapeHtml(d.name)} (${fmtNum(d.value)})`).join(", ");
   return `<p class="muted small zc-vo2-unit">Maximale Sauerstoffaufnahme in ml/kg/min</p>${summary}${blocks}
+    ${droppedText ? `<p class="hint">Nicht mitgerechnet: ${droppedText} – so eine VO2max gibt es praktisch nicht. Bitte die Eingaben prüfen.</p>` : ""}
     ${without.length ? `<p class="hint">Noch ohne Schätzung: ${without.join(" · ")}. Schwimmen: keine geprüfte Feldtest-Formel.</p>` : ""}`
     + details("vo2");
 }
@@ -530,7 +536,7 @@ export function bindZones() {
       // Maximalpuls steht in „Puls“ und „VO2max“ – das andere Feld mitziehen
       dialog.querySelectorAll(`[data-hr="${d.hr}"]`).forEach((el) => { if (el !== t) el.value = t.value; });
     } else if (d.vo2) {
-      vo2[d.vo2] = t.type === "checkbox" ? t.checked : t.value;
+      vo2[d.vo2] = d.vo2 === "row_trained" ? t.value === "true" : t.value;
     } else return;
     schedule();
   });

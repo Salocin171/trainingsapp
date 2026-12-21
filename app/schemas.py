@@ -192,12 +192,12 @@ class HeartZoneIn(BaseModel):
 
 
 class Vo2In(BaseModel):
-    sex: Literal["m", "f"] | None = None          # nur für die Concept2-Formel (Rudern)
+    sex: Literal["m", "f"] | None = None          # für Concept2-Formel (Rudern) und Herzfrequenz-Verhältnis
     weight: Annotated[float, Field(ge=25, le=250)] | None = None
     rest_hr: Annotated[float, Field(ge=25, le=120)] | None = None
     cooper_m: Annotated[float, Field(ge=500, le=6000)] | None = None  # Strecke im 12-min-Lauf
     p5: Positive | None = None                     # 5-min-Leistung (W)
-    row_trained: bool = True
+    row_trained: bool | None = None                # seit Jahren mind. 4-mal pro Woche Rudern (Concept2), None = unbekannt
 
 
 class FtpTestDecisionIn(BaseModel):

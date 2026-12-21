@@ -1167,7 +1167,13 @@ def ftp_from_test(kind: str, power: dict, weight: float | None = None) -> int | 
 # Schätzfehler je Methode (± relativ). Feldtests liegen typischerweise bei 6–8 % (FRIEND bei trainierten Radsportlern
 # 6 %, Jurov et al. 2023; Herzfrequenz-Verhältnis 7,8 %, Uth et al. 2004); ohne veröffentlichten Wert 8 %.
 VO2_ERROR = {"daniels": 0.08, "cooper": 0.08, "uth": 0.08, "garmin": 0.06, "friend": 0.06, "sitko": 0.08, "concept2": 0.08}
-CONCEPT2 = {  # (Geschlecht, leicht?) → (a, b) für Y = a − b · Zeit (L/min), trainiert; untrainiert eigene Werte
+# Außerhalb davon stimmt eine Eingabe nicht: unter 10 liegt außerhalb der Daten (Concept2-Rechner), der höchste im Labor
+# gemessene Wert ist 96,7 (Oskar Svendsen, 2012)
+VO2_LIMITS = (10, 97)
+UTH_FACTOR = {"m": 15.3, "f": 14.5}  # Uth et al. 2004 (gut trainierte Männer), Uth 2005 (trainierte Frauen)
+# Concept2-Rechner (Hagerman): (Geschlecht, leicht?) → (a, b) für Y = a − b · Zeit (L/min). Trainiert heißt dort: seit
+# mehreren Jahren regelmäßig, mindestens 4 Tage pro Woche; untrainiert = Fitnessrudern, eigene Werte
+CONCEPT2 = {
     ("f", True): (14.6, 1.5), ("f", False): (14.9, 1.5), ("m", True): (15.1, 1.5), ("m", False): (15.7, 1.5),
 }
 CONCEPT2_UNTRAINED = {"f": (10.26, 0.93), "m": (10.7, 0.9)}
@@ -1215,7 +1221,7 @@ def _estimate(key: str, name: str, detail: str, value: float, note: str = "") ->
 def vo2max(inputs: dict, run_result: dict | None, ride_inputs: dict, row_results: list[dict], max_hr: float | None,
            own: dict | None = None) -> dict | None:
     """inputs: sex (m|f), weight (kg), rest_hr, cooper_m (Strecke in 12 min), p5 (5-min-Leistung W),
-    row_trained (bool, Standard ja). own: garmin {run, ride}, p5 (beste 5 min aus der Leistungskurve)."""
+    row_trained (bool: seit Jahren mindestens 4-mal pro Woche Rudern, None = unbekannt). own: garmin {run, ride}, p5 (beste 5 min aus der Leistungskurve)."""
     own = own or {}
     garmin = own.get("garmin") or {}
     sex, weight, rest = inputs.get("sex"), inputs.get("weight"), inputs.get("rest_hr")
@@ -1229,7 +1235,8 @@ def vo2max(inputs: dict, run_result: dict | None, ride_inputs: dict, row_results
         missing["run"].append("Laufzeiten (Bereich Laufen)")
     if inputs.get("cooper_m"):
         sports["run"].append(_estimate("cooper", "Cooper-Test", f"{inputs['cooper_m']:g} m in 12 min",
-                                       (inputs["cooper_m"] - 504.9) / 44.73))
+                                       (inputs["cooper_m"] - 504.9) / 44.73,
+                                       "Abgeleitet an Männern der US Air Force – für andere Gruppen ungenauer."))
     if garmin.get("run"):
         sports["run"].append(_estimate("garmin", "Garmin", "Schätzung deiner Uhr (Laufen)", garmin["run"]))
 
@@ -1250,40 +1257,43 @@ def vo2max(inputs: dict, run_result: dict | None, ride_inputs: dict, row_results
         sports["ride"].append(_estimate("garmin", "Garmin", "Schätzung deiner Uhr (Rad)", garmin["ride"]))
 
     two_k = next((r for r in row_results if abs((r.get("meters") or 0) - 2000) < 1 and r.get("seconds") and not r.get("off")), None)
-    if two_k and weight and sex in ("m", "f"):
-        a, b = (CONCEPT2[(sex, weight <= CONCEPT2_LIGHT[sex])] if inputs.get("row_trained", True)
-                else CONCEPT2_UNTRAINED[sex])
-        liters = a - b * two_k["seconds"] / 60
-        if liters > 0:
-            sports["row"].append(_estimate("concept2", "Concept2 (Hagerman)", f"2000 m in {two_k['seconds'] / 60:.1f} min".replace(".", ","),
-                                           liters * 1000 / weight))
-    elif not two_k:
+    trained = inputs.get("row_trained")
+    if two_k and weight and sex in ("m", "f") and trained is not None:
+        a, b = CONCEPT2[(sex, weight <= CONCEPT2_LIGHT[sex])] if trained else CONCEPT2_UNTRAINED[sex]
+        sports["row"].append(_estimate("concept2", "Concept2 (Hagerman)", f"2000 m in {two_k['seconds'] / 60:.1f} min".replace(".", ","),
+                                       (a - b * two_k["seconds"] / 60) * 1000 / weight,
+                                       "Je nach Trainingsstand eine andere Formel; für ältere Altersgruppen fehlen Concept2 Daten."))
+    if not two_k:
         missing["row"].append("2000-m-Zeit (Bereich Rudern)")
-    elif sex not in ("m", "f"):
-        missing["row"].append("Geschlecht")
+    else:
+        missing["row"] += ["Geschlecht"] * (sex not in ("m", "f")) + ["Trainingsstand Rudern"] * (trained is None)
     if not weight:
         for sport in ("ride", "row"):
             missing[sport].append("Gewicht")
     if max_hr and rest and rest < max_hr:
-        uth = 15.3 * max_hr / rest
+        factor = UTH_FACTOR.get(sex, UTH_FACTOR["m"])
+        note = ("Abgeleitet an trainierten Frauen; " if sex == "f" else "Abgeleitet an gut trainierten Männern; " if sex == "m"
+                else "Faktor für gut trainierte Männer – für Frauen 14,5 (Geschlecht angeben); ") + "der Maximalpuls sollte gemessen sein."
         for sport in ("run", "ride", "row"):  # nicht sportspezifisch – ergänzt jede Sportart
-            sports[sport].append(_estimate("uth", "Herzfrequenz-Verhältnis", f"15,3 × {max_hr:g} / {rest:g} bpm", uth,
-                                           "Abgeleitet an trainierten Männern; der Maximalpuls sollte gemessen sein."))
+            sports[sport].append(_estimate("uth", "Herzfrequenz-Verhältnis", f"{factor} × {max_hr:g} / {rest:g} bpm".replace(".", ","),
+                                           factor * max_hr / rest, note))
     else:
         for sport in sports:
             missing[sport].append("Ruhepuls und Maximalpuls")
 
     out = {}
-    for sport, estimates in sports.items():
+    for sport, found in sports.items():
+        estimates = [e for e in found if VO2_LIMITS[0] <= e["value"] <= VO2_LIMITS[1]]
+        dropped = [{"key": e["key"], "name": e["name"], "value": e["value"]} for e in found if e not in estimates]
         # nur das Herzfrequenz-Verhältnis ist keine Aussage über diese Sportart
         if not any(e["key"] != "uth" for e in estimates):
-            out[sport] = {"estimates": [], "missing": missing[sport], "result": None}
+            out[sport] = {"estimates": [], "missing": missing[sport], "result": None, "dropped": dropped}
             continue
         result = agreement(estimates)
         for i, e in enumerate(estimates):
             e["agrees"] = i in result["agree"]
-        out[sport] = {"estimates": estimates, "missing": missing[sport], "result": result}
-    return out if any(v["result"] for v in out.values()) else None
+        out[sport] = {"estimates": estimates, "missing": missing[sport], "result": result, "dropped": dropped}
+    return out if any(v["result"] or v["dropped"] for v in out.values()) else None
 
 
 def calculate(inputs: dict, settings: dict, own: dict | None = None) -> dict:
