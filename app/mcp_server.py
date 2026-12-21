@@ -284,7 +284,7 @@ def estimate_zones(run_results: list[dict] | None = None, swim_results: list[dic
     Sprint: Ø W beider; FTP = p12 − 5 % p1), "cp_short"/"cp_short_min",
     "cp_long"/"cp_long_min"} – dazu automatisch die eigene Leistungskurve. hr: {"max_hr", "lthr_run", "lthr_ride", "lthr_row"}.
     vo2: {"sex"? (m|f, Rudern und Puls-Methode), "weight"? kg, "rest_hr"?, "cooper_m"? (Strecke 12 min), "p5"? (W 5 min),
-    "row_trained"? (true = seit Jahren mind. 4-mal pro Woche Rudern, false = Fitnessrudern; nötig für die 2000-m-Formel)} →
+    "row_experienced"? (true = seit Jahren mind. 4-mal pro Woche Rudern, false = Fitnessrudern; nötig für die 2000-m-Formel)} →
     VO2max je Sportart (run/bike/row) aus mehreren Formeln; result.value = Wert, bei dem die meisten übereinstimmen.
     Übernehmen in die Einstellungen mit update_settings (threshold_pace, ftp, css, row_pace, lthr_*)."""
     body = {"run": {"results": run_results or []}, "swim": {"results": swim_results or []},

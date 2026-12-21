@@ -197,7 +197,9 @@ class Vo2In(BaseModel):
     rest_hr: Annotated[float, Field(ge=25, le=120)] | None = None
     cooper_m: Annotated[float, Field(ge=500, le=6000)] | None = None  # Strecke im 12-min-Lauf
     p5: Positive | None = None                     # 5-min-Leistung (W)
-    row_trained: bool | None = None                # seit Jahren mind. 4-mal pro Woche Rudern (Concept2), None = unbekannt
+    # seit Jahren mind. 4-mal pro Woche Rudern (Concept2), None = unbekannt. Hieß row_trained und war mit „ja“ vorbelegt –
+    # gespeicherte alte Werte sind deshalb keine Antwort und zählen nicht
+    row_experienced: bool | None = None
 
 
 class FtpTestDecisionIn(BaseModel):

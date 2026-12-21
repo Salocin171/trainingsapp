@@ -1221,7 +1221,7 @@ def _estimate(key: str, name: str, detail: str, value: float, note: str = "") ->
 def vo2max(inputs: dict, run_result: dict | None, ride_inputs: dict, row_results: list[dict], max_hr: float | None,
            own: dict | None = None) -> dict | None:
     """inputs: sex (m|f), weight (kg), rest_hr, cooper_m (Strecke in 12 min), p5 (5-min-Leistung W),
-    row_trained (bool: seit Jahren mindestens 4-mal pro Woche Rudern, None = unbekannt).
+    row_experienced (bool: seit Jahren mindestens 4-mal pro Woche Rudern, None = unbekannt).
     own: garmin {run, ride}, p5 (beste 5 min aus der Leistungskurve)."""
     own = own or {}
     garmin = own.get("garmin") or {}
@@ -1258,7 +1258,7 @@ def vo2max(inputs: dict, run_result: dict | None, ride_inputs: dict, row_results
         sports["ride"].append(_estimate("garmin", "Garmin", "Schätzung deiner Uhr (Rad)", garmin["ride"]))
 
     two_k = next((r for r in row_results if abs((r.get("meters") or 0) - 2000) < 1 and r.get("seconds") and not r.get("off")), None)
-    trained = inputs.get("row_trained")
+    trained = inputs.get("row_experienced")
     if two_k and weight and sex in ("m", "f") and trained is not None:
         a, b = CONCEPT2[(sex, weight <= CONCEPT2_LIGHT[sex])] if trained else CONCEPT2_UNTRAINED[sex]
         sports["row"].append(_estimate("concept2", "Concept2 (Hagerman)",

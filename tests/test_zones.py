@@ -140,9 +140,9 @@ def test_vo2max_published_formulas():
     # Concept2, Mann > 75 kg, trainiert: 15,7 − 1,5 · 7,0 = 5,2 L/min → 5200 / 80 = 65,0; Geschlecht ist Pflicht
     two_k = [{"meters": 2000, "seconds": 420}]
     rower = {"weight": 80, "sex": "m"}
-    assert zones.vo2max({**rower, "row_trained": True}, None, {}, two_k, None)["row"]["estimates"][0]["value"] == 65.0
+    assert zones.vo2max({**rower, "row_experienced": True}, None, {}, two_k, None)["row"]["estimates"][0]["value"] == 65.0
     # untrainiert: 10,7 − 0,9 · 7,0 = 4,4 L/min → 55,0; ohne Angabe keine der beiden Formeln, sondern eine Rückfrage
-    assert zones.vo2max({**rower, "row_trained": False}, None, {}, two_k, None)["row"]["estimates"][0]["value"] == 55.0
+    assert zones.vo2max({**rower, "row_experienced": False}, None, {}, two_k, None)["row"]["estimates"][0]["value"] == 55.0
     assert zones.vo2max(rower, {"vdot": 50.0}, {}, two_k, None)["row"]["missing"][:1] == ["Trainingsstand Rudern"]
     assert "Geschlecht" in zones.vo2max({"weight": 80}, {"vdot": 50.0}, {}, two_k, None)["row"]["missing"]
     # Uth 2005: Faktor 14,5 für Frauen → 14,5 · 190 / 50 = 55,1

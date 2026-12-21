@@ -124,7 +124,7 @@ function collect() {
     ride: Object.fromEntries(Object.entries(ride).map(([k, v]) => [k, k === "use_own" ? Boolean(v) : num(v)])),
     hr: Object.fromEntries(HR_KEYS.map((k) => [k, within(hr[k], hrRange(k))])),
     vo2: {
-      sex: vo2.sex || null, row_trained: vo2.row_trained ?? null,
+      sex: vo2.sex || null, row_experienced: vo2.row_experienced ?? null,
       ...Object.fromEntries(Object.entries(VO2_RANGE).map(([k, range]) => [k, within(vo2[k], range)])),
     },
   };
@@ -235,7 +235,7 @@ function vo2Html() {
     <span class="zc-unit"><input type="number" min="0" step="any" ${attrs} value="${(key in hr && attrs.includes("data-hr") ? hr[key] : vo2[key]) ?? ""}"><i class="zc-u">${unit}</i></span></label>`;
   const own = sources.vo2 || {};
   const sex = (v, label) => `<label><input type="radio" name="zc-sex" data-vo2="sex" value="${v}" ${vo2.sex === v ? "checked" : ""}><span>${label}</span></label>`;
-  const trained = (v, label) => `<label><input type="radio" name="zc-row-trained" data-vo2="row_trained" value="${v}" ${vo2.row_trained === v ? "checked" : ""}><span>${label}</span></label>`;
+  const trained = (v, label) => `<label><input type="radio" name="zc-row-trained" data-vo2="row_experienced" value="${v}" ${vo2.row_experienced === v ? "checked" : ""}><span>${label}</span></label>`;
   return `<div class="zc-rows">
       ${f("weight", "Gewicht", "kg", 'data-vo2="weight"')}
       ${f("rest_hr", "Ruhepuls", "bpm", 'data-vo2="rest_hr"')}
@@ -536,7 +536,7 @@ export function bindZones() {
       // Maximalpuls steht in „Puls“ und „VO2max“ – das andere Feld mitziehen
       dialog.querySelectorAll(`[data-hr="${d.hr}"]`).forEach((el) => { if (el !== t) el.value = t.value; });
     } else if (d.vo2) {
-      vo2[d.vo2] = d.vo2 === "row_trained" ? t.value === "true" : t.value;
+      vo2[d.vo2] = d.vo2 === "row_experienced" ? t.value === "true" : t.value;
     } else return;
     schedule();
   });
