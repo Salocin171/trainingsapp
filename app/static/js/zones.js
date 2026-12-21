@@ -332,7 +332,7 @@ function renderRun(r) {
   }).join("");
   const daniels = Object.values(r.daniels).map((p) => `<tr><td>${escapeHtml(p.label)}</td><td colspan="3">${pace(p.fast)}–${pace(p.slow)} /km</td></tr>`).join("");
   const friel = r.friel.map((z) => `<tr><td>${z.zone}</td><td colspan="3">${z.slow && z.fast ? `${pace(z.fast)}–${pace(z.slow)}` : z.fast ? `langsamer als ${pace(z.fast)}` : `schneller als ${pace(z.slow)}`} /km</td></tr>`).join("");
-  return hero("Wahrscheinliche Zone 2", `${pace(r.zone2.fast)}–${pace(r.zone2.slow)}`, "/km", hrLine("run"))
+  return hero("Zone 2 (Zonenmodell)", `${pace(r.zone2.fast)}–${pace(r.zone2.slow)}`, "/km", hrLine("run"))
     + rangeChart(models, { lo: r.zone2.fast, hi: r.zone2.slow }, pace, true)
     + applyRow("run", r.threshold_pace, `${pace(r.threshold_pace)} /km`, r.current, `${pace(r.current || 0)} /km`)
     + confidence(r.confidence)
@@ -352,7 +352,7 @@ function renderRide(r) {
   const models = r.models.map((m) => ({ name: m.name, detail: m.detail, lo: m.low, hi: m.high }));
   const cands = r.candidates.map((c) => `<li>${escapeHtml(c.method)}: <b>${c.watts} W</b></li>`).join("");
   const zones = r.zones.map((z) => `<tr><td>${escapeHtml(z.zone)}</td><td>${z.high == null ? `über ${z.low}` : z.low ? `${z.low}–${z.high}` : `bis ${z.high}`} W</td></tr>`).join("");
-  return hero("Wahrscheinliche Zone 2", `${r.zone2.low}–${r.zone2.high}`, "W", hrLine("ride"))
+  return hero("Zone 2 (Zonenmodell)", `${r.zone2.low}–${r.zone2.high}`, "W", hrLine("ride"))
     + rangeChart(models, { lo: r.zone2.low, hi: r.zone2.high }, w, false)
     + applyRow("ride", r.ftp, `${r.ftp} W`, r.current, `${r.current} W`)
     + confidence(r.confidence)
@@ -368,7 +368,7 @@ function renderPaceSport(sport, r, empty_text, label) {
   const range = (z) => (z.slow == null ? `schneller als ${secToPace(z.fast)}` : z.fast == null ? `langsamer als ${secToPace(z.slow)}`
     : `${secToPace(z.fast)}–${secToPace(z.slow)}`);
   const zones = r.zones.map((z) => `<tr><td>${z.zone}</td><td>${range(z)} ${UNIT[sport]}</td></tr>`).join("");
-  return hero("Wahrscheinliche Zone 2", `${secToPace(r.zone2.fast)}–${secToPace(r.zone2.slow)}`, UNIT[sport], escapeHtml(r.zone2.method))
+  return hero("Zone 2 (Zonenmodell)", `${secToPace(r.zone2.fast)}–${secToPace(r.zone2.slow)}`, UNIT[sport], escapeHtml(r.zone2.method))
     + applyRow(sport, value, `${secToPace(value)} ${UNIT[sport]}`, r.current, `${secToPace(r.current || 0)} ${UNIT[sport]}`)
     + confidence(r.confidence)
     + `<p class="hint">${escapeHtml(r.basis)}${label ? ` · ${label}` : ""}</p>`

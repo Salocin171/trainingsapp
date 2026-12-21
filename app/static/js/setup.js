@@ -2,11 +2,11 @@
 // später über Einstellungen → „Einrichtung erneut durchgehen“.
 import { $, api, dataChanged, meta, missing, showState, state, toast, withBusy } from "./core.js";
 import { escapeHtml, secToPace, todayIso } from "./format.js";
-import { PLATFORMS } from "./labels.js";
+import { NUMBER_THRESHOLDS, PACE_THRESHOLDS, PLATFORMS } from "./labels.js";
 import { guardClose, showPanel } from "./sheet.js";
 import {
-  connectIntervals, fillCalendarSelect, icsLinks, isDefaultPattern, loadYear, NUMBER_THRESHOLDS, PACE_THRESHOLDS, raceTypeOptions,
-  refreshStatus, renderOrigins, showThresholdHints, showThresholds, thresholdProblem, thresholdValue,
+  connectIntervals, fillCalendarSelect, icsLinks, isDefaultPattern, loadYear, raceTypeOptions, refreshStatus, renderOrigins,
+  showThresholdHints, showThresholds, thresholdProblem, thresholdValue,
 } from "./settings.js";
 
 const setupDialog = $("#setup-dialog");

@@ -707,7 +707,7 @@ def check_thresholds(s: dict, changed=None) -> list[dict]:
             add((key, "max_hr"), "error", f"{THRESHOLD_LABELS[key]} {lthr:g} bpm liegt nicht unter dem Maximalpuls "
                                           f"{max_hr:g} bpm – einer der beiden Werte stimmt nicht.")
         elif not LTHR_SHARE[0] <= lthr / max_hr <= LTHR_SHARE[1]:
-            add((key, "max_hr"), "hint", f"{THRESHOLD_LABELS[key]} {lthr:g} bpm sind {lthr / max_hr:.0%} des "
+            add((key, "max_hr"), "hint", f"{THRESHOLD_LABELS[key]} {lthr:g} bpm sind {lthr / max_hr * 100:.0f} % des "
                                          f"Maximalpulses {max_hr:g} bpm – üblich sind 75–90 %. Beide Werte prüfen.")
     if value["lthr_ride"] and value["lthr_run"] and value["lthr_ride"] > value["lthr_run"]:
         add(("lthr_ride", "lthr_run"), "hint", f"LTHR Rad ({value['lthr_ride']:g}) liegt über LTHR Laufen "
@@ -773,7 +773,7 @@ def estimate_thresholds(birth_year: int | None, sex: str, level_: str, weight: f
     out["basis"] = [
         f"Maximalpuls nach {'Gulati (Frauen)' if sex == 'f' else 'Tanaka'} für {age} Jahre"
         + ("" if birth_year else " (ohne Geburtsjahr: 40 Jahre angenommen)"),
-        f"LTHR ≈ {start['lthr']:.0%} des Maximalpulses, Rad und Rudern {BIKE_LTHR_OFFSET} bpm darunter",
+        f"LTHR ≈ {start['lthr'] * 100:.0f} % des Maximalpulses, Rad und Rudern {BIKE_LTHR_OFFSET} bpm darunter",
         f"FTP ≈ {wkg:.2f} W/kg × {weight or DEFAULT_WEIGHT:g} kg (Allen/Coggan-Bewertung)".replace(".", ","),
         f"Laufschwelle aus VDOT {start['vdot']} (Daniels)", "CSS und Rudern: grobe Annahme",
     ]
@@ -1052,16 +1052,16 @@ def zone_agreement(sport: str, minutes: list, s: dict, context: dict | None = No
     bpm_diff = round(mean * lthr / 100)
     reasons = [text for key, text in (("heat", "Wärme"), ("indoor", "Rolle/Laufband ohne Fahrtwind"),
                                       ("brick", "direkt nach dem Rad")) if (context or {}).get(key)]
-    signal_word = "Watt" if sport == "ride" else "Tempo"
+    signal_word = "diesen Watt" if sport == "ride" else "diesem Tempo"
     if drift:
         text = (f"Passt am Anfang, später Puls-Drift (+{second - first:.0f} % LTHR in der zweiten Hälfte) – Ermüdung, "
                 "Wärme oder zu wenig getrunken, keine falsche Zone.")
     elif fits:
-        text = f"Puls passt zu {signal_word} (Zone {measured}, erwartet {expected})."
+        text = f"Puls passt zu {signal_word.split()[1]} (Zone {measured}, erwartet {expected})."
     else:
         direction = "höher" if mean > 0 else "niedriger"
         zone = f"Zone {measured} statt {expected}, " if measured != expected else ""
-        text = (f"Puls {direction} als bei diesen {signal_word} erwartet ({zone}Ø {bpm_diff:+d} bpm)"
+        text = (f"Puls {direction} als bei {signal_word} erwartet ({zone}Ø {bpm_diff:+d} bpm)"
                 + (f" – vermutlich wegen {', '.join(reasons)}." if mean > 0 and reasons else "."))
     return {"expected": expected, "measured": measured, "fits": fits, "diff": round(mean, 1), "bpm": bpm_diff,
             "drift": round(second - first, 1), "drifted": drift, "minutes": len(steady), "text": text,

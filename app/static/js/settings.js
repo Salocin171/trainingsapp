@@ -2,7 +2,9 @@
 // Speichern bleibt unten immer sichtbar; wer mit Änderungen schließt, wird gefragt, ob sie verworfen werden sollen.
 import { $, api, dataChanged, meta, missing, showState, state, toast, withBusy } from "./core.js";
 import { escapeHtml, fmtDate, fmtHours, paceToSec, secToPace, sportColor, todayIso } from "./format.js";
-import { MAIN_SPORT_SPORTS, PLATFORMS, RACE_GROUP, SLOT_TYPES, SPORT_LABEL, WEEKDAYS } from "./labels.js";
+import {
+  MAIN_SPORT_SPORTS, NUMBER_THRESHOLDS, PACE_THRESHOLDS, PLATFORMS, RACE_GROUP, SLOT_TYPES, SPORT_LABEL, WEEKDAYS,
+} from "./labels.js";
 import { guardClose, showPanel } from "./sheet.js";
 import { openSetup } from "./setup.js";
 import { openZones } from "./zones.js";
@@ -52,9 +54,6 @@ export function raceTypeOptions(mainSport) {
 }
 
 // --- Schwellen: leer = unbekannt (null), Tempo nur als m:ss, Herkunft unter jedem Feld
-
-export const NUMBER_THRESHOLDS = ["max_hr", "ftp", "lthr_ride", "lthr_run", "lthr_row"];
-export const PACE_THRESHOLDS = ["threshold_pace", "css", "row_pace"];
 
 export const thresholdValue = (form, key) => (PACE_THRESHOLDS.includes(key) ? paceToSec(form[key].value)
   : form[key].value.trim() === "" ? null : Number(form[key].value));

@@ -651,8 +651,8 @@ def update_notice() -> dict | None:
         if lthr:
             new = zones.hr_zones(sport, lthr)[1]
             items.append(f"{label[sport]}: Puls-Zone 2 jetzt {new['low']}–{new['high']} statt "
-                         f"{zones.bpm(lthr, old_lo)}–{zones.bpm(lthr, old_hi) - 1} bpm – sie passt jetzt zu "
-                         + ("den Wattzonen (Coggan)." if sport == "ride" else "Grundlage nach Tempo."))
+                         f"{zones.bpm(lthr, old_lo)}–{zones.bpm(lthr, old_hi) - 1} bpm – sie passt jetzt "
+                         + ("zu den Wattzonen (Coggan)." if sport == "ride" else "zur Grundlage nach Tempo."))
     if s.get("css"):
         lo, hi = zones.zone_range("swim", 2)
         pace = lambda pct: zones.fmt_threshold("css", s["css"] / (pct / 100)).replace("/100 m", "")  # noqa: E731

@@ -26,6 +26,9 @@ export const WEEKDAYS = [["mon", "Mo"], ["tue", "Di"], ["wed", "Mi"], ["thu", "D
 export const SLOT_TYPES = { recovery: "Regeneration", easy: "Locker", hard: "Hart", long: "Lang" };
 
 export const DEFAULT_TARGET = { ride: "power", run: "pace", swim: "pace", row: "pace" };
+// Schwellenfelder in Einstellungen und Einrichtung (Zahlen bzw. Tempo als m:ss)
+export const NUMBER_THRESHOLDS = ["max_hr", "ftp", "lthr_ride", "lthr_run", "lthr_row"];
+export const PACE_THRESHOLDS = ["threshold_pace", "css", "row_pace"];
 // Ziel je Schritt (überschreibt das Ziel des Workouts): kurze Namen für die Auswahl im Schritt
 export const TARGET_SHORT = { power: "Watt", pace: "Pace", hr: "Puls" };
 // Laufen ohne Watt: die App kennt keine Lauf-Schwellenleistung (Rad-FTP passt nicht)
