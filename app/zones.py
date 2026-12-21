@@ -788,7 +788,9 @@ def resolve(s: dict, year: int | None = None) -> dict:
     """Schwellen zum Rechnen → {Schlüssel: Wert | None, "estimated": [Schlüssel]}. Fehlt ein Wert (null = unbekannt),
     wird er abgeleitet – LTHR Rad ↔ Laufen ± 5 bpm, Rudern aus Laufen wie Rad (eigene Ableitung: Sitzsportarten) –
     oder aus den Angaben der Einrichtung geschätzt (Geburtsjahr, Geschlecht, Niveau). Ohne Anhaltspunkt bleibt er None:
-    dann gibt es kein absolutes Ziel (absolute_target)."""
+    dann gibt es kein absolutes Ziel (absolute_target). Schon aufgelöste Einstellungen ("estimated") bleiben, wie sie sind."""
+    if "estimated" in s:
+        return s
     out = {k: s.get(k) or None for k in THRESHOLD_KEYS}
     estimated = []
 

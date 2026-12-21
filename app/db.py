@@ -401,13 +401,14 @@ def _own_hr_zones(activities: list[dict]) -> list[dict]:
     Zonen der Uhr bzw. von intervals.icu nur, wenn es keinen Verlauf gibt (zones_source = "device"), auf 5 Zonen gebracht."""
     from .analysis import EF_MAX_TEMP, INDOOR_WORDS, _brick_check
     from .workouts import lthr_for
-    from .zones import (LTHR_KEY, RECOMPUTED_SOURCES, activity_tss, five, hr_zone_seconds, signal_level_seconds,
+    from .zones import (LTHR_KEY, RECOMPUTED_SOURCES, activity_tss, five, hr_zone_seconds, resolve, signal_level_seconds,
                         signal_zone_seconds, swim_zone_seconds, thresholds_on, zone_agreement)
 
     if not activities:
         return activities
     stats = cache_entries("stream:")
     settings = get_settings()
+    resolved = {**settings, **resolve(settings)}  # einmal schätzen statt je Einheit
     after_ride = _brick_check(activities)
     for a in activities:
         m, sport = a["metrics"], a["sport"]
@@ -421,8 +422,8 @@ def _own_hr_zones(activities: list[dict]) -> list[dict]:
         elif hist and lthr:
             m["hr_zones"], m["zones_source"] = hr_zone_seconds(hist, float(lthr), sport), "own"
         if entry.get("signal"):
-            m["signal_zones"] = signal_zone_seconds(sport, entry["signal"], settings)
-            m["signal_levels"] = signal_level_seconds(sport, entry["signal"], settings)
+            m["signal_zones"] = signal_zone_seconds(sport, entry["signal"], resolved)
+            m["signal_levels"] = signal_level_seconds(sport, entry["signal"], resolved)
         if entry.get("decoupling") is not None:
             m["decoupling"] = entry["decoupling"]
         if m.get("tss_source") in RECOMPUTED_SOURCES:  # mit der Schwelle vom Tag der Einheit (threshold_history)
@@ -432,7 +433,7 @@ def _own_hr_zones(activities: list[dict]) -> list[dict]:
             indoor = bool(m.get("indoor")) or any(w in (a.get("name") or "").lower() for w in INDOOR_WORDS)
             context = {"heat": not indoor and (m.get("temp") or 0) > EF_MAX_TEMP, "indoor": indoor,
                        "brick": sport == "run" and after_ride(a)}
-            m["zone_check"] = zone_agreement(sport, entry["minutes"], settings, context)
+            m["zone_check"] = zone_agreement(sport, entry["minutes"], resolved, context)
     return activities
 
 
