@@ -14,7 +14,7 @@ from calendar import monthrange
 from datetime import date, timedelta
 
 from . import periodization
-from .load import FORM_ZONES, compute_series, form_label
+from .load import FORM_MIN_CTL, FORM_ZONES, compute_series, form_label, form_pct
 from .templates import ENDURANCE_SPORTS
 from .workouts import estimate_tss, total_duration
 
@@ -103,17 +103,19 @@ def fitness_chart(tss: dict[str, float], planned: dict[str, float], races: list[
         p = by_date.get(r["date"])
         if p:
             race_points.append({"name": r.get("name") or "Wettkampf", "date": r["date"], "priority": r.get("priority", "A"),
-                                "ctl": p["ctl"], "atl": p["atl"], "tsb": p["tsb"], "form": form_label(p["tsb"]),
+                                "ctl": p["ctl"], "atl": p["atl"], "tsb": p["tsb"], "form": form_label(p["tsb"], p["ctl"]),
                                 "forecast": p["forecast"]})
     return {
         "series": series, "today": today_iso, "first": first,
-        "current": {**current, "form": form_label(current["tsb"])},
+        "current": {**current, "form": form_label(current["tsb"], current["ctl"]),
+                    "form_pct": round(form_pct(current["tsb"], current["ctl"]))},
         "ramp": ramp, "ramp_risk": periodization.ramp_risk(current["ctl"], ramp) if ramp is not None else None,
         "peak": {"date": peak["date"], "ctl": peak["ctl"]} if peak else None,
         "planned_until": max(planned) if planned else None,
         "planned_tss": round(sum(planned.values()), 1),
         "races": race_points,
         "zones": [{"min": low, "key": key, "short": short, "label": text} for low, key, short, text in FORM_ZONES],
+        "zones_min_ctl": FORM_MIN_CTL,  # zones: Grenzen in % der CTL, mindestens dieser
     }
 
 

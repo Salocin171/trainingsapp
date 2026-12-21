@@ -3,22 +3,24 @@
 Quellen: Feedback zu importierten Aktivitäten (Tabelle feedback) und zu Workouts (Felder rpe/feel).
 Regeln (Schwellen hier anpassen):
 1. Lockere Einheit mit RPE ≥ 8 in den letzten 2 Tagen → Warnung, heute/morgen nichts Hartes.
-2. Ø-RPE der letzten 3 Einheiten (5 Tage) ≥ 7 und (TSB < −20 oder 2× Befinden ≤ 2) → 2 Tage reduzieren.
+2. Ø-RPE der letzten 3 Einheiten (5 Tage) ≥ 7 und (Form < −20 % oder 2× Befinden ≤ 2) → 2 Tage reduzieren.
 3. Mindestens 2 harte Einheiten mit RPE ≤ 3 in 21 Tagen → Schwellen vermutlich zu niedrig, Test einplanen.
-4. Gegenstück: mindestens 3 lockere Einheiten mit RPE ≥ 7 in 21 Tagen, bei normalem Befinden (≥ 3) und TSB über −10
+4. Gegenstück: mindestens 3 lockere Einheiten mit RPE ≥ 7 in 21 Tagen, bei normalem Befinden (≥ 3) und Form über −10 %
    → Schwellen vermutlich zu hoch (Regel 1 und 2 gelten für Müdigkeit und Krankheit).
 Dazu threshold_hints: der Abgleich Watt/Tempo gegen Puls über mehrere Wochen (zones.threshold_trend).
 """
 from datetime import date, timedelta
 
 from . import templates, zones
+from .load import form_pct
 from .workouts import is_easy_workout
 
 EASY_RPE_ALARM = 8
 FATIGUE_RPE = 7
 TOO_EASY_RPE = 3
 TOO_HARD_EASY_COUNT = 3   # lockere Einheiten mit RPE ≥ FATIGUE_RPE …
-TOO_HARD_TSB = -10        # … obwohl die Form nicht im Keller ist
+FATIGUE_FORM = -20        # Form in % der Fitness (load.form_pct), darunter gilt hohe Anstrengung als Ermüdung
+TOO_HARD_FORM = -10       # … obwohl die Form nicht im Keller ist
 
 
 def activity_intensity(a: dict) -> tuple[bool, bool]:
@@ -43,10 +45,11 @@ def entries(workouts: list[dict], activities: list[dict]) -> list[dict]:
     return sorted(out, key=lambda e: e["date"])
 
 
-def evaluate(items: list[dict], tsb: float, today: date) -> dict:
+def evaluate(items: list[dict], tsb: float, ctl: float, today: date) -> dict:
     """→ {"warnings", "hints", "easy_until": Datum bis einschl. dem nichts Hartes vorgeschlagen wird | None,
           "reduce_until": Datum bis einschl. dem Umfang −20 % | None, "reason": Begründung für Vorschläge}"""
     out = {"warnings": [], "hints": [], "easy_until": None, "reduce_until": None, "reason": ""}
+    form = form_pct(tsb, ctl)
     iso = lambda d: d.isoformat()  # noqa: E731
     recent = [e for e in items if iso(today - timedelta(days=1)) <= e["date"] <= iso(today)]
 
@@ -62,9 +65,9 @@ def evaluate(items: list[dict], tsb: float, today: date) -> dict:
     low_feel = [e for e in items if e["date"] >= iso(today - timedelta(days=2)) and (e["feel"] or 5) <= 2]
     if len(last) == 3:
         avg = sum(e["rpe"] for e in last) / 3
-        if avg >= FATIGUE_RPE and (tsb < -20 or len(low_feel) >= 2):
+        if avg >= FATIGUE_RPE and (form < FATIGUE_FORM or len(low_feel) >= 2):
             out["warnings"].append(f"Hohe Anstrengung zuletzt (Ø RPE {avg:.1f})"
-                                   + (f" bei TSB {tsb:.0f}" if tsb < -20 else " und schlechtes Befinden")
+                                   + (f" bei TSB {tsb:.0f}" if form < FATIGUE_FORM else " und schlechtes Befinden")
                                    + " – die nächsten 2 Tage reduziert.")
             out["easy_until"] = max(out["easy_until"] or "", iso(today + timedelta(days=1)))
             out["reduce_until"] = iso(today + timedelta(days=1))
@@ -79,7 +82,7 @@ def evaluate(items: list[dict], tsb: float, today: date) -> dict:
 
     too_hard = [e for e in items if e["date"] >= iso(today - timedelta(days=21)) and e["easy"]
                 and (e["rpe"] or 0) >= FATIGUE_RPE and (e["feel"] is None or e["feel"] >= 3)]
-    if len(too_hard) >= TOO_HARD_EASY_COUNT and tsb > TOO_HARD_TSB and not out["warnings"]:
+    if len(too_hard) >= TOO_HARD_EASY_COUNT and form > TOO_HARD_FORM and not out["warnings"]:
         sports = sorted({e["sport"] for e in too_hard})
         out["hints"].append(f"{len(too_hard)} lockere Einheiten fühlten sich hart an (RPE ≥ {FATIGUE_RPE}, "
                             f"{', '.join(sports)}), obwohl du dich gut fühlst und erholt bist. Schwellen sind vermutlich "

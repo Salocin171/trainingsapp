@@ -79,19 +79,19 @@ def test_feedback_rules():
 
     today = date(2026, 11, 5)
     easy_but_hard = {"date": "2026-11-04", "sport": "run", "rpe": 8, "feel": 3, "easy": True, "hard": False, "label": "GA"}
-    fb = feedback.evaluate([easy_but_hard], tsb=0, today=today)
+    fb = feedback.evaluate([easy_but_hard], tsb=0, ctl=60, today=today)
     assert fb["warnings"] and fb["easy_until"] == "2026-11-06"
     # Vorschlag für morgen (Do, hart laut Muster) wird entschärft
     days = recommend.plan_days(SETTINGS, today, {"ctl": 50, "atl": 45}, [], [], {}, 2, fb)
     assert not any(templates.is_hard(d["kind"]) for d in days)
 
     tired = [{**easy_but_hard, "date": f"2026-11-0{i}", "rpe": 7, "easy": False, "feel": 2} for i in (3, 4, 5)]
-    fb = feedback.evaluate(tired, tsb=-5, today=today)
+    fb = feedback.evaluate(tired, tsb=-5, ctl=60, today=today)
     assert fb["reduce_until"] == "2026-11-06"
 
     too_easy = [{"date": d, "sport": "ride", "rpe": 3, "feel": 4, "easy": False, "hard": True, "label": "VO2"}
                 for d in ("2026-10-20", "2026-10-28")]
-    assert "zu niedrig" in feedback.evaluate(too_easy, tsb=0, today=today)["hints"][0]
+    assert "zu niedrig" in feedback.evaluate(too_easy, tsb=0, ctl=60, today=today)["hints"][0]
 
 
 def test_b_race_taper_and_recovery():
@@ -140,3 +140,15 @@ def test_few_hours_shrink_the_pattern_and_scale_strength():
     days = recommend.plan_days(few, monday, {"ctl": 30, "atl": 30}, [], [], {}, 7)
     hours = sum(total_duration(d["workout"]["steps"]) for d in days if d.get("workout")) / 3600
     assert hours <= 3 * 1.1
+
+
+def test_form_limits_scale_with_fitness():
+    from app.load import form_label
+
+    for ctl, tsb, text in ((100, -31, "Überlastungsrisiko"), (100, -29, "Produktives Training"),   # wie Friels feste Werte
+                           (130, -31, "Produktives Training"), (70, -24, "Überlastungsrisiko"),
+                           (20, -15, "Produktives Training"), (0, 0, "Neutral")):                  # wenig Fitness: CTL 60
+        assert form_label(tsb, ctl) == text, (ctl, tsb)
+    today = date(2026, 11, 3)  # Dienstag: Rad hart
+    hard = lambda ctl, atl: templates.is_hard(recommend.plan_days(SETTINGS, today, {"ctl": ctl, "atl": atl}, [], [], {}, 1)[0]["kind"])  # noqa: E731
+    assert hard(130, 158) and not hard(70, 98)  # beide TSB −28: −22 % gegen −40 % der Fitness

@@ -296,7 +296,7 @@ def recommendations(horizon: int) -> dict:
         db.list_workouts(periodization.monday(today).isoformat(), last_week_end.isoformat()), activities, today, settings)
     wellness = db.get_wellness(today.isoformat())
     recent_workouts = db.list_workouts((today - timedelta(days=21)).isoformat(), today.isoformat())
-    fb = feedback.evaluate(feedback.entries(recent_workouts, activities), state["ctl"] - state["atl"], today)
+    fb = feedback.evaluate(feedback.entries(recent_workouts, activities), state["ctl"] - state["atl"], state["ctl"], today)
     fb["hints"] += feedback.threshold_hints(activities, settings, today)
     races = db.list_races()
     month_ago = (today - timedelta(days=28)).isoformat()

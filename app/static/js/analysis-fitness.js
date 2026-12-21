@@ -31,7 +31,7 @@ export function fitnessTab(d) {
   const tiles = [
     tile("Fitness (CTL)", Math.round(c.ctl), f.peak ? `Höchstwert ${Math.round(f.peak.ctl)} am ${fmtDate(f.peak.date)}` : ""),
     tile("Ermüdung (ATL)", Math.round(c.atl)),
-    tile("Form (TSB)", signed(c.tsb), escapeHtml(c.form)),
+    tile("Form (TSB)", signed(c.tsb), `${escapeHtml(c.form)} · ${signed(c.form_pct)} % der Fitness`),
     tile("Rampe", f.ramp == null ? null : `${signed(f.ramp, 1)} / Woche`,
       risk ? `<span class="${risk[1]}">${risk[0]}</span> · Fitness-Änderung in 7 Tagen` : ""),
   ];
@@ -56,7 +56,9 @@ export function fitnessTab(d) {
     </div>
     <div class="pmc" id="pmc"></div>
     <p class="muted small">${plannedNote} Fitness = gewichteter Schnitt des TSS über ca. 6 Wochen, Ermüdung über ca. 1 Woche,
-      Form = Fitness − Ermüdung vom Vortag. Für einen Wettkampf ist eine Form von etwa +5 bis +25 üblich.</p>
+      Form = Fitness − Ermüdung vom Vortag. Die farbigen Bereiche
+      richten sich nach deiner Fitness (Form in % der CTL, mindestens CTL ${f.zones_min_ctl}); für einen Wettkampf sind etwa
+      +5 bis +25 % üblich.</p>
     ${f.races.length ? raceTable(f.races) : ""}`;
 }
 
@@ -100,9 +102,9 @@ function draw(root) {
   // oben: Fitness und Ermüdung (eine Skala)
   const top = niceScale(0, Math.max(10, ...pts.map((p) => Math.max(p.ctl, p.atl))), 4);
   const sy1 = (v) => T + (1 - (v - top.min) / (top.max - top.min)) * (H1 - T - B);
-  // unten: Form mit Bereichen (immer -35…+30 sichtbar, damit die Bereiche lesbar bleiben)
-  const tsbs = pts.map((p) => p.tsb);
-  const bottom = niceScale(Math.min(-35, ...tsbs), Math.max(30, ...tsbs), 4);
+  // unten: Form mit Bereichen in % der Fitness des Tages (immer -35…+30 % sichtbar, damit die Bereiche lesbar bleiben)
+  const tsbs = pts.map((p) => p.tsb), share = pts.map((p) => Math.max(p.ctl, fitness.zones_min_ctl) / 100);
+  const bottom = niceScale(Math.min(-35 * Math.max(...share), ...tsbs), Math.max(30 * Math.max(...share), ...tsbs), 4);
   const y2 = H1 + GAP;
   const sy2 = (v) => y2 + 6 + (1 - (v - bottom.min) / (bottom.max - bottom.min)) * (H2 - 6 - B);
 
@@ -116,12 +118,14 @@ function draw(root) {
   for (const v of top.ticks) out += `<line class="grid" x1="${L}" x2="${W - R}" y1="${sy1(v)}" y2="${sy1(v)}"/><text class="tick" x="${L - 6}" y="${sy1(v) + 4}" text-anchor="end">${v}</text>`;
   // Form-Bereiche als Bänder
   const zones = fitness.zones;
-  zones.forEach((z, i) => {
-    const hi = i === 0 ? bottom.max : zones[i - 1].min, lo = z.min ?? bottom.min;
-    const yHi = sy2(Math.min(hi, bottom.max)), yLo = sy2(Math.max(lo, bottom.min));
-    if (yLo - yHi < 1) return;
-    out += `<rect class="zone zone-${z.key}" x="${L}" y="${yHi}" width="${W - L - R}" height="${yLo - yHi}"><title>${z.label}</title></rect>`;
-    if (yLo - yHi >= 11) out += `<text class="zone-label" x="${W - R - 4}" y="${(yHi + yLo) / 2 + 3.5}" text-anchor="end">${z.short}</text>`;
+  // Höhe einer Bereichsgrenze (in %) am Tag i; ein einzelner Tag wird über die ganze Breite gezeichnet
+  const edge = (pct, i) => sy2(Math.max(bottom.min, Math.min(bottom.max, pct * share[i])));
+  const band = n > 1 ? pts.map((_, i) => [sx(i), i]) : [[L, 0], [W - R, 0]];
+  zones.forEach((z, k) => {
+    const yHi = (i) => (k === 0 ? sy2(bottom.max) : edge(zones[k - 1].min, i)), yLo = (i) => (z.min == null ? sy2(bottom.min) : edge(z.min, i));
+    const points = [...band.map(([x, i]) => [x, yHi(i)]), ...[...band].reverse().map(([x, i]) => [x, yLo(i)])];
+    out += `<polygon class="zone zone-${z.key}" points="${points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}"><title>${z.label}</title></polygon>`;
+    if (yLo(n - 1) - yHi(n - 1) >= 11) out += `<text class="zone-label" x="${W - R - 4}" y="${(yHi(n - 1) + yLo(n - 1)) / 2 + 3.5}" text-anchor="end">${z.short}</text>`;
   });
   out += `<line class="zero" x1="${L}" x2="${W - R}" y1="${sy2(0)}" y2="${sy2(0)}"/>`;
   for (const v of bottom.ticks) out += `<text class="tick" x="${L - 6}" y="${sy2(v) + 4}" text-anchor="end">${v > 0 ? "+" : ""}${v}</text>`;

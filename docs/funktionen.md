@@ -265,8 +265,9 @@ Danach: …“, gelten dessen Zahlen. Regeln in [`app/nutrition.py`](../app/nutr
     geplanten (noch nicht erledigten) Workouts, bis zum letzten geplanten Workout bzw. zum nächsten Wettkampf
     (höchstens ein Jahr); Tage ohne Workout zählen als Ruhetag, Vorschläge nicht. Senkrechte Linien markieren A-, B- und
     C-Wettkämpfe; Kacheln und Tabelle zeigen Fitness und Form am Wettkampftag. Die Form steht in Bereichen nach Joe
-    Friel (`load.FORM_ZONES`): über +25 Übergang, +5 bis +25 frisch, −10 bis +5 neutral, −30 bis −10 produktiv, darunter
-    Risiko. **Rampe** = Fitness heute minus vor 7 Tagen, bewertet wie in der Seitenleiste (`periodization.RAMP_RISK`).
+    Friel (`load.FORM_ZONES`), gerechnet in **% der Fitness** (TSB ÷ CTL): über +25 % Übergang, +5 bis +25 % frisch, −10
+    bis +5 % neutral, −30 bis −10 % produktiv, darunter Risiko. Bei CTL 100 sind das genau Friels feste TSB-Werte; wer
+    weniger oder mehr trainiert, bekommt passende Grenzen (unter CTL 60 gelten die von CTL 60). **Rampe** = Fitness heute minus vor 7 Tagen, bewertet wie in der Seitenleiste (`periodization.RAMP_RISK`).
     Fadenkreuz mit allen Werten des Tages (auch per Tastatur: Diagramm fokussieren, ← →).
   - *Umfang*: Zeit, Strecke oder TSS je Sport als gestapelte Balken für die letzten 12 Wochen, 12 Monate oder alle Jahre,
     darunter als Tabelle. **Jahresvergleich**: kumuliert dieses Jahr gegen das Vorjahr, Tag für Tag, gesamt oder je
@@ -380,7 +381,7 @@ Bewusst regelbasiert und nachvollziehbar, jeder Vorschlag hat eine Begründung. 
    - keine harte Einheit derselben Sportart am Vor- oder Folgetag einer harten Einheit
    - höchstens eine harte Rad-/Laufeinheit pro Tag (beide Abstandsregeln entfallen mit `own_spacing_rules`)
    - Entlastungswoche: Intensität raus
-   - keine Intensität bei TSB < −25, nur Regeneration bei TSB < −35
+   - keine Intensität bei einer Form unter −25 % der Fitness (TSB ÷ CTL), nur Regeneration unter −35 %
    - heute lockerer bei niedriger Trainingsbereitschaft oder schlechter HRV (Garmin)
    - Koppellauf nach dem langen Rad ab Aufbau 2 (nur Triathlon); Verpflegungshinweis (60–90 g KH/h) bei langen Einheiten ab Aufbau 2
    - Rennwoche: kein Stabi in den letzten 10 Tagen, Aktivierung 3 Tage und 1 Tag vorher, Ruhetag 2 Tage vorher

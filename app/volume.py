@@ -149,7 +149,7 @@ def _load_end(load: dict | None) -> dict | None:
     if not load:
         return None
     ctl, atl = round(load["ctl"]), round(load["atl"])
-    return {"ctl": ctl, "atl": atl, "tsb": ctl - atl, "form": form_label(ctl - atl)}
+    return {"ctl": ctl, "atl": atl, "tsb": ctl - atl, "form": form_label(ctl - atl, ctl)}
 
 
 def week_summary(settings: dict, monday: date, activities: list[dict], workouts: list[dict], today: date,

@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from functools import cache
 
 from . import periodization, races as race_rules, templates, zones
-from .load import form_label, step_load
+from .load import form_label, form_pct, step_load
 from .workouts import estimate_tss
 
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -32,6 +32,8 @@ SPORT_WEIGHT = {"swim": 0.7, "ride": 1.3, "run": 0.8, "row": 1.0}
 STRENGTH_MINUTES = {"base": 45, "build1": 40, "build2": 35, "peak": 30, "taper": 20, "transition": 30}
 MOBILITY_MINUTES = 25
 FULL_FIXED_HOURS = 8
+# Ermüdung in % der Fitness (load.form_pct): Warnung, keine Intensität mehr, nur noch Regeneration
+RISK_FORM, NO_INTENSITY_FORM, ONLY_RECOVERY_FORM = -30, -25, -35
 # Wenig Stunden: Einheiten, die unter die Mindestdauer ihrer Vorlage fielen, fallen weg – zuerst Regeneration und
 # lockere Einheiten (die kürzesten zuerst), harte höchstens jede dritte der übrigen, die langen zuletzt
 DROP_RANK = {"recovery": 0, "easy": 1, "hard": 2, "long": 3}
@@ -156,8 +158,9 @@ def analyze(series: list[dict], activities: list[dict], wellness: dict, settings
     days_left = (race - today).days if race and race >= today else None
     warnings, hints = [], []
 
-    if current["tsb"] < -30:
-        warnings.append(f"Form sehr negativ (TSB {current['tsb']}). Erholung einplanen, sonst droht Übertraining.")
+    if form_pct(current["tsb"], current["ctl"]) < RISK_FORM:
+        warnings.append(f"Form sehr negativ (TSB {current['tsb']:.0f} bei Fitness {current['ctl']:.0f}). Erholung einplanen, "
+                        "sonst droht Übertraining.")
     risk = periodization.ramp_risk(current["ctl"], ramp)
     if risk == "high":
         warnings.append(f"Fitness steigt sehr schnell (+{ramp} CTL/Woche bei CTL {current['ctl']:.0f}) – "
@@ -220,7 +223,7 @@ def analyze(series: list[dict], activities: list[dict], wellness: dict, settings
 
     return {
         "ctl": current["ctl"], "atl": current["atl"], "tsb": current["tsb"],
-        "form": form_label(current["tsb"]), "ramp": ramp,
+        "form": form_label(current["tsb"], current["ctl"]), "ramp": ramp,
         "week_tss": round(sum(s["tss"] for s in last7)),
         "week": week, "next_recovery": periodization.next_recovery_week(settings, today), "ctl_plan": plan,
         "timeline": periodization.timeline(settings, today),
@@ -294,6 +297,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
         day = today + timedelta(days=offset)
         iso = day.isoformat()
         tsb = ctl - atl
+        form = form_pct(tsb, ctl)
         week = budgets[periodization.monday(day).isoformat()]
         info, block = week["info"], week["info"]["block"]
         days_left = (race - day).days if race else None
@@ -378,10 +382,10 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
                     if is_hard(kind, sport) and sport != "swim" and hard_today - {"swim"}:
                         reasons.append("Heute schon eine harte Einheit")
                         kind = easy
-                if is_hard(kind, sport) and tsb < -25:
+                if is_hard(kind, sport) and form < NO_INTENSITY_FORM:
                     reasons.append(f"Hohe Ermüdung (TSB {tsb:.0f}) – Intensität raus")
                     kind = easy
-                if tsb < -35:
+                if form < ONLY_RECOVERY_FORM:
                     reasons.append(f"Sehr hohe Ermüdung (TSB {tsb:.0f}) – nur Regeneration")
                     kind, minutes = "recovery", min(minutes, 40)
                 if offset == 0 and ((wellness.get("readiness") is not None and wellness["readiness"] < 35)

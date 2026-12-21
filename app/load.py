@@ -42,7 +42,13 @@ def compute_series(tss_by_day: dict[str, float], start: date, end: date) -> list
     return series
 
 
-# Form-Bereiche nach TSB (Joe Friel / TrainingPeaks): untere Grenze, Schlüssel, Kurzname, Beschreibung
+# Form-Bereiche nach Joe Friel (TrainingPeaks), hier in % der Fitness (TSB ÷ CTL × 100): untere Grenze, Schlüssel,
+# Kurzname, Beschreibung. Friels feste TSB-Werte passen nur um CTL 100: dieselbe Belastung im Verhältnis zur eigenen
+# Fitness ergibt bei CTL 40 eine kleine, bei CTL 130 eine große Zahl. intervals.icu bietet dieselbe Umrechnung an (Forum
+# „Form as a percentage of fitness“: −10 bis −30 % = optimal). Eine Studie zu den Prozentgrenzen gibt es nicht.
+# Unter CTL 60 gelten die Grenzen von CTL 60 – eigene Festlegung: ein Anstieg von 3 CTL/Woche ist bis CTL 45 risikoarm
+# (periodization.RAMP_RISK) und führt auf Dauer zu TSB −15 (−25 %); er soll keine Warnung auslösen.
+FORM_MIN_CTL = 60
 FORM_ZONES = [
     (25, "transition", "Übergang", "Sehr frisch – Fitness geht zurück"),
     (5, "fresh", "Frisch", "Frisch – gut für Wettkämpfe"),
@@ -52,5 +58,10 @@ FORM_ZONES = [
 ]
 
 
-def form_label(tsb: float) -> str:
-    return next(text for low, _, _, text in FORM_ZONES if low is None or tsb > low)
+def form_pct(tsb: float, ctl: float) -> float:
+    """Form in % der Fitness, bei wenig Fitness bezogen auf FORM_MIN_CTL."""
+    return 100 * tsb / max(ctl, FORM_MIN_CTL)
+
+
+def form_label(tsb: float, ctl: float) -> str:
+    return next(text for low, _, _, text in FORM_ZONES if low is None or form_pct(tsb, ctl) > low)
