@@ -1221,7 +1221,8 @@ def _estimate(key: str, name: str, detail: str, value: float, note: str = "") ->
 def vo2max(inputs: dict, run_result: dict | None, ride_inputs: dict, row_results: list[dict], max_hr: float | None,
            own: dict | None = None) -> dict | None:
     """inputs: sex (m|f), weight (kg), rest_hr, cooper_m (Strecke in 12 min), p5 (5-min-Leistung W),
-    row_trained (bool: seit Jahren mindestens 4-mal pro Woche Rudern, None = unbekannt). own: garmin {run, ride}, p5 (beste 5 min aus der Leistungskurve)."""
+    row_trained (bool: seit Jahren mindestens 4-mal pro Woche Rudern, None = unbekannt).
+    own: garmin {run, ride}, p5 (beste 5 min aus der Leistungskurve)."""
     own = own or {}
     garmin = own.get("garmin") or {}
     sex, weight, rest = inputs.get("sex"), inputs.get("weight"), inputs.get("rest_hr")
@@ -1260,7 +1261,8 @@ def vo2max(inputs: dict, run_result: dict | None, ride_inputs: dict, row_results
     trained = inputs.get("row_trained")
     if two_k and weight and sex in ("m", "f") and trained is not None:
         a, b = CONCEPT2[(sex, weight <= CONCEPT2_LIGHT[sex])] if trained else CONCEPT2_UNTRAINED[sex]
-        sports["row"].append(_estimate("concept2", "Concept2 (Hagerman)", f"2000 m in {two_k['seconds'] / 60:.1f} min".replace(".", ","),
+        sports["row"].append(_estimate("concept2", "Concept2 (Hagerman)",
+                                       f"2000 m in {two_k['seconds'] / 60:.1f} min".replace(".", ","),
                                        (a - b * two_k["seconds"] / 60) * 1000 / weight,
                                        "Je nach Trainingsstand eine andere Formel; für ältere Altersgruppen fehlen Concept2 Daten."))
     if not two_k:
@@ -1272,11 +1274,12 @@ def vo2max(inputs: dict, run_result: dict | None, ride_inputs: dict, row_results
             missing[sport].append("Gewicht")
     if max_hr and rest and rest < max_hr:
         factor = UTH_FACTOR.get(sex, UTH_FACTOR["m"])
-        note = ("Abgeleitet an trainierten Frauen; " if sex == "f" else "Abgeleitet an gut trainierten Männern; " if sex == "m"
-                else "Faktor für gut trainierte Männer – für Frauen 14,5 (Geschlecht angeben); ") + "der Maximalpuls sollte gemessen sein."
+        note = {"f": "Abgeleitet an trainierten Frauen", "m": "Abgeleitet an gut trainierten Männern"}.get(
+            sex, "Faktor für gut trainierte Männer – für Frauen 14,5 (Geschlecht angeben)")
         for sport in ("run", "ride", "row"):  # nicht sportspezifisch – ergänzt jede Sportart
-            sports[sport].append(_estimate("uth", "Herzfrequenz-Verhältnis", f"{factor} × {max_hr:g} / {rest:g} bpm".replace(".", ","),
-                                           factor * max_hr / rest, note))
+            sports[sport].append(_estimate("uth", "Herzfrequenz-Verhältnis",
+                                           f"{factor} × {max_hr:g} / {rest:g} bpm".replace(".", ","),
+                                           factor * max_hr / rest, note + "; der Maximalpuls sollte gemessen sein."))
     else:
         for sport in sports:
             missing[sport].append("Ruhepuls und Maximalpuls")

@@ -192,7 +192,9 @@ def _mean_intensity(workout: dict) -> float:
     """Mittlerer Anteil der Schwelle über alle Schritte (zeitgewichtet)."""
     steps = list(flatten(workout.get("steps", [])))
     seconds = sum(s.get("duration", 0) for s in steps)
-    return sum(s.get("duration", 0) * zones.intensity(workout["sport"], *step_pct(workout, s)) for s in steps) / seconds if seconds else 0
+    if not seconds:
+        return 0
+    return sum(s.get("duration", 0) * zones.intensity(workout["sport"], *step_pct(workout, s)) for s in steps) / seconds
 
 
 def _gut_training_rate(weeks: float | None, minutes: float) -> tuple[int, int, str]:
@@ -369,7 +371,7 @@ def plan(workout: dict, settings: dict, day_workouts: list[dict] | None = None,
     capped = cap is not None and cap < hi
     if capped:
         lo, hi = min(lo, cap), cap
-        why = f"Höchstens {cap} g/h: mehr verbrennst du bei dieser Intensität kaum (geschätzt aus Schwelle, Tempo und Gewicht)."
+        why = f"Höchstens {cap} g/h: mehr verbrennst du bei dieser Intensität kaum (geschätzt aus deiner Schwelle)."
     during: dict = {"carbs": _q(lo, hi, "g/h") if endurance else None, "fluid": None, "protein": None,
                     "timing": "", "hint": why, "total": None}
     if endurance and hi:
@@ -438,7 +440,8 @@ def plan(workout: dict, settings: dict, day_workouts: list[dict] | None = None,
         notes.append("Ab 90 g/h Glukose und Fruktose etwa im Verhältnis 1 : 0,8 kombinieren.")
     elif rate >= 60:
         notes.append("Ab 60 g/h Glukose und Fruktose kombinieren (Mehrfach-Kohlenhydrat-Produkte).")
-    if sport == "ride" and race_weeks is not None and hi >= 90 and phases["during"]["source"] == "calc" and not capped:
+    if kind in ("long", "race_pace") and sport == "ride" and race_weeks is not None and hi >= 90 and not capped \
+            and phases["during"]["source"] == "calc":
         notes.append(why)
     if endurance and hours >= 2:
         notes.append("Natrium: Bedarf ist sehr individuell – ein Schweißtest sagt mehr als Pauschalwerte.")
