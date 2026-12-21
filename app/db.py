@@ -47,7 +47,7 @@ DEFAULT_SETTINGS = {
     "css_garmin_seen": "",       # Zeitpunkt der zuletzt gesehenen Garmin-CSS-Messung (nur neuere werden übernommen)
     "garmin_seen": {},           # zuletzt gesehene Garmin-Werte: übernommen wird nur, was sich bei Garmin geändert hat
     "intervals_seen": {},        # dasselbe für das Profil von intervals.icu
-    "notice_seen": "",           # zuletzt gelesener Hinweis nach einem Update (services.NOTICE_VERSION)
+    "notice_seen": "",           # zuletzt gelesener Hinweis nach einem Update (NOTICE_VERSION)
     "target_ctl": 0,             # Ziel-Fitness (CTL) zu Beginn des Taperings, 0 = aus
     "weight": 0,                 # kg, für Verpflegungsplan (von Garmin, falls vorhanden)
     "sweat_rate": 0,             # l/h Schweißverlust (vorher/nachher wiegen), 0 = unbekannt → Trinken nach Durst

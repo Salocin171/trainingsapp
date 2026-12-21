@@ -92,6 +92,7 @@ def test_provider_profile_newer_value_wins():
     values, kept = services._merge_profile(db.get_settings(), {"ftp": 260, "lthr_ride": 160}, "garmin_seen", "garmin")
     assert "ftp" not in values and kept[0]["key"] == "ftp" and values["lthr_ride"] == 160  # Standard-LTHR wird ersetzt
     db.save_settings(values, source="garmin")
+    assert services._merge_profile(db.get_settings(), {"ftp": 260}, "garmin_seen", "garmin")[1] == []  # nur einmal gemeldet
     values, kept = services._merge_profile(db.get_settings(), {"ftp": 265}, "garmin_seen", "garmin")
     assert values["ftp"] == 265 and not kept  # bei Garmin neu gemessen → neuer als der Test
     # unplausible Kombination (LTHR über dem Maximalpuls der App) wird nicht übernommen

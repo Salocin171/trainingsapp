@@ -698,7 +698,7 @@ def _merge_profile(settings: dict, profile: dict, seen_key: str, source: str) ->
         changed_there = key in seen and seen[key] != value
         if changed_there or own.get("source", "standard") in (*zones.UNCONFIRMED, source):
             values[key] = value
-        else:
+        elif seen.get(key) != value:  # nur einmal melden, nicht bei jedem Öffnen der App
             kept.append({"key": key, "label": zones.THRESHOLD_LABELS[key], "app": settings.get(key), "provider": value,
                          "source": zones.SOURCES.get(own.get("source"), ""), "date": own.get("date", "")})
     # unplausible Kombinationen (z. B. LTHR über dem Maximalpuls der App) nicht übernehmen
