@@ -51,3 +51,49 @@ def test_schema_is_set_up_once_and_again_after_the_file_is_gone(tmp_path, monkey
     assert len(calls) == 1
     path.unlink()
     assert db.list_workouts("2026-11-01", "2026-11-01") == [] and len(calls) == 2
+
+
+def test_old_databases_keep_their_values_and_mark_presumed_defaults(tmp_path):
+    """Ältere Datenbank: alte Standardwerte bleiben (vermutlich Standardwert), eigene Werte gelten als eigene Angabe."""
+    import json
+    import sqlite3
+
+    from app import services
+
+    old = tmp_path / "alt.db"
+    with sqlite3.connect(old) as conn:
+        conn.executescript(db.SCHEMA)
+        conn.execute("INSERT INTO settings(key, value) VALUES ('ftp', ?), ('lthr_run', ?)", (json.dumps(272), json.dumps(170)))
+    db.set_db_path(old)
+    s = db.get_settings()
+    assert (s["ftp"], s["max_hr"], s["css"]) == (272, 190, 105)  # alte Standardwerte festgeschrieben, nicht die neuen
+    assert s["threshold_meta"]["ftp"]["source"] == "manuell"
+    assert s["threshold_meta"]["lthr_run"]["source"] == s["threshold_meta"]["max_hr"]["source"] == "vermutlich_standard"
+    notice = services.update_notice()
+    assert any("Rad: Puls-Zone 2 jetzt 114–138 statt 134–148 bpm" in t for t in notice["items"])
+    assert {p["key"] for p in notice["presumed"]} >= {"lthr_run", "max_hr"} and "ftp" not in {p["key"] for p in notice["presumed"]}
+    services.notice_seen(["max_hr"])
+    assert services.update_notice() is None and db.get_settings()["threshold_meta"]["max_hr"]["source"] == "manuell"
+
+
+def test_new_database_starts_with_standard_values_and_no_notice():
+    from app import services
+
+    s = db.get_settings()
+    assert s["ftp"] == db.DEFAULT_SETTINGS["ftp"] and s["threshold_meta"]["ftp"]["source"] == "standard"
+    assert services.update_notice() is None
+
+
+def test_provider_profile_newer_value_wins():
+    """Garmin/intervals.icu überschreiben einen getesteten Wert nur, wenn sich ihr Wert seitdem geändert hat."""
+    from app import services
+
+    db.save_settings({"ftp": 280, "threshold_meta": {"ftp": {"source": "test"}}})
+    values, kept = services._merge_profile(db.get_settings(), {"ftp": 260, "lthr_ride": 160}, "garmin_seen", "garmin")
+    assert "ftp" not in values and kept[0]["key"] == "ftp" and values["lthr_ride"] == 160  # Standard-LTHR wird ersetzt
+    db.save_settings(values, source="garmin")
+    values, kept = services._merge_profile(db.get_settings(), {"ftp": 265}, "garmin_seen", "garmin")
+    assert values["ftp"] == 265 and not kept  # bei Garmin neu gemessen → neuer als der Test
+    # unplausible Kombination (LTHR über dem Maximalpuls der App) wird nicht übernommen
+    values, _ = services._merge_profile(db.get_settings(), {"lthr_run": 230}, "garmin_seen", "garmin")
+    assert "lthr_run" not in values
