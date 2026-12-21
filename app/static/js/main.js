@@ -12,12 +12,13 @@ import { bindEditor } from "./editor.js";
 import { bindFeedback } from "./feedback.js";
 import { bindGoals } from "./goals.js";
 import { bindPlanImport } from "./plan-import.js";
-import { bindSettings, refreshFromGarmin, refreshStatus } from "./settings.js";
+import { bindSettings, openSettings, refreshFromGarmin, refreshStatus } from "./settings.js";
 import { bindSetup, openSetup } from "./setup.js";
 import { bindSidebar, initSidebarToggle, refreshSidebar } from "./sidebar.js";
 import { bindTimer } from "./timer.js";
 import { initUpdates } from "./update.js";
 import { bindZones, checkFtpTest } from "./zones.js";
+import { showNotice } from "./notice.js";
 
 async function main() {
   let serverMeta;
@@ -51,6 +52,7 @@ async function main() {
 
   await refreshStatus().catch(() => {});
   if (!state.settings.setup_done) openSetup();
+  else showNotice(openSettings).catch(() => {});  // einmaliger Hinweis nach einem Update
   dataChanged();
   refreshFromGarmin().catch((e) => toast(e.message, 6000));
   // Beim Öffnen die letzten 14 Tage nachladen, damit Wochenstunden und Ziele aktuell sind

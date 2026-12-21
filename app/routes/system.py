@@ -2,8 +2,8 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from .. import autostart, config, db, exercises, periodization, plan_import, services, updater, zones
-from ..schemas import (FtpTestDecisionIn, GarminLoginIn, IntervalsSetupIn, ManualActivityIn, SettingsIn, SetupEstimateIn,
-                       ZonesIn)
+from ..schemas import (FtpTestDecisionIn, GarminLoginIn, IntervalsSetupIn, ManualActivityIn, NoticeSeenIn, SettingsIn,
+                       SetupEstimateIn, ZonesIn)
 from ..sync import TARGETS
 from ..workouts import FLAT_TSS_PER_HOUR
 
@@ -65,6 +65,17 @@ def put_settings(values: SettingsIn):
 def refresh_settings_from_garmin():
     """Leistungswerte aus Garmin übernehmen (die Oberfläche ruft das bei jedem Öffnen auf)."""
     return {**services.refresh_settings_from_garmin(), "settings": services.settings_with_hints()}
+
+
+@router.get("/notice")
+def get_notice():
+    """Einmaliger Hinweis nach einem Update (None = nichts Neues)."""
+    return services.update_notice()
+
+
+@router.post("/notice/seen")
+def post_notice_seen(body: NoticeSeenIn):
+    return services.notice_seen(body.confirm)
 
 
 @router.get("/status")

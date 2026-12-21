@@ -204,6 +204,10 @@ class FtpTestDecisionIn(BaseModel):
     accept: bool
 
 
+class NoticeSeenIn(BaseModel):
+    confirm: list[str] = []  # vermutete Standardwerte, die als eigene Werte gelten sollen
+
+
 class ZonesIn(BaseModel):
     run: ZoneResults = ZoneResults()
     ride: RideZoneIn = RideZoneIn()
@@ -315,6 +319,7 @@ class SettingsIn(BaseModel):
     css_garmin_seen: str = None
     garmin_seen: dict = None
     intervals_seen: dict = None
+    notice_seen: str = None
     target_ctl: Number = None
     weight: Number = None
     sweat_rate: Number = None

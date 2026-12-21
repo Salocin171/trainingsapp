@@ -5,7 +5,7 @@ Ein Workout ist ein dict:
       "date": "2026-10-25",
       "sport": "swim" | "ride" | "run" | "row" (Rudern) | "strength" (Stabi/Kraft) | "mobility" (Dehnen/Yoga) | "other",
       "name": "...", "description": "...",
-      "target": "power" | "pace" | "hr",   # % von FTP / Schwellentempo, CSS bzw. Ruder-Schwelle / LTHR des Sports
+      "target": "power" | "pace" | "hr",   # % von FTP (nur Rad) / % der Schwellengeschwindigkeit bzw. CSS (mehr % = schneller) / % LTHR
       "steps": [ Schritt, ... ],
       "status": "planned" | "done", "actual_tss": None,
       "sync": {"garmin": {...}, "intervals": {...}, "zwift": {...}}

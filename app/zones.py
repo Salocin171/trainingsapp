@@ -1008,7 +1008,7 @@ def signal_level_seconds(sport: str, hist: dict, s: dict) -> dict | None:
 WARMUP_MINUTES = 10      # der Puls hängt am Anfang hinterher (wie analysis.EF_DRIFT_SKIP)
 STEADY_TOLERANCE = 0.10  # Minute zählt nur, wenn die Nachbarminuten höchstens 10 % abweichen (kein Intervallwechsel)
 MIN_STEADY_MINUTES = 10
-HR_TOLERANCE = 5         # % LTHR (≈ 8 bpm) Abweichung vom erwarteten Puls, die noch passt – etwa eine halbe Zone
+HR_TOLERANCE = 4         # % LTHR (≈ 6–7 bpm) Abweichung vom erwarteten Puls, die noch passt – unter einer halben Zone
 DRIFT_LIMIT = 5          # % LTHR mehr in der zweiten Hälfte = Puls-Drift (vgl. Friel: 5 % Entkopplung)
 
 

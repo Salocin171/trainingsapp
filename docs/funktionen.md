@@ -25,29 +25,43 @@ Später: *Einstellungen → Einrichtung erneut durchgehen*.
 ## Zonenrechner
 
 Knopf **Zonen** oben (oder *Einstellungen → Körper & Schwellen → Aus Wettkampfzeiten berechnen*). Je Sportart Ergebnisse
-eintragen; die App schätzt Schwelle und **wahrscheinliche Zone 2** und zeigt alle Modelle als Balken – das grüne Band ist
-der Bereich, in dem sie übereinstimmen. „Übernehmen“ schreibt den Wert in die Einstellungen (Achtung: Ist „Werte von
-Garmin übernehmen“ an, überschreibt Garmin FTP, LTHR und Schwellentempo beim nächsten Öffnen). Rechnung in
-[`app/zones.py`](../app/zones.py), Eingaben werden gemerkt (`zone_inputs`).
+eintragen; die App schätzt die Schwelle und zeigt **Zone 2** aus dem Zonenmodell der App, andere Modelle als Balken zum
+Vergleich. „Übernehmen“ schreibt den Wert mit Herkunft „Test“ in die Einstellungen – Garmin ersetzt ihn nur noch durch
+einen neueren Garmin-Wert. Rechnung in [`app/zones.py`](../app/zones.py), Eingaben werden gemerkt (`zone_inputs`).
+
+**Ein Zonenmodell je Sportart** (`zones.ZONE_MODEL`): Zone 2 nach Watt bzw. Tempo ist Zone 2 nach Puls. Daraus kommen die
+Zonen im Rechner, die Pulszonen, die Einordnung locker/mittel/hart, der Abgleich Watt/Tempo gegen Puls und die Zonen im
+KI-Auftrag.
+
+| Sportart | Zonen nach Watt bzw. Tempo (Untergrenzen Z2–Z5) | Puls in % LTHR | Quelle |
+|---|---|---|---|
+| Rad | 56 / 76 / 91 / 106 % FTP | 69 / 84 / 95 / 106 % | Coggan, Power Training Levels (mit Pulsspalte) |
+| Laufen | 72 / 88 / 95 / 101 % der Schwellengeschwindigkeit | 82 / 90 / 95 / 100 % | Friel; Z2-Untergrenzen so, dass die Grundlage der Vorlagen Puls-Zone 2 ist (eigene Ableitung) |
+| Rudern | wie Rad, in % der Schwellenleistung (Tempo³) | wie Rad | Coggan-Stufen; Puls eigene Ableitung |
+| Schwimmen | 92 / 95 / 99 / 106 % der CSS-Geschwindigkeit | – (nach Tempo) | Coquelin (TrainingPeaks) |
+
+Hart ist ein Schritt ab dem Sweet Spot der Vorlagen, mittel ab Z3 (Tempo).
 
 - **Laufen**: VDOT nach Daniels aus jeder Zeit; mit zwei und mehr Strecken eine persönliche Ausdauerkurve (Riegel-Modell,
-  Exponent aus deinen Zeiten statt pauschal 1,06) → Tempo für 60 min = Schwellentempo. Zone 2 = Schnittmenge aus
-  Daniels-Easy (59–74 % VDOT), Friel-Zone 2 (114–129 % des Schwellentempos) und der Grundlage der App. Dazu Prognosen,
-  Daniels-Tempi, Friel-Zonen und das Ausdauerprofil (Exponent über/unter 1,06). Vorschläge aus eigenen Daten: als
-  Wettkampf markierte Garmin-Aktivitäten und die Garmin-Prognose.
+  Exponent aus deinen Zeiten statt pauschal 1,06) → Tempo für 60 min = Schwellentempo. Zone 2 = 72–88 % der
+  Schwellengeschwindigkeit; Daniels-Easy (59–74 % VDOT) und Friel-Zone 2 (114–129 % des Schwellentempos) zum Vergleich.
+  Dazu Prognosen, Daniels-Tempi, Friel-Zonen und das Ausdauerprofil. Zeiten unter 3,5 min oder über 5 h zählen nicht
+  (außerhalb der Formeln) und stehen mit Grund da; unter VDOT 30 ein Hinweis, dass die Werte geschätzt sind.
+  Vorschläge aus eigenen Daten: als Wettkampf markierte Garmin-Aktivitäten und die Garmin-Prognose.
 - **Rad**: FTP aus bekannter FTP, 95 % des 20-min-Tests, 75 % der besten Minute im Rampentest, Critical Power aus zwei
   Ausbelastungen und der eigenen Leistungskurve (90 Tage); bei mehreren der Median. Zone 2 = Coggan-Grundlage
-  (56–75 % FTP) ∩ Grundlage der App; alle Coggan-Zonen. Dazu der 12-min-Test nach 1 min Sprint und 20 min sehr locker:
+  (56–75 % FTP); alle Coggan-Zonen. Dazu der 12-min-Test nach 1 min Sprint und 20 min sehr locker:
   FTP = Ø 12 min − 5 % der Sprint-Minute.
 - **FTP-Tests planen und erkennen**: Im Bereich Rad trägt je ein Knopf einen Test als Workout ein (20-min-Test,
   Rampentest, 3 + 12 min Critical Power, 1 + 12 min; Vorlagen `ftp_*` in `app/templates.py`). Nach dem Import erkennt
   die App einen Test am zugeordneten Test-Workout oder am Namen („FTP …“, „Ramp Test“), rechnet die FTP aus den besten
   Watt des Verlaufs und fragt, ob sie sie übernehmen soll – je Test einmal, ältere als der zuletzt entschiedene nicht mehr.
-- **Schwimmen**: CSS = kritische Geschwindigkeit aus zwei oder mehr Strecken (klassisch 400 m und 200 m). Für Zone 2
-  gibt es beim Schwimmen keine einheitlichen Studienwerte – die App nimmt ihre Grundlage (80–88 % der CSS-Geschwindigkeit).
+- **Schwimmen**: CSS = kritische Geschwindigkeit aus zwei oder mehr Strecken bis 30 min (klassisch 400 m und 200 m);
+  längere stehen nur zum Vergleich da. Zone 2 nach Coquelin: 92–94 % der CSS-Geschwindigkeit (Grundlage der Vorlagen).
 - **Rudern**: Paul's Law (+5 s pro 500 m je Verdopplung der Strecke), mit zwei Strecken der persönliche Anstieg →
-  Split für 60 min.
-- **Puls**: Friel-Zonen in % der LTHR (Laufen Z2 85–89 %, Rad Z2 81–89 %); ohne LTHR 60–70 % des Maximalpulses.
+  Split für 60 min. Zone 2 = 82–91 % der Schwellengeschwindigkeit (= 56–75 % der Schwellenleistung).
+- **Puls**: Zonen je Sportart aus dem Zonenmodell (Rad und Rudern Z2 69–83 %, Laufen Z2 82–89 % LTHR), auch mit eigener
+  LTHR fürs Rudern; ohne LTHR die Garmin-Standardzonen (Z2 60–70 % des Maximalpulses). Z5 endet am Maximalpuls.
 - **VO2max** je Sportart aus mehreren Formeln: Laufen – Daniels-VDOT (aus den Laufzeiten), Cooper-Test
   ((Strecke in 12 min − 504,9) / 44,73), Garmin; Rad – FRIEND-Gleichung (1,74 · W·6,12/kg + 3,5 aus der Spitzenleistung
   im Rampentest), 5-min-Test (16,6 + 8,87 · W/kg, Sitko et al.; unterschätzt gut Trainierte), Garmin; Rudern –
@@ -73,6 +87,29 @@ Knopf **Aktivitäten** oben:
   bei importierten Aktivitäten in die Vorschläge ein.
 
 Abschnitte (Runden) gibt es nur für Aktivitäten von Garmin.
+
+## Schwellen: Herkunft, unbekannt, Plausibilität
+
+- **Herkunft** je Schwelle (`threshold_meta`): Standardwert, vermutlich Standardwert, geschätzt, Test, Garmin,
+  intervals.icu oder eigene Angabe, mit Datum. Steht unter jedem Feld; nicht gemessene Werte mit „Test empfohlen“. Ältere
+  Datenbanken: Werte gleich den alten Standardwerten (FTP 250 W, LTHR 170/165, Max-Puls 190, 5:00/km, CSS 1:45, Rudern
+  2:05) gelten als „vermutlich Standardwert“ – der Hinweis nach dem Update fragt einmal, ob sie stimmen.
+- **Standardwerte** passen zu Freizeitsportlern (FTP 180 W, LTHR 158/153, Max-Puls 180, 5:03/km, CSS 2:00, Rudern 2:15) –
+  eher zu locker als zu hart, falls jemand nichts einträgt.
+- **Unbekannt**: Feld leer lassen. Fehlt eine Schwelle, rechnet die App mit einer markierten Schätzung (LTHR der
+  Sportarten untereinander, sonst aus Geburtsjahr, Geschlecht und Niveau, FTP aus dem Gewicht); ohne Anhaltspunkt gibt
+  es Ziele nach Puls bzw. nach Gefühl statt 0 W oder 0:00/km.
+- **Plausibilität** (`zones.check_thresholds`): Tippfehler werden nicht gespeichert (z. B. LTHR über dem Maximalpuls,
+  Tempo „300“ statt „5:00“ – Tempo nur als Minuten:Sekunden), Auffälliges kommt als Hinweis (LTHR unter 75 % oder über
+  95 % des Maximalpulses, LTHR Rad über LTHR Laufen, FTP unter 1 W/kg oder auf Profiniveau, Schwellentempo und FTP
+  sehr unterschiedlich, Laufzeiten im Zonenrechner passen nicht zum Schwellentempo).
+- **Garmin und intervals.icu**: Der neuere Wert gewinnt. Übernommen wird ein Wert, wenn er sich beim Anbieter seit dem
+  letzten Abgleich geändert hat oder der Wert der App nicht gemessen ist; sonst bleibt der eigene (z. B. aus einem Test),
+  die Abweichung wird gemeldet. Weichen die Pulszonen der Garmin-Uhr von denen der App ab, nennt die App die bpm zum
+  Eintragen.
+- **Einrichtung**: optional Geburtsjahr, Geschlecht und Niveau → „Startwerte schätzen“ (Maximalpuls nach Tanaka bzw.
+  bei Frauen nach Gulati, LTHR 85/88/90 % davon, FTP aus W/kg nach der Allen/Coggan-Bewertung, Laufschwelle aus VDOT
+  30/40/50). Geschätzte Werte stehen als „geschätzt“, die App schlägt passende Tests vor.
 
 ## Einstellungen
 
@@ -104,8 +141,8 @@ der Navigation zeigt, in welchem Bereich. Wer mit Änderungen schließt (✕, Ab
   setzen, speichern. **Entfernen** löscht es aus der Bibliothek; eingeplante Workouts bleiben.
 - **„Speichern & senden“** überträgt an die angehakten Geräte. Übertragene Workouts werden bei jeder Änderung (auch
   Verschieben per Drag & Drop) aktualisiert und beim Löschen auch dort entfernt.
-- **Beim Öffnen** holt die App FTP, LTHR (Rad und Laufen getrennt), Max-Puls und Schwellentempo von Garmin (abschaltbar)
-  sowie die Aktivitäten der letzten 14 Tage. Eine *neue* CSS-Messung von Garmin wird übernommen, ein eigener CSS-Wert
+- **Beim Öffnen** gleicht die App FTP, LTHR (Rad und Laufen getrennt), Max-Puls und Schwellentempo mit Garmin ab
+  (abschaltbar; der neuere Wert gewinnt, siehe Schwellen) und lädt die Aktivitäten der letzten 14 Tage. Eine *neue* CSS-Messung von Garmin wird übernommen, ein eigener CSS-Wert
   sonst nicht überschrieben. **„Aktivitäten importieren“** holt 365 Tage plus Trainingsbereitschaft/HRV des Tages.
 
 ## Wochenübersicht (Wochenansicht)
@@ -117,21 +154,29 @@ mit echten Werten, noch Geplantes geschätzt, verpasste Workouts werden nur gez�
 - **Je Sport**: Schwimmen und Laufen in km, sonst Stunden; Einheiten, davon erledigt, längste Einheit. Die Strecke
   geplanter Workouts kommt aus dem Namen („8–10 km“ → 9 km), sonst aus den Schritten (Tempo = Schwelle bzw. CSS ÷
   Intensität) – geschätzte Werte stehen mit „≈“.
-- **Ausdauer gegen Soll** der Woche (Schwimmen + Rad + Laufen), **Intensität** locker / mittel / hart (erledigt: Rad/Laufen nach
-  Puls, Schwimmen nach Tempo; geplant aus den Schritten; Grenzen Rad/Laufen 76 % und 88 %, Schwimmen 90 % und 98 % der CSS),
-  **harte Einheiten** als „x von y · z %“ (wie geplant ausgeführt zählt der Plan, sonst die Messung; hart = mindestens
-  10 min über der Hart-Grenze), **Form am Ende der Woche** inklusive der geplanten
-  Workouts.
+- **Ausdauer gegen Soll** der Woche (Schwimmen + Rad + Laufen), **Intensität** locker / mittel / hart (erledigt nach Puls
+  bzw. Schwimmtempo, geplant aus den Schritten – beides mit den Grenzen des Zonenmodells), **harte Einheiten** als
+  „x von y · z %“ (wie geplant ausgeführt zählt der Plan, sonst die Messung; hart = mindestens 10 min über der
+  Hart-Grenze bzw. in Puls-Zone 4–5), **Puls passt nicht** (Einheiten, in denen der Puls nicht zu Watt/Tempo passte),
+  **Form am Ende der Woche** inklusive der geplanten Workouts.
+- **Wochenvorschlag**: Stabi und Dehnen werden unter 8 h/Woche anteilig kürzer; reicht die Zeit nicht für alle Einheiten
+  des Wochenmusters in ihrer Mindestdauer, fallen zuerst Regeneration und lockere Einheiten weg (harte höchstens jede
+  dritte). Intervalle kürzen bei wenig Zeit erst Ein- und Ausfahren, dann die Wiederholungen. Laufziele unter Gehtempo
+  (≈ 2 m/s) gehen nach Puls. Das Wettkampftempo richtet sich nach der Wettkampfart (Laufen nach Daniels, Rudern nach
+  Paul's Law, Rad nach Renndauer).
 
 ## Abschnitte einer Einheit (Klick auf eine Aktivität)
 
 Zwischenzeiten, Pace bzw. Leistung und Puls je Abschnitt, dazu je Intervall-Gruppe eine Kurzfassung
 („5 × 4:00 · Ø 1,02 km · Ø 3:55/km · Ø HF 183 · 5/5 im Ziel“) und die Gesamtwerte ([`app/laps.py`](../app/laps.py)).
-Laufen: Pace/km, Puls, Kadenz · Rad: Watt, NP, Puls, Kadenz · Schwimmen: Pace/100 m, SWOLF, Züge, Lage.
+Laufen: Pace/km (steigungsbereinigt, falls vorhanden), Puls, Kadenz · Rad: Watt, NP, Puls, Kadenz · Rudern: Split/500 m ·
+Schwimmen: Pace/100 m, SWOLF, Züge, Lage. Spalte **Puls passt?**: passt der Puls zur Watt- bzw. Tempozone (✓ oder „Z3
+statt Z2“) – erst ab 3 min, weil der Puls hinterherhinkt.
 
 - **Workout lief auf der Uhr**: Abschnitte = Workout-Schritte (Auto-Runden innerhalb eines Schritts werden
   zusammengefasst), jeder mit Ziel aus dem Plan; Intervalle und konstante Abschnitte werden grün/orange bewertet
-  (2 % Spielraum, Pausen und Ein-/Auslaufen nicht). Ziele in Watt mit der FTP vom Tag der Einheit.
+  (2 % Spielraum, Pausen und Ein-/Auslaufen nicht; Pulsziele erst ab 3 min). Ziele in Watt mit der FTP vom Tag der
+  Einheit.
 - **Rolle ohne Workout auf der Uhr** (z. B. Zwift): der Verlauf wird nach den geplanten Schrittdauern ab Start
   geschnitten.
 - **Sonst** die Runden, wie aufgezeichnet; beim Schwimmen werden gleich lange Serien gruppiert (z. B. 6 × 100 m).
@@ -196,12 +241,21 @@ Danach: …“, gelten dessen Zahlen. Regeln in [`app/nutrition.py`](../app/nutr
   50–79 % / 121–150 %, orange darüber/darunter, rot = verpasst. Ungeplante Aktivitäten sind gestrichelt.
 - **Training erkennen** ([`app/compliance.py`](../app/compliance.py)): Eine importierte Aktivität wird dem Workout
   desselben Tags und Sports zugeordnet, wenn es grob passt: gleicher Name, oder Dauer ungefähr gleich (60–160 %,
-  Schwimmen 50–200 %, Stabi/Dehnen 40–200 %) und die Härte stimmt (Pulszonen, Leistung, Max-Puls gegen die
-  Laktatschwelle des Sports). Sonst zeigt das Workout „≠ anders als geplant“. Liegt die Erkennung daneben: Klick auf die
-  Aktivität → **Geplantes Workout** von Hand wählen.
+  Schwimmen 50–200 %, Stabi/Dehnen 40–200 %) und die Härte stimmt. Geprüft wird zuerst das Ziel des Plans: Watt (beste
+  Leistung bzw. IF) oder Tempo aus dem Verlauf; nur ohne diese Daten der Puls. Sonst zeigt das Workout „≠ anders als
+  geplant“. Der Puls steht als eigener Hinweis daneben (Tooltip „Puls: …“), ohne die Bewertung zu ändern. Liegt die
+  Erkennung daneben: Klick auf die Aktivität → **Geplantes Workout** von Hand wählen.
+- **Watt bzw. Tempo gegen Puls** ([`zones.zone_agreement`](../app/zones.py)): je Einheit erwartete gegen gemessene
+  Pulszone, nur gleichmäßige Minuten nach 10 min Einwärmen. Steigt der Puls nur in der zweiten Hälfte, heißt es
+  Puls-Drift statt falsche Zone; Wärme, Rolle und Koppellauf werden als Grund genannt. Steht im Aktivitätsdialog unter
+  den Zonen (dazu Zonen nach Watt/Tempo und die Puls-Drift), im Kalender-Tooltip, in der Wochenübersicht und unter
+  Analyse → Zonen. Über 6 Wochen: liegt der Puls in lockeren Einheiten (mindestens 4, über 2 Wochen) dauerhaft
+  höher oder niedriger, nennt die App, welche Schwelle vermutlich nicht stimmt, mit Zahlen – die nicht gemessene bzw.
+  ältere zuerst.
 - **Feedback** ([`app/feedback.py`](../app/feedback.py)): Klick auf eine Aktivität → RPE (0–10), Befinden (1–5), Notiz.
   Lockere Einheit mit RPE ≥ 8 → 2 Tage nichts Hartes; Ø-RPE ≥ 7 bei Ermüdung → 2 Tage reduziert; harte Einheiten mit
-  RPE ≤ 3 → Hinweis, die Schwellen zu testen.
+  RPE ≤ 3 → Hinweis, die Schwellen zu testen; mindestens 3 lockere Einheiten mit RPE ≥ 7 bei gutem Befinden und
+  erholter Form → Schwellen vermutlich zu hoch.
 - **Doppelte Aktivität löschen**: Klick auf eine Aktivität → **Aktivität löschen**, z. B. wenn Zwift dieselbe Einheit
   zusätzlich zur Uhr zu Garmin hochgeladen hat. Sie verschwindet aus Kalender, Belastung und Analysen und kommt beim
   nächsten Import nicht wieder; bei Garmin selbst bleibt sie bestehen.
@@ -226,14 +280,19 @@ Danach: …“, gelten dessen Zahlen. Regeln in [`app/nutrition.py`](../app/nutr
   - *Kennzahlen* von Garmin: Trainingsstatus, VO2max, Endurance Score, Hitzeanpassung, Renn-Prognosen,
     FTP-/VO2max-Verlauf (6 h zwischengespeichert, „↻ Garmin“ lädt neu).
   - *Leistungskurve* 90 vs. 365 Tage mit FTP-Schätzungen (95 % von 20 min, Critical Power, 60 min).
-  - *Effizienz*: Watt bzw. Tempo bei gleichem Puls (Referenzpuls) lockerer Einheiten mit 28-Tage-Trend.
-  - *Zonen*: Zeit je Zone pro Woche, Anteil locker und harte/alle Einheiten (80/20 meint meist den Anteil harter
-    Einheiten, Richtwert etwa 20 %; der Zeitanteil fällt lockerer aus). Schwimmen wird nach dem Runden-Tempo im
-    Verhältnis zur CSS gerechnet (nur Kraul; andere Schwimmarten und Technik zählen als locker), weil der Puls am
-    Handgelenk unter Wasser ungenau ist. Die übrigen Zonen rechnet die App selbst aus der eigenen
-    LTHR (Friel; Schwimmen ohne geladene Runden mit der LTHR vom Laufen): Beim Garmin-Import lädt sie den Verlauf jeder Einheit (bis
-    365 Tage zurück, höchstens 20 s je Import) und merkt sich nur Sekunden je Pulsschlag und die besten Watt. Eine neue
-    LTHR gilt damit auch rückwirkend; ohne geladenen Verlauf bleiben die Zonen der Uhr.
+  - *Effizienz*: Watt bzw. Tempo bei gleichem Puls (Referenzpuls) lockerer Einheiten mit 28-Tage-Trend. Der Filter
+    nach NP/FTP greift nur mit gemessener FTP (sonst fielen bei einer falschen Standard-FTP alle Fahrten heraus).
+  - *Zonen*: Zeit je Zone pro Woche, Anteil locker nach Puls und nach Watt/Tempo, harte/alle Einheiten (80/20 meint
+    meist den Anteil harter Einheiten, Richtwert etwa 20 %; der Zeitanteil fällt lockerer aus) und wie oft der Puls
+    nicht zu Watt/Tempo passte. Schwimmen wird nach dem Runden-Tempo im Verhältnis zur CSS gerechnet (nur Kraul; andere
+    Schwimmarten und Technik zählen als locker), weil der Puls am Handgelenk unter Wasser ungenau ist. Die übrigen Zonen
+    rechnet die App selbst aus der eigenen LTHR (Zonenmodell): Beim Garmin-Import lädt sie den Verlauf jeder Einheit (bis
+    365 Tage zurück, höchstens 20 s je Import) einmal und merkt sich Sekunden je Pulsschlag, je Watt bzw. Tempo,
+    Minutenmittel, die besten Watt und die Puls-Drift; Dateien (FIT, GPX, TCX) gleich beim Hochladen. Neue Schwellen
+    gelten damit auch rückwirkend; ohne Verlauf bleiben die Zonen der Uhr bzw. von intervals.icu (auf 5 Zonen gebracht).
+  - *TSS erledigter Einheiten*: Wert von Garmin, intervals.icu oder aus der Datei, sonst aus NP (Rad), dem Puls (über
+    die Pulsspalte des Zonenmodells), der Anstrengung oder pauschal (Kraft und Dehnen wie geplant). TSS aus NP und Puls
+    rechnet die App mit der Schwelle vom Tag der Einheit neu, wenn sich Schwellen ändern (`threshold_history`).
   - *Renntag*: Zielwerte, Zeiten und Verpflegung je Disziplin (Annahmen in `RACE_DEFAULTS`,
     [`app/static/js/raceday.js`](../app/static/js/raceday.js)).
 

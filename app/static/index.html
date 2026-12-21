@@ -112,7 +112,7 @@
         </label>
         <label>Ziel
           <select name="target">
-            <option value="power">% FTP (Watt)</option><option value="pace">% Schwellentempo / CSS / Split</option>
+            <option value="power">% FTP (Watt)</option><option value="pace">% Schwellengeschwindigkeit / CSS (mehr % = schneller)</option>
             <option value="hr">% LTHR (Puls)</option>
           </select>
         </label>
@@ -723,6 +723,24 @@
         <span class="grow"></span>
         <button value="keep">Alte FTP behalten</button>
         <button value="accept" class="primary">Übernehmen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Einmaliger Hinweis nach einem Update (notice.js) -->
+  <dialog id="notice-dialog" class="confirm" aria-labelledby="notice-title">
+    <form method="dialog">
+      <h2 id="notice-title">Neu: Zonen passen zusammen</h2>
+      <ul id="notice-items" class="small"></ul>
+      <div id="notice-presumed" hidden>
+        <p class="small"><b>Diese Werte sind vermutlich noch die alten Standardwerte der App:</b> <span id="notice-values"></span>.
+          Stimmen sie für dich?</p>
+      </div>
+      <div class="confirm-actions">
+        <button value="settings" id="btn-notice-settings" hidden>In den Einstellungen ändern</button>
+        <span class="grow"></span>
+        <button value="confirm" id="btn-notice-confirm" hidden>Ja, die Werte stimmen</button>
+        <button value="ok" class="primary">Verstanden</button>
       </div>
     </form>
   </dialog>

@@ -47,6 +47,7 @@ DEFAULT_SETTINGS = {
     "css_garmin_seen": "",       # Zeitpunkt der zuletzt gesehenen Garmin-CSS-Messung (nur neuere werden übernommen)
     "garmin_seen": {},           # zuletzt gesehene Garmin-Werte: übernommen wird nur, was sich bei Garmin geändert hat
     "intervals_seen": {},        # dasselbe für das Profil von intervals.icu
+    "notice_seen": "",           # zuletzt gelesener Hinweis nach einem Update (services.NOTICE_VERSION)
     "target_ctl": 0,             # Ziel-Fitness (CTL) zu Beginn des Taperings, 0 = aus
     "weight": 0,                 # kg, für Verpflegungsplan (von Garmin, falls vorhanden)
     "sweat_rate": 0,             # l/h Schweißverlust (vorher/nachher wiegen), 0 = unbekannt → Trinken nach Durst
@@ -125,6 +126,7 @@ _OLD_DEFAULT_PATTERN = {
 OLD_DEFAULTS = {"ftp": 250, "lthr_run": 170, "lthr_ride": 165, "max_hr": 190, "threshold_pace": 300, "css": 105,
                 "row_pace": 125, "lthr_row": 165}
 GARMIN_PROFILE_KEYS = ("ftp", "lthr_run", "lthr_ride", "max_hr", "threshold_pace")  # was Garmin früher überschrieb
+NOTICE_VERSION = "zonenmodell-1"  # Hinweis nach dem Update auf ein Zonenmodell je Sportart (services.update_notice)
 
 
 def _migrate_thresholds(conn, new: bool) -> None:
@@ -134,6 +136,8 @@ def _migrate_thresholds(conn, new: bool) -> None:
     stored = _migrate_settings({r[0]: json.loads(r[1]) for r in conn.execute("SELECT key, value FROM settings")})
     garmin_at = "" if new or stored.get("garmin_profile") is False else stored.get("garmin_profile_at") or ""
     values, meta = {}, {}
+    if new:  # neue Nutzer kennen nur das neue Zonenmodell – kein Hinweis auf Änderungen
+        values["notice_seen"] = NOTICE_VERSION
     for key in THRESHOLD_KEYS:
         if new:
             meta[key] = {"source": "standard", "date": ""}

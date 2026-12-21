@@ -205,7 +205,7 @@ function renderDependent() {
   $("#intervals-state").textContent = state.connected?.intervals ? "verbunden" : "nicht eingerichtet";
 }
 
-function openSettings(section = "sport") {
+export function openSettings(section = "sport") {
   showState("#intervals-check-state", "");
   const s = state.settings;
   fill(s);

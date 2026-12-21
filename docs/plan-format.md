@@ -29,7 +29,7 @@ Einstellungen „Automatisch senden“ aktiv ist. Ein vollständiges Beispiel li
 | `weeks[].days` | `mon`…`sun` (auch `Mo`…`So`, `Montag`…), Wert = Liste von Workouts |
 | `workouts[]` | alternativ Workouts mit festem `date` (JJJJ-MM-TT) |
 | `sport` | `swim`, `bike`, `run`, `row`, `strength` (Stabi), `mobility` (Dehnen/Yoga), `other` – auch `ride`, `Radfahren`, `running` … werden erkannt |
-| `target` | `power` (% FTP), `pace` (% Schwellentempo bzw. CSS), `hr` (% LTHR) – Standard je Sport; gilt für alle Schritte ohne eigenes Ziel |
+| `target` | `power` (% FTP, nur Rad), `pace` (% der Schwellen- bzw. CSS-Geschwindigkeit, mehr % = schneller), `hr` (% LTHR) – Standard je Sport; gilt für alle Schritte ohne eigenes Ziel. Mit `template` rechnet die App die Prozente der Vorlage in das gewählte Ziel um |
 | `template` + `minutes` | Vorlage statt Schritten: `recovery`, `endurance`, `long`, `race_pace`, `tempo`, `sweetspot`, `threshold`, `vo2max`, `openers`, `brick`, `stabi`, `mobility` |
 | `name`, `description` | Name und Beschreibung (optional) |
 | `time` | Startzeit, z. B. `"07:00"` – steht dann vorne im Namen; daraus berechnet die Ernährung den Zeitpunkt |

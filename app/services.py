@@ -634,6 +634,46 @@ def save_settings(values: dict, source: str = "manuell") -> dict:
     return {**saved, "effective": zones.resolve(saved), "threshold_hints": [p for p in problems if p["level"] == "hint"]}
 
 
+# Bis zum Update: Puls-Zone 2 in % LTHR (Friel; Rudern mit den Laufgrenzen) und Schwimm-Zone 2 in % CSS-Geschwindigkeit
+OLD_HR_ZONE2 = {"ride": (81, 90), "run": (85, 90), "row": (85, 90)}
+OLD_SWIM_ZONE2 = (80, 90)
+
+
+def update_notice() -> dict | None:
+    """Einmaliger Hinweis für bestehende Nutzer nach dem Update auf ein Zonenmodell je Sportart: was sich an den
+    sichtbaren Zonen geändert hat (mit den eigenen bpm bzw. Tempi) und welche Schwellen vermutlich noch Standardwerte sind."""
+    s = db.get_settings()
+    if s.get("notice_seen") == db.NOTICE_VERSION:
+        return None
+    items, label = [], {"ride": "Rad", "run": "Laufen", "row": "Rudern"}
+    for sport, (old_lo, old_hi) in OLD_HR_ZONE2.items():
+        lthr = s.get(zones.LTHR_KEY[sport])
+        if lthr:
+            new = zones.hr_zones(sport, lthr)[1]
+            items.append(f"{label[sport]}: Puls-Zone 2 jetzt {new['low']}–{new['high']} statt "
+                         f"{zones.bpm(lthr, old_lo)}–{zones.bpm(lthr, old_hi) - 1} bpm – sie passt jetzt zu "
+                         + ("den Wattzonen (Coggan)." if sport == "ride" else "Grundlage nach Tempo."))
+    if s.get("css"):
+        lo, hi = zones.zone_range("swim", 2)
+        pace = lambda pct: zones.fmt_threshold("css", s["css"] / (pct / 100)).replace("/100 m", "")  # noqa: E731
+        items.append(f"Schwimmen: Zone 2 jetzt {pace(hi)}–{pace(lo)} statt {pace(OLD_SWIM_ZONE2[1])}–"
+                     f"{pace(OLD_SWIM_ZONE2[0])} /100 m (Zonen nach Coquelin) – lockere Bahnen bis 90 % CSS zählen als Zone 1.")
+    items.append("Locker, mittel und hart gelten jetzt für Plan und Ausführung gleich. Ob ein Plan eingehalten wurde, "
+                 "prüft die App zuerst nach Watt bzw. Tempo – der Puls steht als eigener Hinweis daneben.")
+    items.append("Passen Puls und Watt bzw. Tempo über Wochen nicht zusammen, nennt die App, welche Schwelle vermutlich "
+                 "nicht stimmt.")
+    presumed = [{"key": k, "label": zones.THRESHOLD_LABELS[k], "value": zones.fmt_threshold(k, s[k])}
+                for k in zones.THRESHOLD_KEYS if (s["threshold_meta"].get(k) or {}).get("source") == "vermutlich_standard"
+                and s.get(k)]
+    return {"version": db.NOTICE_VERSION, "items": items, "presumed": presumed}
+
+
+def notice_seen(confirm: list[str]) -> dict:
+    """Hinweis gelesen; `confirm`: vermutete Standardwerte, die der Nutzer als eigene Werte bestätigt."""
+    meta = {k: {"source": "manuell"} for k in confirm if k in zones.THRESHOLD_KEYS}
+    return db.save_settings({"notice_seen": db.NOTICE_VERSION, **({"threshold_meta": meta} if meta else {})})
+
+
 def settings_with_hints() -> dict:
     """Einstellungen für die Oberfläche: dazu die Schwellen zum Rechnen (fehlende geschätzt, "effective") und alle
     Auffälligkeiten der gespeicherten Schwellen."""
