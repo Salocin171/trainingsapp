@@ -631,7 +631,14 @@ def save_settings(values: dict, source: str = "manuell") -> dict:
     if errors:
         raise ServiceError(" ".join(errors))
     saved = db.save_settings(values, source=source)
-    return {**saved, "effective": zones.resolve(saved), "threshold_hints": [p for p in problems if p["level"] == "hint"]}
+    return _for_ui(saved, [p for p in problems if p["level"] == "hint"])
+
+
+def _for_ui(settings: dict, hints: list[dict]) -> dict:
+    """Einstellungen für die Oberfläche: dazu die Schwellen zum Rechnen (fehlende geschätzt), die Vorbelegung der
+    Renntag-Planung und Auffälligkeiten der Schwellen."""
+    return {**settings, "effective": zones.resolve(settings), "race_preset": nutrition.race_preset(settings),
+            "threshold_hints": hints}
 
 
 # Bis zum Update: Puls-Zone 2 in % LTHR (Friel; Rudern mit den Laufgrenzen) und Schwimm-Zone 2 in % CSS-Geschwindigkeit
@@ -676,10 +683,9 @@ def notice_seen(confirm: list[str]) -> dict:
 
 
 def settings_with_hints() -> dict:
-    """Einstellungen für die Oberfläche: dazu die Schwellen zum Rechnen (fehlende geschätzt, "effective") und alle
-    Auffälligkeiten der gespeicherten Schwellen."""
+    """Einstellungen für die Oberfläche mit allen Auffälligkeiten der gespeicherten Schwellen."""
     settings = db.get_settings()
-    return {**settings, "effective": zones.resolve(settings), "threshold_hints": zones.check_thresholds(settings)}
+    return _for_ui(settings, zones.check_thresholds(settings))
 
 
 def _merge_profile(settings: dict, profile: dict, seen_key: str, source: str) -> tuple[dict, list[dict]]:
