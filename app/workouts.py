@@ -22,6 +22,9 @@ oder eine Wiederholung:
 import re
 from collections.abc import Iterator
 
+from . import zones
+from .zones import LTHR_KEY
+
 STEP_KINDS = ("warmup", "interval", "recovery", "steady", "cooldown")
 SPORTS = ("swim", "ride", "run", "row", "strength", "mobility", "other")
 # Ohne Intensitätsziel: TSS pauschal pro Stunde
@@ -34,9 +37,9 @@ def step_target(workout: dict, s: dict) -> str:
     return s.get("target") if s.get("target") in TARGETS else workout.get("target", "power")
 
 
-def lthr_for(sport: str, settings: dict) -> float:
-    """Schwellenpuls der Sportart (Schwimmen und Sonstiges: der vom Laufen)."""
-    return settings["lthr_ride"] if sport == "ride" else settings["lthr_row"] if sport == "row" else settings["lthr_run"]
+def lthr_for(sport: str, settings: dict) -> float | None:
+    """Schwellenpuls der Sportart (Schwimmen und Sonstiges: der vom Laufen); None = unbekannt."""
+    return settings.get(LTHR_KEY.get(sport, "lthr_run")) or None
 
 
 def step(kind: str, minutes: float, low: float, high: float | None = None) -> dict:
@@ -62,25 +65,27 @@ def total_duration(steps: list[dict]) -> int:
 
 
 def estimate_tss(workout: dict) -> float:
-    """TSS ≈ Σ Stunden × IF² × 100, IF = mittlere Zielintensität des Schritts.
-
-    Rudern nach Tempo: Die Leistung wächst etwa mit der dritten Potenz der Bootsgeschwindigkeit, deshalb
-    IF = (% der Schwellengeschwindigkeit)³ – 90 % Tempo entsprechen so ca. 73 % der Schwellenleistung."""
-    if workout.get("sport") in FLAT_TSS_PER_HOUR:
-        return round(total_duration(workout.get("steps", [])) / 3600 * FLAT_TSS_PER_HOUR[workout["sport"]], 1)
-    tss = 0.0
-    rowing = workout.get("sport") == "row"
+    """TSS ≈ Σ Stunden × IF² × 100 (Schwimmen IF³), IF aus der mittleren Zielintensität des Schritts über das
+    Zonenmodell (zones.intensity): Rudern nach Tempo als Leistung (~ Tempo³ – 90 % Tempo ≈ 73 % Leistung), Pulsziele
+    über die Pulsspalte (70 % LTHR auf dem Rad ≈ 57 % FTP, nicht 70 %). „So hart wie möglich“ (0 % im Intervall eines
+    FTP-Tests) zählt mit geschätzter Leistung (zones.all_out_pct)."""
+    sport = workout.get("sport")
+    if sport in FLAT_TSS_PER_HOUR:
+        return round(total_duration(workout.get("steps", [])) / 3600 * FLAT_TSS_PER_HOUR[sport], 1)
+    tss, n = 0.0, zones.tss_exponent(sport)
     for s in flatten(workout.get("steps", [])):
-        intensity = (float(s.get("low", 0)) + float(s.get("high", s.get("low", 0)))) / 200
-        if rowing and step_target(workout, s) == "pace":
-            intensity **= 3
-        tss += s.get("duration", 0) / 3600 * intensity**2 * 100
+        pct = (float(s.get("low", 0)) + float(s.get("high", s.get("low", 0)))) / 2
+        target = step_target(workout, s)
+        if not pct and s.get("kind") == "interval" and sport != "swim":
+            pct, target = zones.all_out_pct(s.get("duration", 0)), "power"
+        tss += s.get("duration", 0) / 3600 * zones.intensity(sport, pct, target) ** n * 100
     return round(tss, 1)
 
 
 def intensity_factor(workout: dict) -> float:
     hours = total_duration(workout.get("steps", [])) / 3600
-    return round((estimate_tss(workout) / (hours * 100)) ** 0.5, 2) if hours else 0.0
+    n = zones.tss_exponent(workout.get("sport"))
+    return round((estimate_tss(workout) / (hours * 100)) ** (1 / n), 2) if hours else 0.0
 
 
 # „8 km“, „8–10 km“, „9,5 km“, „3200 m“ im Namen – nicht „5×400 m“ (Teilstrecke einer Wiederholung)

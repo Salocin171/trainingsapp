@@ -1,23 +1,29 @@
 // Einrichtung in fünf Schritten: Sport → Uhr → Werte → Ziel → Zeiten & Autostart. Beim ersten Start automatisch,
 // später über Einstellungen → „Einrichtung erneut durchgehen“.
 import { $, api, dataChanged, meta, missing, showState, state, toast, withBusy } from "./core.js";
-import { escapeHtml, paceToSec, secToPace, todayIso } from "./format.js";
+import { escapeHtml, secToPace, todayIso } from "./format.js";
 import { PLATFORMS } from "./labels.js";
 import { guardClose, showPanel } from "./sheet.js";
 import {
-  connectIntervals, fillCalendarSelect, icsLinks, isDefaultPattern, loadYear, raceTypeOptions, refreshStatus, showThresholds,
+  connectIntervals, fillCalendarSelect, icsLinks, isDefaultPattern, loadYear, NUMBER_THRESHOLDS, PACE_THRESHOLDS, raceTypeOptions,
+  refreshStatus, renderOrigins, showThresholdHints, showThresholds, thresholdProblem, thresholdValue,
 } from "./settings.js";
 
 const setupDialog = $("#setup-dialog");
 const suform = $("#setup-form");
 const STEPS = ["sport", "watch", "values", "goal", "times"];
-const NUMBERS = ["weight", "max_hr", "ftp", "lthr_ride", "lthr_run", "lthr_row", "week_hours"];
-const PACES = ["threshold_pace", "css", "row_pace"];
+const NUMBERS = ["weight", "week_hours", "birth_year"];
+const THRESHOLDS = [...NUMBER_THRESHOLDS, ...PACE_THRESHOLDS];
+// Tests, die einen geschätzten Wert ersetzen (Vorlagen bzw. Zonenrechner)
+const TESTS = { ftp: "FTP-Test (Vorlage „FTP-Test 20 min“ oder Rampentest)", threshold_pace: "30-min-Lauf oder Wettkampfzeit im Zonenrechner",
+  lthr_run: "30-min-Lauf (Ø Puls der letzten 20 min)", lthr_ride: "FTP-Test (Ø Puls der 20 min)", css: "CSS-Test 400 m + 200 m",
+  row_pace: "2000-m-Test im Zonenrechner", lthr_row: "30 min Rudern (Ø Puls der letzten 20 min)", max_hr: "" };
 const INTERVALS_PLATFORMS = ["polar", "suunto", "coros", "wahoo"];
 // Wettkampfart, wenn die Sportart wechselt und die bisherige nicht passt
 const DEFAULT_RACE = { triathlon: "tri_olympic", run: "run_half", ride: "ride_granfondo", row: "row_2k" };
 let step = 0;
-let garminProfile = {};  // von Garmin geholte Werte (noch nicht gespeichert)
+let garminProfile = {};  // von Garmin geholte Werte (beim Verbinden schon gespeichert)
+let estimate = {};       // geschätzte Startwerte (Schlüssel → Wert); bleiben sie stehen, gelten sie als „geschätzt“
 let baseline = "";       // Werte beim Öffnen, für die Rückfrage beim Schließen
 let guard = { close: () => setupDialog.close() };
 
@@ -25,8 +31,9 @@ const radio = (name) => suform.querySelector(`[name="${name}"]:checked`)?.value 
 const setRadio = (name, value) => suform.querySelectorAll(`[name="${name}"]`).forEach((r) => (r.checked = r.value === value));
 
 function fillValues(values) {
-  for (const key of [...NUMBERS, "goal_name", "goal_date"]) if (values[key] != null) suform[key].value = values[key] || "";
-  for (const key of PACES) if (values[key]) suform[key].value = secToPace(values[key]);
+  for (const key of [...NUMBERS, ...NUMBER_THRESHOLDS, "goal_name", "goal_date"]) if (values[key] !== undefined) suform[key].value = values[key] || "";
+  for (const key of PACE_THRESHOLDS) if (values[key] !== undefined) suform[key].value = secToPace(values[key]);
+  for (const key of ["sex", "level"]) if (values[key] != null) suform[key].value = values[key];
   if (values.race_type) suform.race_type.value = values.race_type;
   if (values.plant_based != null) suform.plant_based.checked = values.plant_based;
   if (values.availability != null) suform.availability.value = values.availability;
@@ -35,12 +42,12 @@ function fillValues(values) {
 
 function collect() {
   const num = (key) => (suform[key].value === "" ? undefined : Number(suform[key].value));
-  const pace = (key) => (suform[key].value.trim() ? paceToSec(suform[key].value) : undefined);
   const race = radio("goal_mode") === "race";
   return {
     main_sport: radio("main_sport") || "triathlon", watch_platform: radio("watch_platform"),
     ...Object.fromEntries(NUMBERS.map((k) => [k, num(k)])),
-    ...Object.fromEntries(PACES.map((k) => [k, pace(k)])),
+    ...Object.fromEntries(THRESHOLDS.map((k) => [k, thresholdValue(suform, k)])),  // leer = unbekannt (null)
+    sex: suform.sex.value, level: suform.level.value,
     goal_name: race ? suform.goal_name.value.trim() : state.settings.goal_name,
     goal_date: race ? suform.goal_date.value : "", race_type: suform.race_type.value,
     plant_based: suform.plant_based.checked,
@@ -61,6 +68,9 @@ export function openSetup(start = "sport") {
   suform.intervals_api_key.value = s.intervals_api_key || "";
   suform.intervals_athlete_id.value = s.intervals_athlete_id || "";
   garminProfile = {};
+  estimate = {};
+  showState("#setup-estimate-state", "");
+  renderOrigins(suform, s);
   const connected = state.connected?.garmin;
   showState("#setup-garmin-state", connected ? "✓ Garmin ist verbunden" : "", "ok");
   $("#btn-setup-garmin").textContent = connected ? "Neu verbinden" : "Mit Garmin verbinden";
@@ -94,6 +104,7 @@ function goTo(i) {
 function problem(name) {
   if (name === "watch" && !radio("watch_platform")) return "Wähle aus, womit du aufzeichnest – oder „Keine Uhr“.";
   if (name === "values" && !(Number(suform.weight.value) > 0)) return "Bitte dein Gewicht eintragen (für die Ernährungswerte).";
+  if (name === "values") return thresholdProblem(suform);
   if (name === "goal" && radio("goal_mode") === "race") {
     if (!suform.goal_date.value) return "Datum des Wettkampfs eintragen – oder „Ohne Wettkampf“ wählen.";
     if (suform.goal_date.value < todayIso()) return "Das Datum liegt in der Vergangenheit.";
@@ -197,6 +208,8 @@ async function connectGarmin() {
   $("#setup-mfa").hidden = true;
   garminProfile = res.profile || {};
   fillValues(garminProfile);
+  state.settings = await api("/api/settings");  // Garmin-Werte sind schon gespeichert (Import rechnet damit)
+  renderOrigins(suform, state.settings);
   const found = Object.keys(garminProfile).filter((k) => !k.endsWith("_seen")).length;
   const text = `✓ Verbunden${res.name ? ` als ${res.name}` : ""}` +
     (found ? ` – ${found} Werte übernommen, im nächsten Schritt prüfen.` : " – keine Leistungswerte gefunden, im nächsten Schritt selbst eintragen.");
@@ -205,6 +218,26 @@ async function connectGarmin() {
 }
 
 const setupIntervals = () => connectIntervals("#setup-intervals-state", suform.intervals_api_key, suform.intervals_athlete_id);
+
+// Startwerte aus Geburtsjahr, Geschlecht, Niveau und Gewicht: nur in Felder, die leer sind, noch den Standardwert
+// tragen oder schon geschätzt waren – nie über Garmin-Werte oder eigene Eingaben
+async function estimateValues() {
+  const num = (key) => (suform[key].value ? Number(suform[key].value) : null);
+  const res = await api("/api/setup/estimate", { method: "POST", body: {
+    birth_year: num("birth_year"), sex: suform.sex.value, level: suform.level.value, weight: num("weight") } });
+  const s = state.settings, filled = {};
+  for (const key of THRESHOLDS) {
+    const current = thresholdValue(suform, key);
+    const replaceable = current == null || current === estimate[key]
+      || (current === s[key] && meta.threshold_unconfirmed.includes(s.threshold_meta?.[key]?.source || "standard"));
+    if (replaceable && !(key in garminProfile)) filled[key] = res[key];
+  }
+  fillValues(filled);
+  estimate = { ...estimate, ...filled };
+  renderOrigins(suform, { ...s, ...filled }, Object.fromEntries(Object.keys(filled).map((k) => [k, { source: "geschätzt" }])));
+  const tests = [...new Set(Object.keys(filled).map((k) => TESTS[k]).filter(Boolean))];
+  showState("#setup-estimate-state", `Geschätzt: ${res.basis.join("; ")}. ${tests.length ? `Genauer wird es mit: ${tests.join(", ")}.` : ""}`, "ok");
+}
 
 // --- Abschließen
 
@@ -219,9 +252,13 @@ async function saveSetup(done = true) {
     }
   }
   const values = collect();
+  // stehen gebliebene Schätzungen als „geschätzt“ speichern (die App schlägt dafür Tests vor)
+  const estimated = Object.fromEntries(THRESHOLDS.filter((k) => k in estimate && values[k] === estimate[k]).map((k) => [k, { source: "geschätzt" }]));
+  // unverändert gelassene Werte nicht schicken: ein Standardwert bleibt „Standardwert“, ein Garmin-Wert „Garmin“
+  for (const key of THRESHOLDS) if (values[key] === state.settings[key] && !(key in estimated)) delete values[key];
   const body = done ? {
     ...Object.fromEntries(Object.entries(garminProfile).filter(([k]) => k === "css_garmin_seen")),
-    ...values, setup_done: true,
+    ...values, setup_done: true, ...(Object.keys(estimated).length ? { threshold_meta: estimated } : {}),
     // Wochenmuster nie angepasst → Standard der gewählten Sportart
     ...(isDefaultPattern(state.settings.week_pattern) ? { week_pattern: meta.default_patterns[values.main_sport] } : {}),
     ...(values.mac_calendar && !state.settings.auto_sync.includes("calendar")
@@ -232,6 +269,7 @@ async function saveSetup(done = true) {
   });
   guard.close();
   toast(done ? "Eingerichtet – viel Spaß beim Training!" : "Die Einrichtung findest du jederzeit unter Einstellungen.");
+  showThresholdHints(state.settings.threshold_hints);
   dataChanged();
 }
 
@@ -253,6 +291,7 @@ export function bindSetup() {
   });
   $("#btn-setup-garmin").onclick = withBusy($("#btn-setup-garmin"), connectGarmin);
   $("#btn-setup-intervals").onclick = withBusy($("#btn-setup-intervals"), setupIntervals);
+  $("#btn-setup-estimate").onclick = withBusy($("#btn-setup-estimate"), estimateValues);
   $("#btn-autostart").onclick = withBusy($("#btn-autostart"), installAutostart);
   $("#btn-setup-save").onclick = withBusy($("#btn-setup-save"), () => saveSetup(true));
   $("#btn-setup-skip").onclick = withBusy($("#btn-setup-skip"), () => saveSetup(false));

@@ -16,9 +16,12 @@ ZONES = {
              "thr": (97, 102), "vo2": (110, 118), "open": (115, 125), "off": (50, 55)},
     "run": {"rec": (65, 72), "endu": (72, 82), "race": (82, 87), "tempo": (86, 91), "ss": (90, 94),
             "thr": (97, 101), "vo2": (104, 110), "open": (108, 115), "off": (65, 70)},
+    # Schwimmen nach Coquelin (TrainingPeaks, „How to Best Calculate Swim Zones“, % der Schwellengeschwindigkeit):
+    # Einschwimmen 89–90, Grundlage 92–94, Tempo 95–98, Schwelle 99–106, darüber Supra-Schwelle. Sweet Spot = CSS-Tempo
+    # + 1–3 s/100 m (TrainingPeaks) ≈ 97–99 %. Regeneration bis 90 % und Aktivierung sind eigene Wahl.
     # Pause beim Schwimmen = stehen am Beckenrand → kein Ziel
-    "swim": {"rec": (70, 78), "endu": (80, 88), "race": (88, 92), "tempo": (90, 94), "ss": (94, 97),
-             "thr": (98, 102), "vo2": (103, 108), "open": (100, 105), "off": (0, 0)},
+    "swim": {"rec": (85, 90), "endu": (92, 94), "race": (94, 98), "tempo": (95, 98), "ss": (97, 99),
+             "thr": (99, 103), "vo2": (106, 112), "open": (104, 110), "off": (0, 0)},
     # Rudern in % der Schwellengeschwindigkeit (Split /500 m). Die Leistung steigt etwa mit der dritten Potenz der
     # Geschwindigkeit – die Zonen liegen deshalb enger beieinander als beim Laufen.
     "row": {"rec": (78, 84), "endu": (84, 90), "race": (96, 100), "tempo": (90, 94), "ss": (93, 97),

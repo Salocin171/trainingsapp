@@ -425,6 +425,8 @@ def import_activities(source: str, days: int) -> dict:
     herausgibt und die auch nicht von Garmin da sind}"""
     if source not in ("garmin", "intervals"):
         raise ServiceError("Quelle muss garmin oder intervals sein")
+    if source == "intervals":  # Schwellen zuerst: TSS ohne icu_training_load rechnet damit
+        refresh_settings_from_intervals()
     try:
         items = TARGETS[source].import_activities(db.get_settings(), days)
         withheld = [a for a in items if a.get("withheld")]
@@ -479,7 +481,7 @@ def fill_stream_stats(seconds: float = STREAM_FETCH_SECONDS) -> int:
         return entry is None or a["sport"] == "swim" and "swim" not in entry
 
     todo = [a for a in reversed(db.list_activities((today - timedelta(days=STREAM_DAYS)).isoformat(), today.isoformat()))
-            if a["id"].startswith("garmin:") and a["sport"] in zones.HR_LTHR_KEY and missing(a)]
+            if a["id"].startswith("garmin:") and a["sport"] in zones.LTHR_KEY and missing(a)]
     deadline, done, failures = time.monotonic() + seconds, 0, 0
     for a in todo:
         if time.monotonic() > deadline or failures == 3:  # 3× nacheinander: Garmin bremst, beim nächsten Import weiter
@@ -535,10 +537,10 @@ def ftp_test_decide(activity_id: str, accept: bool) -> dict:
     if not test or test["activity_id"] != activity_id:
         raise ServiceError("Zu dieser Einheit gibt es keinen offenen FTP-Test mehr.")
     if accept:
-        db.save_settings({"ftp": test["ftp"]})
+        db.save_settings({"ftp": test["ftp"]}, source="test")
     db.set_cache(f"ftptest:{activity_id}", datetime.now().isoformat(timespec="minutes"),
                  {"date": test["date"], "ftp": test["ftp"], "accepted": accept})
-    return db.get_settings()
+    return settings_with_hints()
 
 
 def import_file(filename: str, data: bytes, sport: str = "") -> dict:
@@ -576,28 +578,100 @@ def setup_intervals(api_key: str, athlete_id: str) -> dict:
         TARGETS["intervals"].import_activities(settings, days=0)
     except Exception as e:  # noqa: BLE001
         raise ServiceError(f"intervals.icu hat den Zugang abgelehnt – API-Key und Athleten-ID prüfen ({e}).") from None
-    return db.save_settings(settings)
+    db.save_settings(settings)
+    refresh_settings_from_intervals()
+    return db.get_settings()
+
+
+def save_settings(values: dict, source: str = "manuell") -> dict:
+    """Einstellungen speichern. Schwellen werden auf Plausibilität geprüft: Fehler (z. B. LTHR über dem Maximalpuls)
+    werden nicht gespeichert, Hinweise kommen mit der Antwort (threshold_hints)."""
+    current = db.get_settings()
+    problems = zones.check_thresholds({**current, **values}, changed=set(values) & {*zones.THRESHOLD_KEYS, "weight"})
+    errors = [p["text"] for p in problems if p["level"] == "error"]
+    if errors:
+        raise ServiceError(" ".join(errors))
+    saved = db.save_settings(values, source=source)
+    return {**saved, "effective": zones.resolve(saved), "threshold_hints": [p for p in problems if p["level"] == "hint"]}
+
+
+def settings_with_hints() -> dict:
+    """Einstellungen für die Oberfläche: dazu die Schwellen zum Rechnen (fehlende geschätzt, "effective") und alle
+    Auffälligkeiten der gespeicherten Schwellen."""
+    settings = db.get_settings()
+    return {**settings, "effective": zones.resolve(settings), "threshold_hints": zones.check_thresholds(settings)}
+
+
+def _merge_profile(settings: dict, profile: dict, seen_key: str, source: str) -> tuple[dict, list[dict]]:
+    """Profil eines Anbieters (Garmin, intervals.icu) einarbeiten – der neuere Wert gewinnt: Ein Wert des Anbieters wird
+    übernommen, wenn er sich dort seit dem letzten Abgleich geändert hat oder der Wert der App nicht gemessen ist
+    (Standard, geschätzt). Sonst bleibt der eigene Wert (Test, eigene Angabe), die Abweichung wird gemeldet.
+    → (zu speichernde Werte, Abweichungen)."""
+    seen, meta = settings.get(seen_key) or {}, settings["threshold_meta"]
+    values, kept = {}, []
+    for key, value in profile.items():
+        if key not in zones.THRESHOLD_KEYS:
+            values[key] = value
+            continue
+        if settings.get(key) == value:
+            continue
+        own = meta.get(key) or {}
+        changed_there = key in seen and seen[key] != value
+        if changed_there or own.get("source", "standard") in (*zones.UNCONFIRMED, source):
+            values[key] = value
+        else:
+            kept.append({"key": key, "label": zones.THRESHOLD_LABELS[key], "app": settings.get(key), "provider": value,
+                         "source": zones.SOURCES.get(own.get("source"), ""), "date": own.get("date", "")})
+    # unplausible Kombinationen (z. B. LTHR über dem Maximalpuls der App) nicht übernehmen
+    for problem in zones.check_thresholds({**settings, **values}, changed=set(values)):
+        if problem["level"] == "error":
+            for key in problem["keys"]:
+                values.pop(key, None)
+    values[seen_key] = {k: v for k, v in profile.items() if k in zones.THRESHOLD_KEYS}
+    return values, kept
 
 
 def refresh_settings_from_garmin() -> dict:
-    """Leistungswerte aus Garmin übernehmen (die Oberfläche ruft das bei jedem Öffnen auf)."""
+    """Leistungswerte aus Garmin übernehmen (die Oberfläche ruft das bei jedem Öffnen auf) – nur, was neuer ist als der
+    Wert der App; Abweichungen kommen als "kept" zurück."""
     settings = db.get_settings()
     garmin = TARGETS["garmin"]
     if not settings["garmin_profile"] or not garmin.is_connected():
-        return {"changed": {}, "settings": settings}
+        return {"changed": {}, "kept": [], "settings": settings}
     try:
-        values = garmin.import_profile()
+        profile = garmin.import_profile()
     except Exception as e:  # noqa: BLE001
         raise ExternalError(f"Garmin-Werte nicht abrufbar: {e}") from e
     # CSS: nur eine NEUE Garmin-Messung übernehmen (z. B. nach einem CSS-Test), nicht den eigenen Wert überschreiben
-    css = values.pop("css_garmin", None)
+    css = profile.pop("css_garmin", None)
+    values, kept = _merge_profile(settings, profile, "garmin_seen", "garmin")
     if css and css["at"] != settings["css_garmin_seen"]:
         if settings["css_garmin_seen"]:
             values["css"] = css["css"]
         values["css_garmin_seen"] = css["at"]
-    changed = {k: v for k, v in values.items() if settings.get(k) != v and k != "css_garmin_seen"}
-    stamp = datetime.now().isoformat(timespec="minutes") if values else settings["garmin_profile_at"]
-    return {"changed": changed, "settings": db.save_settings({**values, "garmin_profile_at": stamp})}
+    changed = {k: v for k, v in values.items() if settings.get(k) != v and not k.endswith("_seen")}
+    stamp = datetime.now().isoformat(timespec="minutes") if profile else settings["garmin_profile_at"]
+    saved = db.save_settings({**values, "garmin_profile_at": stamp}, source="garmin")
+    return {"changed": changed, "kept": kept, "settings": saved}
+
+
+def refresh_settings_from_intervals(settings: dict | None = None) -> dict:
+    """Schwellen aus dem Profil von intervals.icu (FTP, LTHR, Schwellentempo je Sportart) – wie bei Garmin gewinnt der
+    neuere Wert. Fehler beim Abruf ändern nichts."""
+    settings = settings or db.get_settings()
+    try:
+        profile = TARGETS["intervals"].import_profile(settings)
+    except Exception:  # noqa: BLE001 – Profil ist eine Zugabe zum Import
+        return {"changed": {}, "kept": []}
+    values, kept = _merge_profile(settings, profile, "intervals_seen", "intervals")
+    changed = {k: v for k, v in values.items() if settings.get(k) != v and not k.endswith("_seen")}
+    db.save_settings(values, source="intervals")
+    return {"changed": changed, "kept": kept}
+
+
+def setup_estimate(birth_year: int | None, sex: str, level: str, weight: float | None) -> dict:
+    """Startwerte für die Einrichtung (werden nicht gespeichert – die Oberfläche trägt sie als „geschätzt“ ein)."""
+    return zones.estimate_thresholds(birth_year or None, sex, level, weight or None, date.today().year)
 
 
 def setup_garmin(email: str, password: str, code: str) -> dict:
@@ -621,6 +695,12 @@ def setup_garmin(email: str, password: str, code: str) -> dict:
     css = profile.pop("css_garmin", None)
     if css:  # neue Nutzer: CSS sofort übernehmen und die Messung als gesehen merken
         profile.update(css=css["css"], css_garmin_seen=css["at"])
+    # gleich speichern: der Import des letzten Jahres soll schon mit den eigenen Schwellen rechnen
+    values, _ = _merge_profile(db.get_settings(), {k: v for k, v in profile.items() if k != "css_garmin_seen"},
+                               "garmin_seen", "garmin")
+    if "css_garmin_seen" in profile:
+        values["css_garmin_seen"] = profile["css_garmin_seen"]
+    db.save_settings({**values, "garmin_profile_at": datetime.now().isoformat(timespec="minutes")}, source="garmin")
     return {**res, "profile": profile}
 
 
@@ -667,7 +747,7 @@ def zone_sources() -> dict:
         "vo2": _vo2_own(metrics, curve),
         "inputs": settings.get("zone_inputs") or {},
         "settings": {k: settings.get(k) for k in ("ftp", "threshold_pace", "css", "row_pace", "max_hr", "lthr_run",
-                                                  "lthr_ride", "garmin_profile", "weight")},
+                                                  "lthr_ride", "lthr_row", "garmin_profile", "weight")},
     }
 
 

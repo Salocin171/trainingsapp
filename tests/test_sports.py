@@ -198,7 +198,7 @@ def test_upload_and_manual_entry_via_api():
     assert db.get_activity(m["id"])["feedback"] == {"rpe": 4, "note": "locker"}
     with_hr = client.post("/api/activities/manual", json={"date": "2026-11-27", "sport": "ride", "minutes": 60,
                                                           "avg_hr": 132}).json()
-    assert with_hr["tss"] == round((132 / SETTINGS["lthr_ride"]) ** 2 * 100, 1)
+    assert with_hr["tss"] == round((132 / db.get_settings()["lthr_ride"]) ** 2 * 100, 1)
     assert client.post("/api/activities/manual", json={"date": "2026-11-27", "sport": "run", "minutes": 0}).status_code == 422
 
 

@@ -1,14 +1,42 @@
 // Workout-Editor: Vorlage, Schritte, Vorschau, Speichern und an Geräte senden.
-import { $, api, dataChanged, reportSync, state, toast, withBusy } from "./core.js";
+import { $, api, dataChanged, meta, reportSync, state, toast, withBusy } from "./core.js";
 import { escapeHtml, fmtMin, todayIso } from "./format.js";
 import { DEFAULT_TARGET, KIND_LABEL, TARGET_SHORT, TARGETS_FOR, TIMER_SPORTS } from "./labels.js";
-import { absoluteRange, drawProfile, stepTarget, workoutStats } from "./workout.js";
+import { absoluteRange, convertPct, drawProfile, stepTarget, workoutStats } from "./workout.js";
 import { bindCircuitEditor, finishCircuit, noteOnlyExercises, openCircuitEditor } from "./circuit.js";
 import { bindPlanning, deleteFromLibrary, libraryFor, libraryItem, loadLibrary, saveToLibrary } from "./planning.js";
 
 const editor = $("#editor");
 const form = $("#editor-form");
 let current = null;  // das Workout im Editor (Schritte werden direkt darin geändert)
+let lastTarget = "";  // Ziel vor einem Wechsel in der Auswahl (zum Umrechnen der Prozente)
+const SHORT_FOR_HR = 120;  // s – kürzere Wiederholungen bekommen kein Pulsziel: der Puls kommt nicht hinterher
+
+// Ziel des Workouts gewechselt (z. B. Watt → Puls): Prozente über das Zonenmodell umrechnen (Grundlage bleibt
+// Grundlage), Puls höchstens bis zum Maximalpuls. Kurze Wiederholungen und Schwimmen (keine Pulsspalte) behalten
+// ihr bisheriges Ziel als eigenes Ziel des Schritts.
+function retarget(from, to) {
+  if (!from || from === to) return;
+  const sport = form.sport.value, eff = state.settings.effective || state.settings;
+  const lthr = eff[meta.lthr_keys?.[sport] || "lthr_run"];
+  const cap = lthr && eff.max_hr ? (eff.max_hr / lthr) * 100 : Infinity;
+  const walk = (steps) => steps.forEach((s) => {
+    if (s.kind === "repeat") return walk(s.steps);
+    if (s.target) {  // eigenes Ziel bleibt
+      if (s.target === to) delete s.target;
+      return;
+    }
+    if (!(Number(s.low) || Number(s.high))) return;  // Pause, „so hart wie möglich“
+    const lo = convertPct(sport, Number(s.low), from, to), hi = convertPct(sport, Number(s.high), from, to);
+    if (lo == null || (to === "hr" && s.duration < SHORT_FOR_HR)) {
+      s.target = from;
+      return;
+    }
+    const r = (v) => Math.round(to === "hr" ? Math.min(v, cap) : v);
+    Object.assign(s, { low: r(lo), high: r(hi) });
+  });
+  walk(current.steps);
+}
 
 export function openEditor(workout) {
   // Neues Workout: Sportart des Schwerpunkts (beim Triathlon Rad)
@@ -21,7 +49,7 @@ export function openEditor(workout) {
   $("#editor-title").textContent = w.id ? "Workout bearbeiten" : "Neues Workout";
   form.date.value = w.date;
   form.sport.value = w.sport;
-  form.target.value = w.target;
+  form.target.value = lastTarget = w.target;
   form.name.value = w.name;
   form.description.value = w.description || "";
   form.done.checked = w.status === "done";
@@ -68,7 +96,7 @@ function loadLibraryWorkout(item) {
                                            circuit: item.circuit || null }));
   if (!form.name.value || form.name.value === "Neues Workout") form.name.value = item.name;
   if (!form.description.value) form.description.value = item.description || "";
-  form.target.value = item.target || form.target.value;
+  form.target.value = lastTarget = item.target || form.target.value;
 }
 
 // Formular → Workout (für Speichern und den Zirkel-Timer)
@@ -147,7 +175,7 @@ function renderSteps() {
 }
 
 function updatePreview() {
-  drawProfile($("#profile"), current.steps);
+  drawProfile($("#profile"), current.steps, form.sport.value, form.target.value);
   const st = workoutStats(current);
   $("#stats").textContent = `Dauer ${fmtMin(st.duration)} · geschätzter TSS ${st.tss} · IF ${st.IF}`;
 }
@@ -205,25 +233,28 @@ export function bindEditor() {
     openCircuitEditor(current);
     if (!form.name.value || form.name.value === "Neues Workout") form.name.value = t.name;
     if (!form.description.value) form.description.value = t.description;
-    form.target.value = t.target;
+    form.target.value = lastTarget = t.target;
     renderSteps();
   };
-  $("#btn-add-step").onclick = () => { current.steps.push({ kind: "steady", duration: 600, low: 65, high: 75 }); renderSteps(); };
+  // neue Schritte mit den Zielen der Sportart (Grundlage, VO2max-Intervall, Pause) statt der Rad-Werte für alle
+  const goal = (key) => meta.zone_model[form.sport.value]?.goals[key] || meta.zone_model.ride.goals[key];
+  const pct = (key) => ({ low: goal(key).low, high: goal(key).high });
+  $("#btn-add-step").onclick = () => { current.steps.push({ kind: "steady", duration: 600, ...pct("endu") }); renderSteps(); };
   $("#btn-add-repeat").onclick = () => {
     current.steps.push({ kind: "repeat", count: 4, steps: [
-      { kind: "interval", duration: 240, low: 105, high: 110 }, { kind: "recovery", duration: 240, low: 50, high: 55 },
+      { kind: "interval", duration: 240, ...pct("vo2") }, { kind: "recovery", duration: 240, ...pct("off") },
     ] });
     renderSteps();
   };
   form.sport.onchange = () => {
-    form.target.value = DEFAULT_TARGET[form.sport.value] || "hr";
+    form.target.value = lastTarget = DEFAULT_TARGET[form.sport.value] || "hr";
     $("#btn-circuit").hidden = !TIMER_SPORTS.includes(form.sport.value);
     renderTemplateOptions(form.sport.value);
     renderSteps();
     current.sport = form.sport.value;
     openCircuitEditor(current);
   };
-  form.target.onchange = renderSteps;  // Absolutwerte (W / Pace / bpm) neu berechnen
+  form.target.onchange = () => { retarget(lastTarget, form.target.value); lastTarget = form.target.value; renderSteps(); };
   $("#btn-save").onclick = withBusy($("#btn-save"), () => saveCurrent());
   $("#btn-send").onclick = withBusy($("#btn-send"), () =>
     saveCurrent([...$("#sync-box").querySelectorAll("input:checked")].map((cb) => cb.value)));

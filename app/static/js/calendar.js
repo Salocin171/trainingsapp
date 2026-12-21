@@ -85,7 +85,7 @@ function eventCard(arg) {
     svg.setAttribute("class", "ev-profile");
     svg.setAttribute("viewBox", "0 0 600 90");
     svg.setAttribute("preserveAspectRatio", "none");
-    drawProfile(svg, plan.steps);
+    drawProfile(svg, plan.steps, plan.sport, plan.target);
     card.append(svg);
   }
   return { domNodes: [card] };

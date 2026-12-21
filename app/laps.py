@@ -9,6 +9,7 @@ Drei Wege, je nachdem, was Garmin liefert:
 
 Reine Funktionen ohne Datenbank und Netz; Runden/Verlauf kommen aus sync/garmin.parse_laps bzw. parse_stream.
 """
+from . import zones
 from .workouts import step_target
 
 TARGET_TOLERANCE = 0.02  # 2 % Spielraum, bevor ein Abschnitt als „außerhalb“ gilt
@@ -46,29 +47,16 @@ def _leaf_steps(steps: list[dict]) -> list[tuple[dict, int]]:
     return out
 
 
-def threshold_speed(sport: str, settings: dict) -> float:
-    """m/s an der Schwelle: CSS beim Schwimmen, Schwellentempo beim Laufen (wie sync/garmin)."""
-    if sport == "swim":
-        return 100 / settings["css"] if settings.get("css") else 0
-    return 1000 / settings["threshold_pace"] if settings.get("threshold_pace") else 0
-
-
 def target_range(step: dict | None, workout: dict, settings: dict) -> dict | None:
     """Zielbereich eines geplanten Schritts in echten Einheiten: power (W), hr (bpm) oder pace (Geschwindigkeit m/s)."""
     if not step:
         return None
     sport = workout.get("sport")
-    low, high = float(step.get("low", 0)) / 100, float(step.get("high", step.get("low", 0))) / 100
-    if not low or sport not in ("swim", "ride", "run"):
+    low, high = float(step.get("low", 0)), float(step.get("high", step.get("low", 0)))
+    if not low or sport not in ("swim", "ride", "run", "row"):
         return None
-    kind = step_target(workout, step)
-    if kind == "power":
-        base = settings.get("ftp") or 0
-    elif kind == "hr":
-        base = settings.get("lthr_ride" if sport == "ride" else "lthr_run") or 0
-    else:
-        kind, base = "pace", threshold_speed(sport, settings)
-    return {"type": kind, "low": round(low * base, 3), "high": round(high * base, 3)} if base else None
+    t = zones.absolute_target(sport, step_target(workout, step), low, high, settings)
+    return {k: t[k] for k in ("type", "low", "high")} if t else None
 
 
 def _value_for(segment: dict, kind: str):

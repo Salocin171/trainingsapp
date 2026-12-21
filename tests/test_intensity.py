@@ -5,17 +5,18 @@ from app import db, services, templates, volume, zones
 
 
 def test_swim_zones_from_lap_pace():
+    # Zonen nach Coquelin in % der CSS-Geschwindigkeit: Grundlage ab 92, Tempo ab 95, Schwelle ab 99, darüber ab 106
     laps = [{"distance": 100, "duration": 86, "speed": 100 / 86, "stroke": "Kraul"},   # 100 % CSS → Z4
-            {"distance": 100, "duration": 100, "speed": 1.0, "stroke": "Kraul"},       # 86 % → Z2
+            {"distance": 100, "duration": 100, "speed": 1.0, "stroke": "Kraul"},       # 86 % → Z1 (ruhig einschwimmen)
             {"distance": 50, "duration": 30, "speed": 1.6, "stroke": "Technik"},       # schnell mit Hilfsmittel → locker
             {"distance": 0, "duration": 20, "kind": "rest"}]                           # Pause zählt nicht
-    assert zones.swim_zone_seconds(zones.swim_laps(laps), 86) == [0, 130, 0, 86, 0]
+    assert zones.swim_zone_seconds(zones.swim_laps(laps), 86) == [100, 30, 0, 86, 0]
 
     db.upsert_activities([{"id": "garmin:1", "date": "2026-12-01", "sport": "swim", "name": "Bahn", "duration": 216,
                            "tss": 5, "metrics": {"hr_zones": [0, 0, 216, 0, 0]}}])
     db.set_cache("stream:garmin:1", "2026-12-01T10:00", {"hr": {"190": 216}, "power": {}, "swim": zones.swim_laps(laps)})
     db.save_settings({"css": 86, "lthr_run": 190})
-    assert db.get_activity("garmin:1")["metrics"]["hr_zones"] == [0, 130, 0, 86, 0]  # Tempo schlägt Puls
+    assert db.get_activity("garmin:1")["metrics"]["hr_zones"] == [100, 30, 0, 86, 0]  # Tempo schlägt Puls
 
 
 def test_hard_sessions_follow_the_plan():

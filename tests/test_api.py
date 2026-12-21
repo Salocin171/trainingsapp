@@ -164,10 +164,18 @@ def test_settings_are_validated():
     saved = client.put("/api/settings", json={"ftp": 280, "week_hours": 11.5, "goal_date": "2027-06-27"}).json()
     assert saved["ftp"] == 280 and isinstance(saved["ftp"], int) and saved["week_hours"] == 11.5
     assert saved["max_hr"] == db.DEFAULT_SETTINGS["max_hr"]              # nicht mitgeschickt → unverändert
-    for bad in ({"ftpp": 280}, {"ftp": None}, {"ftp": "viel"}, {"ftp": -5}, {"goal_date": "27.6.2027"},
-                {"auto_sync": ["strava"]}, {"race_type": "sprint"}, {"week_pattern": {"mon": [{"type": "hard"}]}}):
+    # Tempo „300“ statt „5:00“ kommt als 18000 s/km an → Tippfehler, kein Messwert
+    for bad in ({"ftpp": 280}, {"week_hours": None}, {"ftp": "viel"}, {"ftp": -5}, {"threshold_pace": 18000},
+                {"goal_date": "27.6.2027"}, {"auto_sync": ["strava"]}, {"race_type": "sprint"},
+                {"week_pattern": {"mon": [{"type": "hard"}]}}):
         assert client.put("/api/settings", json=bad).status_code == 422, bad
-    assert db.get_settings()["ftp"] == 280
+    assert db.get_settings()["ftp"] == 280 and db.get_settings()["threshold_meta"]["ftp"]["source"] == "manuell"
+    # Schwellen: null = unbekannt; LTHR über dem Maximalpuls wird nicht gespeichert, Auffälliges nur angemerkt
+    assert client.put("/api/settings", json={"css": None}).json()["css"] is None
+    res = client.put("/api/settings", json={"max_hr": 180, "lthr_run": 185})
+    assert res.status_code == 400 and "Maximalpuls" in res.json()["detail"]
+    hints = client.put("/api/settings", json={"lthr_ride": 170, "lthr_run": 160}).json()["threshold_hints"]
+    assert any("LTHR Rad" in h["text"] for h in hints)
 
 
 def test_settings_model_matches_defaults():

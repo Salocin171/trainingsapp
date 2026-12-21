@@ -10,7 +10,7 @@ Danach liegen Tokens in ~/.trainingsapp/garmin_tokens.
 from collections import Counter
 from datetime import date, datetime, timedelta
 
-from .. import config, exercises
+from .. import config, exercises, zones
 from ..activity_files import sport_from_text
 from ..templates import circuit_exercises, circuit_for
 from ..workouts import flatten, lthr_for, repeat, step_target
@@ -98,11 +98,6 @@ def login_mfa(code: str) -> dict:
     return {"mfa": False, "name": _store_login(g)}
 
 
-def threshold_speed(sport: str, settings: dict) -> float:
-    """Schwellengeschwindigkeit in m/s: CSS beim Schwimmen, Schwellentempo beim Laufen."""
-    return 100 / settings["css"] if sport == "swim" else 1000 / settings["threshold_pace"]
-
-
 def _target(workout: dict, s: dict, settings: dict) -> dict:
     """Hauptziel des Schritts; eine Trittfrequenz kommt dazu – als Hauptziel, wenn es sonst keins gibt, sonst als Zweitziel."""
     main = _main_target(workout, s, settings)
@@ -126,17 +121,11 @@ def _main_target(workout: dict, s: dict, settings: dict) -> dict:
         # Rudern geht als "Sonstiges" an Garmin – ein Split pro 500 m lässt sich dort nicht vorgeben,
         # das Ziel steht in der Beschreibung (Puls-Ziele funktionieren)
         return {"targetType": TARGET_TYPES["none"]}
-    if target == "power":
-        values = (low * settings["ftp"], high * settings["ftp"])
-    elif target == "hr":
-        values = (low * lthr_for(sport, settings), high * lthr_for(sport, settings))
-    else:  # pace → Geschwindigkeit in m/s
-        values = (low * threshold_speed(sport, settings), high * threshold_speed(sport, settings))
-    return {
-        "targetType": TARGET_TYPES[target],
-        "targetValueOne": round(values[0], 3),
-        "targetValueTwo": round(values[1], 3),
-    }
+    # Watt, bpm oder m/s; ohne bekannte Schwelle nach Puls bzw. ganz ohne Ziel – nie ein 0-Ziel
+    t = zones.absolute_target(sport, target, low * 100, high * 100, settings)
+    if not t:
+        return {"targetType": TARGET_TYPES["none"]}
+    return {"targetType": TARGET_TYPES[t["type"]], "targetValueOne": t["low"], "targetValueTwo": t["high"]}
 
 
 def exercise(ex) -> dict:
@@ -267,8 +256,9 @@ def activity_tss(a: dict, settings: dict, sport: str = "") -> float:
     hours = seconds / 3600
     if a.get("normPower") and settings.get("ftp"):
         return hours * (a["normPower"] / settings["ftp"]) ** 2 * 100
-    if a.get("averageHR") and sport in ("ride", "run", "swim", "row"):
-        return hours * (a["averageHR"] / lthr_for(sport, settings)) ** 2 * 100
+    lthr = lthr_for(sport, settings)
+    if a.get("averageHR") and lthr and sport in ("ride", "run", "swim", "row"):
+        return hours * (a["averageHR"] / lthr) ** 2 * 100
     return hours * 50
 
 

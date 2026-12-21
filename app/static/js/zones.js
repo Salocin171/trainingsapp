@@ -1,6 +1,6 @@
 // Zonenrechner: Wettkampf- und Testzeiten → Schwellen, wahrscheinliche Zone 2 und alle Zonen (Modelle: app/zones.py).
 // Jede Eingabe rechnet sofort neu; die Eingaben merkt sich der Server (Einstellung zone_inputs).
-import { $, api, dataChanged, state, toast } from "./core.js";
+import { $, api, dataChanged, meta, state, toast } from "./core.js";
 import { escapeHtml, fmtDate, fmtNum, secToPace } from "./format.js";
 import { showPanel } from "./sheet.js";
 
@@ -13,16 +13,21 @@ const DIST = {  // feste Strecken je Sport; weitere frei eingeben
 const UNIT = { run: "/km", swim: "/100 m", row: "/500 m" };
 const CUSTOM_UNIT = { run: "km", swim: "m", row: "m" };  // Eingabe der freien Strecke
 const APPLY = { run: "threshold_pace", ride: "ftp", swim: "css", row: "row_pace" };
-const GARMIN_KEYS = ["ftp", "threshold_pace", "max_hr", "lthr_run", "lthr_ride"];  // überschreibt Garmin beim Öffnen
+const HR_KEYS = ["max_hr", "lthr_run", "lthr_ride", "lthr_row"];
+const HR_LABEL = { max_hr: "Max", lthr_run: "LTHR Laufen", lthr_ride: "LTHR Rad", lthr_row: "LTHR Rudern" };
+const SPORT_NAME = { run: "Laufen", ride: "Rad", row: "Rudern" };
 const SOURCES = {
   run: [["Daniels' Running Formula (VDOT, Trainingstempi)", "https://us.humankinetics.com/products/daniels-running-formula-4th-edition"],
     ["Riegel 1981, Athletic Records and Human Endurance (American Scientist)", "https://www.jstor.org/stable/27850427"],
     ["Joe Friel: Quick Guide to Setting Zones (TrainingPeaks)", "https://www.trainingpeaks.com/learn/articles/joe-friel-s-quick-guide-to-setting-zones/"]],
   ride: [["Andrew Coggan: Power Training Levels (TrainingPeaks)", "https://www.trainingpeaks.com/learn/articles/power-training-levels/"],
     ["Rampentest: 75 % der besten Minute (TrainerRoad)", "https://support.trainerroad.com/hc/en-us/articles/360006903031-Ramp-Test-FAQs"]],
-  swim: [["Swim Smooth: The CSS Test Explained", "https://swimsmooth.com/free-resources/2019/02/the-css-test-explained.html"]],
+  swim: [["Swim Smooth: The CSS Test Explained", "https://swimsmooth.com/free-resources/2019/02/the-css-test-explained.html"],
+    ["Tyler Coquelin: How to Best Calculate Swim Zones (TrainingPeaks)", "https://www.trainingpeaks.com/learn/articles/how-to-best-calculate-swim-zones-in-trainingpeaks/"]],
   row: [["Paul's Law (Concept2-Forum)", "https://c2forum.com/viewtopic.php?p=100995"]],
-  hr: [["Joe Friel: Quick Guide to Setting Zones (TrainingPeaks)", "https://www.trainingpeaks.com/learn/articles/joe-friel-s-quick-guide-to-setting-zones/"]],
+  hr: [["Andrew Coggan: Power Training Levels – Pulsspalte Rad (TrainingPeaks)", "https://www.trainingpeaks.com/learn/articles/power-training-levels/"],
+    ["Joe Friel: Quick Guide to Setting Zones – Laufen (TrainingPeaks)", "https://www.trainingpeaks.com/learn/articles/joe-friel-s-quick-guide-to-setting-zones/"],
+    ["Garmin: Standard-Pulszonen in % des Maximalpulses", "https://www8.garmin.com/manuals/webhelp/forerunner945/EN-US/GUID-6CC225C9-01C6-4B58-A40D-6B1A80091092-1111.html"]],
   vo2: [["Daniels' Running Formula (VDOT)", "https://us.humankinetics.com/products/daniels-running-formula-4th-edition"],
     ["Cooper-Test (Cooper 1968)", "https://en.wikipedia.org/wiki/Cooper_test"],
     ["Uth et al. 2004: Heart Rate Ratio Method (Eur J Appl Physiol)", "https://link.springer.com/doi/10.1007/s00421-003-0988-y"],
@@ -35,13 +40,15 @@ const SOURCES = {
 const METHOD = {
   run: "Aus jeder Zeit wird der VDOT nach Daniels berechnet. Mit zwei oder mehr Strecken passt die App eine persönliche "
     + "Ausdauerkurve an (Riegel, Exponent aus deinen Zeiten) und liest das Tempo ab, das du 60 Minuten halten kannst – das "
-    + "Schwellentempo. Zone 2 = Bereich, in dem Daniels-Easy (59–74 % VDOT), Friel-Zone 2 (114–129 % des Schwellentempos) "
-    + "und die Grundlage der App übereinstimmen.",
+    + "Schwellentempo. Zone 2 kommt aus dem Zonenmodell der App (72–88 % der Schwellengeschwindigkeit) – dieselbe Zone 2 "
+    + "wie in den Vorlagen, bei den Pulszonen und in der Analyse. Daniels-Easy (59–74 % VDOT) und Friel-Zone 2 (114–129 % "
+    + "des Schwellentempos) stehen zum Vergleich daneben.",
   ride: "FTP-Schätzungen: 95 % des 20-min-Tests, 75 % der besten Minute im Rampentest, Critical Power aus zwei Ausbelastungen "
-    + "und – falls vorhanden – deine Leistungskurve. Bei mehreren gilt der Median. Zone 2 = Schnittmenge aus Coggans "
-    + "Grundlage (56–75 % FTP) und der Grundlage der App.",
+    + "und – falls vorhanden – deine Leistungskurve. Bei mehreren gilt der Median. Zone 2 = Coggans Grundlage (56–75 % FTP); "
+    + "die Grundlage-Einheiten der App liegen bei 65–75 %.",
   swim: "CSS = kritische Geschwindigkeit: (Strecke 1 − Strecke 2) / (Zeit 1 − Zeit 2), bei mehr Strecken per Regression. "
-    + "Für Schwimmen gibt es keine einheitlichen Studienwerte für Zone 2 – die App nimmt ihre Grundlage (80–88 % der CSS-Geschwindigkeit).",
+    + "Zonen nach Coquelin in % der CSS-Geschwindigkeit: Grundlage 92–94 %, Tempo 95–98 %, Schwelle 99–106 %. Schwimmen "
+    + "wertet die App nach Tempo, nicht nach Puls – am Handgelenk ist der Puls im Wasser zu ungenau.",
   row: "Paul's Law: Der Split pro 500 m steigt je Verdopplung der Strecke um etwa 5 s. Mit zwei Strecken nimmt die App deinen "
     + "persönlichen Anstieg. Schwelle = Split, den du 60 Minuten halten kannst.",
   vo2: "Jede Methode schätzt die VO2max auf eigene Weise; jede hat einen typischen Schätzfehler (6–8 %, als Strich ums "
@@ -49,8 +56,10 @@ const METHOD = {
     + "zusammenkommen, ergeben den Vorschlag (Mittelwert), Ausreißer zählen nicht mit. VO2max hängt von der Sportart ab: "
     + "Gemessen wird sie dort am höchsten, wo du die meiste Muskelmasse geübt einsetzt – deshalb getrennt für Laufen, Rad "
     + "und Rudern. Für Schwimmen gibt es keine verbreitete, geprüfte Formel aus Feldtests.",
-  hr: "Friel: Zonen in % der Laktatschwellen-Herzfrequenz (Laufen Z2 85–89 %, Rad Z2 81–89 %). Ohne LTHR die Faustregel "
-    + "60–70 % des Maximalpulses – deutlich ungenauer, weil der Maximalpuls wenig über die Schwelle verrät.",
+  hr: "Die Pulszonen kommen aus demselben Zonenmodell wie Watt und Tempo – Zone 2 nach Watt ist Zone 2 nach Puls. Rad und "
+    + "Rudern: Coggans Pulsspalte (Z2 69–83 % LTHR), Laufen: Friel (Z3–Z5 ab 90/95/100 % LTHR), Z2 ab 82 % passend zur "
+    + "Grundlage nach Tempo. Ohne LTHR die Garmin-Standardzonen in % des Maximalpulses (Z2 60–70 %) – deutlich ungenauer, "
+    + "weil der Maximalpuls wenig über die Schwelle verrät.",
 };
 
 let rows = {};      // Eingabezeilen je Sport: [{meters, time, preset, label}]
@@ -91,13 +100,13 @@ function initRows(inputs) {
   }
   ride = { use_own: true, ...(inputs.ride || {}) };
   const s = state.settings;
-  hr = { max_hr: s.max_hr, lthr_run: s.lthr_run, lthr_ride: s.lthr_ride, ...(inputs.hr || {}) };
+  hr = { ...Object.fromEntries(HR_KEYS.map((k) => [k, s[k] ?? ""])), ...(inputs.hr || {}) };
   vo2 = { row_trained: true, ...(inputs.vo2 || {}) };
   if (!vo2.weight && s.weight) vo2.weight = s.weight;
 }
 
 // Grenzen wie im Server (schemas.py): halb eingetippte Werte (z. B. „4“ auf dem Weg zu 48) nicht schicken
-const HR_RANGE = { max_hr: [100, 240], lthr_run: [80, 230], lthr_ride: [80, 230] };
+const hrRange = (key) => meta.threshold_limits[key];
 const VO2_RANGE = { weight: [25, 250], rest_hr: [25, 120], cooper_m: [500, 6000], p5: [1, 3000] };
 const within = (v, [lo, hi]) => {
   const n = Number(String(v ?? "").replace(",", "."));
@@ -112,7 +121,7 @@ function collect() {
   return {
     run: { results: results("run") }, swim: { results: results("swim") }, row: { results: results("row") },
     ride: Object.fromEntries(Object.entries(ride).map(([k, v]) => [k, k === "use_own" ? Boolean(v) : num(v)])),
-    hr: Object.fromEntries(Object.entries(hr).map(([k, v]) => [k, within(v, HR_RANGE[k])])),
+    hr: Object.fromEntries(HR_KEYS.map((k) => [k, within(hr[k], hrRange(k))])),
     vo2: {
       sex: vo2.sex || null, row_trained: vo2.row_trained !== false,
       ...Object.fromEntries(Object.entries(VO2_RANGE).map(([k, range]) => [k, within(vo2[k], range)])),
@@ -198,9 +207,10 @@ export async function checkFtpTest() {
   const test = await api("/api/ftp-test");
   if (!test) return;
   const box = $("#ftp-dialog");
-  $("#ftp-text").textContent = `${test.test} am ${fmtDate(test.date)} („${test.name}“): FTP ${test.ftp} W statt bisher `
-    + `${test.current} W.` + (state.settings.garmin_profile && state.connected?.garmin
-      ? " Achtung: Garmin überschreibt die FTP beim nächsten Öffnen – abschalten unter Einstellungen → Körper & Schwellen." : "");
+  const origin = state.settings.threshold_meta?.ftp?.source || "standard";
+  const before = !test.current ? "bisher unbekannt" : meta.threshold_unconfirmed.includes(origin)
+    ? `bisher ${test.current} W (${meta.threshold_sources[origin]}, nicht gemessen)` : `bisher ${test.current} W`;
+  $("#ftp-text").textContent = `${test.test} am ${fmtDate(test.date)} („${test.name}“): FTP ${test.ftp} W – ${before}.`;
   box.returnValue = "";
   box.showModal();
   box.addEventListener("close", async () => {
@@ -215,8 +225,8 @@ export async function checkFtpTest() {
 function hrHtml() {
   const f = (key, label) => `<label class="zc-row"><span>${label}</span>
     <span class="zc-unit"><input type="number" min="0" data-hr="${key}" value="${hr[key] ?? ""}"> bpm</span></label>`;
-  return `<div class="zc-rows">${f("max_hr", "Maximalpuls")}${f("lthr_run", "LTHR Laufen")}${f("lthr_ride", "LTHR Rad")}</div>
-    <p class="hint">Vorausgefüllt aus den Einstellungen.</p>`;
+  return `<div class="zc-rows">${f("max_hr", "Maximalpuls")}${f("lthr_run", "LTHR Laufen")}${f("lthr_ride", "LTHR Rad")}${f("lthr_row", "LTHR Rudern")}</div>
+    <p class="hint">Vorausgefüllt aus den Einstellungen. LTHR = Ø Puls der letzten 20 min eines 30-min-Tests in der Sportart.</p>`;
 }
 
 function vo2Html() {
@@ -280,11 +290,9 @@ function hero(label, value, unit, sub = "") {
 function hrLine(sport) {
   const z = result.hr?.zone2?.[sport];
   if (!z) return "Mit Maximalpuls oder LTHR (Bereich Puls) gibt es Zone 2 auch als Puls.";
-  const lthr = hr[sport === "run" ? "lthr_run" : "lthr_ride"];
-  const basis = z.method.startsWith("Friel") ? ` bei LTHR ${lthr}` : ` bei Max-Puls ${hr.max_hr}`;
-  const easy = z.easy ? `<br>Locker und lang: oberes Z1, etwa ${z.easy.low}–${z.easy.high} bpm. Friel-Z2 ist schon der obere
-    aerobe Bereich – eher für zügige lange Läufe.` : "";
-  return `Puls ${z.low}–${z.high} bpm · ${escapeHtml(z.method)}${basis} (Bereich Puls)${easy}`;
+  const lthr = hr[meta.lthr_keys[sport]];
+  const basis = z.method.startsWith("Zonenmodell") ? ` bei LTHR ${lthr}` : ` bei Max-Puls ${hr.max_hr}`;
+  return `Puls ${z.low}–${z.high} bpm · ${escapeHtml(z.method)}${basis} (Bereich Puls)`;
 }
 
 function applyRow(sport, value, text, current, currentText) {
@@ -352,7 +360,9 @@ function renderRide(r) {
 function renderPaceSport(sport, r, empty_text, label) {
   if (!r) return empty(empty_text);
   const value = sport === "swim" ? r.css : r.threshold_pace;
-  const zones = r.zones.map((z) => `<tr><td>${z.zone}</td><td>${secToPace(z.fast)}–${secToPace(z.slow)} ${UNIT[sport]}</td></tr>`).join("");
+  const range = (z) => (z.slow == null ? `schneller als ${secToPace(z.fast)}` : z.fast == null ? `langsamer als ${secToPace(z.slow)}`
+    : `${secToPace(z.fast)}–${secToPace(z.slow)}`);
+  const zones = r.zones.map((z) => `<tr><td>${z.zone}</td><td>${range(z)} ${UNIT[sport]}</td></tr>`).join("");
   return hero("Wahrscheinliche Zone 2", `${secToPace(r.zone2.fast)}–${secToPace(r.zone2.slow)}`, UNIT[sport], escapeHtml(r.zone2.method))
     + applyRow(sport, value, `${secToPace(value)} ${UNIT[sport]}`, r.current, `${secToPace(r.current || 0)} ${UNIT[sport]}`)
     + confidence(r.confidence)
@@ -360,24 +370,24 @@ function renderPaceSport(sport, r, empty_text, label) {
     + (r.long?.length ? `<p class="hint">Nur zum Vergleich, nicht in der CSS: ${r.long.map((l) => `${fmtNum(l.meters)} m in
         ${fmtClock(l.seconds)} = ${secToPace(l.pace)} /100 m`).join(", ")}. Die CSS entspricht etwa 30 min Vollgas – über
         lange Strecken ist man normal langsamer.</p>` : "")
-    + details(sport, `<details class="zc-more" open><summary>Zonen der App</summary><table class="zc-table">${zones}</table></details>`);
+    + details(sport, `<details class="zc-more" open><summary>Zonen (Zonenmodell der App)</summary><table class="zc-table">${zones}</table></details>`);
 }
 
 function renderHr(r) {
   if (!r) return empty("Trag deinen Maximalpuls oder deine LTHR ein.");
   const table = (list) => `<table class="zc-table">${list.map((z) => `<tr><td>${z.zone}</td><td>${z.low == null ? `bis ${z.high}` : z.high == null ? `ab ${z.low}` : `${z.low}–${z.high}`} bpm</td></tr>`).join("")}</table>`;
-  const z2 = Object.entries(r.zone2).map(([sport, z]) => `<li><b>${sport === "run" ? "Laufen" : "Rad"}: ${z.low}–${z.high} bpm</b> <span class="muted small">${escapeHtml(z.method)}</span></li>`).join("");
+  const z2 = Object.entries(r.zone2).map(([sport, z]) => `<li><b>${SPORT_NAME[sport]}: ${z.low}–${z.high} bpm</b> <span class="muted small">${escapeHtml(z.method)}</span></li>`).join("");
   const s = state.settings;
-  const changed = ["max_hr", "lthr_run", "lthr_ride"].filter((k) => hr[k] && Number(hr[k]) !== s[k]);
+  const changed = HR_KEYS.filter((k) => hr[k] && Number(hr[k]) !== s[k]);
+  const own = ["run", "ride", "row"].filter((k) => r[k]);
   return `<div class="zc-hero"><span class="field-label">Zone 2 als Puls</span><ul class="zc-hr-list">${z2}</ul></div>
-    ${changed.length ? `<div class="zc-apply"><div><span class="field-label">Pulswerte</span><b>${changed.map((k) => `${{ max_hr: "Max", lthr_run: "LTHR Laufen", lthr_ride: "LTHR Rad" }[k]} ${hr[k]}`).join(" · ")}</b></div>
+    ${changed.length ? `<div class="zc-apply"><div><span class="field-label">Pulswerte</span><b>${changed.map((k) => `${HR_LABEL[k]} ${hr[k]}`).join(" · ")}</b></div>
       <button type="button" class="small primary" data-apply="hr">Übernehmen</button></div>` : ""}
     <div class="zc-hr-tables">
-      ${r.run ? `<div><span class="field-label">Laufen (Friel, % LTHR)</span>${table(r.run)}</div>` : ""}
-      ${r.ride ? `<div><span class="field-label">Rad (Friel, % LTHR)</span>${table(r.ride)}</div>` : ""}
-      ${r.max && !r.run && !r.ride ? `<div><span class="field-label">% Maximalpuls (Faustregel)</span>${table(r.max)}</div>` : ""}
+      ${own.map((k) => `<div><span class="field-label">${SPORT_NAME[k]} (% LTHR, wie die Watt-/Tempozonen)</span>${table(r[k])}</div>`).join("")}
+      ${r.max && !own.length ? `<div><span class="field-label">% Maximalpuls (Garmin-Standard)</span>${table(r.max)}</div>` : ""}
     </div>
-    ${r.max && (r.run || r.ride) ? `<details class="zc-more"><summary>Generische Zonen nach % Maximalpuls – nicht verwenden</summary>
+    ${r.max && own.length ? `<details class="zc-more"><summary>Generische Zonen nach % Maximalpuls – nicht verwenden</summary>
       <p class="hint warn">Das 50/60/70/80/90-%-Schema passt nicht zu deinen LTHR-Zonen (Z2 hier ${r.max[1].low}–${r.max[1].high}
         bpm). Wer nach beiden Tabellen trainiert, trainiert in ganz verschiedenen Bereichen – nimm die LTHR-Zonen.</p>
       ${table(r.max)}</details>` : ""}` + details("hr");
@@ -449,13 +459,14 @@ function schedule() {
 // --- Übernehmen in die Einstellungen
 
 async function apply(sport, value) {
-  const body = sport === "hr"
-    ? Object.fromEntries(["max_hr", "lthr_run", "lthr_ride"].filter((k) => hr[k]).map((k) => [k, Math.round(Number(hr[k]))]))
+  const values = sport === "hr"
+    ? Object.fromEntries(HR_KEYS.filter((k) => hr[k] && Number(hr[k]) !== state.settings[k]).map((k) => [k, Math.round(Number(hr[k]))]))
     : { [APPLY[sport]]: Math.round(Number(value)) };
+  // aus Wettkampf- und Testergebnissen → Herkunft „Test“ (Garmin überschreibt das nur mit einem neueren Garmin-Wert)
+  const body = { ...values, threshold_meta: Object.fromEntries(Object.keys(values).map((k) => [k, { source: sport === "hr" ? "manuell" : "test" }])) };
   state.settings = await api("/api/settings", { method: "PUT", body });
-  const garmin = state.settings.garmin_profile && state.connected?.garmin && Object.keys(body).some((k) => GARMIN_KEYS.includes(k));
-  toast(garmin ? "Übernommen. Achtung: Garmin überschreibt FTP, LTHR und Schwellentempo beim nächsten Öffnen – abschalten unter "
-    + "Einstellungen → Körper & Schwellen." : "In die Einstellungen übernommen", garmin ? 9000 : 3500);
+  toast("In die Einstellungen übernommen");
+  (state.settings.threshold_hints || []).forEach((h) => toast(h.text, 10000));
   dataChanged();
   calculate();
 }

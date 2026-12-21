@@ -33,12 +33,15 @@ export const fmtTime = (seconds) => {
 // Dauer der Leistungskurve: „5 s“, „20 min“, „1 h“
 export const fmtDuration = (d) => (d < 60 ? `${d} s` : d < 3600 ? `${d / 60} min` : `${d / 3600} h`);
 
+// Tempo nur als m:ss („5:00“) – „300“ wäre sonst 300 min = 5 h/km. Leer → null (unbekannt), ungültig → NaN
 export const paceToSec = (txt) => {
-  const [m, s = "0"] = String(txt).split(":");
-  return Number(m) * 60 + Number(s);
+  const m = String(txt ?? "").trim().match(/^(\d{1,2}):([0-5]\d)$/);
+  if (!String(txt ?? "").trim()) return null;
+  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
 };
 
 export const secToPace = (sec) => {
+  if (sec == null || Number.isNaN(sec)) return "";
   const t = Math.round(sec);  // erst runden, sonst entsteht z. B. "3:60"
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 };

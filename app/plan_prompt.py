@@ -6,7 +6,7 @@ Bewusst knapp gehalten: Je kürzer Auftrag und Antwort, desto weniger Tokens.
 """
 from datetime import date, timedelta
 
-from . import exercises, periodization, races as race_effects
+from . import exercises, periodization, races as race_effects, zones as zone_model
 from .templates import TEMPLATES, ZONES
 
 SPORT_DE = {"swim": "Schwimmen", "ride": "Rad", "run": "Laufen", "row": "Rudern", "strength": "Kraft/Stabi",
@@ -42,18 +42,35 @@ PERCENT_OF = {"ride": "Rad % FTP", "run": "Laufen % der Schwellengeschwindigkeit
               "swim": "Schwimmen % der CSS-Geschwindigkeit", "row": "Rudern % der Schwellengeschwindigkeit (500-m-Split)"}
 
 
+THRESHOLDS_FOR = {"ride": ("ftp", "lthr_ride"), "run": ("threshold_pace", "lthr_run"), "swim": ("css",),
+                  "row": ("row_pace", "lthr_row")}
+
+
 def _thresholds(s: dict, sports: tuple[str, ...]) -> str:
-    """Schwellen nur für die Sportarten, die trainiert werden."""
+    """Schwellen nur für die Sportarten, die trainiert werden – unbekannte und nicht gemessene als solche markiert,
+    damit die KI sie nicht für Fakten hält."""
+    meta = s.get("threshold_meta") or {}
+    keys = [k for sport in sports for k in THRESHOLDS_FOR[sport]] + ["max_hr"]
     parts = []
-    if "ride" in sports:
-        parts += [f"FTP {s['ftp']} W", f"LTHR Rad {s['lthr_ride']}"]
-    if "run" in sports:
-        parts += [f"Schwelle Laufen {_pace(s['threshold_pace'])}/km", f"LTHR Laufen {s['lthr_run']}"]
-    if "swim" in sports:
-        parts.append(f"CSS {_pace(s['css'])}/100 m")
-    if "row" in sports:
-        parts += [f"Schwelle Rudern {_pace(s['row_pace'])}/500 m", f"LTHR Rudern {s['lthr_row']}"]
-    return " · ".join(parts + [f"Max-Puls {s['max_hr']}"])
+    for key in keys:
+        label = zone_model.THRESHOLD_LABELS[key].replace("Schwellentempo", "Schwelle")
+        value = s.get(key)
+        if not value:
+            parts.append(f"{label} unbekannt")
+            continue
+        source = (meta.get(key) or {}).get("source", "standard")
+        note = f" ({zone_model.SOURCES[source]}, nicht gemessen)" if source in zone_model.UNCONFIRMED else ""
+        text = zone_model.fmt_threshold(key, value).replace(" bpm", "")
+        parts.append(f"{label} {text}{note}")
+    return " · ".join(parts)
+
+
+def _hr_zones(sport: str) -> str:
+    """Pulszonen der Sportart in % LTHR (gleiche Quelle wie Watt/Tempo: zones.ZONE_MODEL)."""
+    zs = zone_model.zone_table()[sport]["zones"]
+    bounds = [z["hr_from"] for z in zs[1:]]
+    parts = [f"Z1 <{bounds[0]}"] + [f"Z{i + 2} {lo}-{hi - 1}" for i, (lo, hi) in enumerate(zip(bounds, bounds[1:]))]
+    return ", ".join(parts + [f"Z5 ab {bounds[-1]}"])
 
 
 def _example_steps(sport: str) -> str:
@@ -168,8 +185,10 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
               "- Schritt mit eigenem Ziel: hr / pace / power hinter die % (w15@70-80hr = Einwärmen nach % LTHR), "
               "sonst gilt das \"target\" des Workouts.",
               "- Trittfrequenz nur wenn nötig: dahinter z. B. 90rpm oder 85-95rpm (i8@90-95 90rpm).",
-              "- % bedeutet: " + ", ".join(PERCENT_OF[x] for x in sports) + " (mehr % = schneller)."
+              "- % bedeutet: " + ", ".join(PERCENT_OF[x] for x in sports) + " (beim Tempo: mehr % = schneller)."
               + (" Schwimmpausen ohne %." if "swim" in sports else ""),
               *(f"- Zonen {SPORT_DE[x]}: {_zones(x)}" for x in sports),
+              *(f"- Puls {SPORT_DE[x]} (% LTHR, passt zu den Zonen oben – Grundlage = Z2): {_hr_zones(x)}"
+                for x in sports if x != "swim"),
               f"- template + minutes statt steps: {', '.join(TEMPLATES)}"]
     return "\n".join(lines)

@@ -28,8 +28,10 @@ function bikeSpeed(watts, cda, crr, mass) {
   return lo;
 }
 
-function racePlan(p, st) {
-  const weight = st.weight || 75;
+// Schwellen zum Rechnen: eigene Werte, fehlende geschätzt (st.effective); ganz unbekannt → Abschnitt ohne Zeit
+function racePlan(p, settings) {
+  const st = settings.effective || settings;
+  const weight = settings.weight || 75;
   const fluid = p.temp >= 25 ? 900 : p.temp >= 20 ? 700 : 500;  // ml pro Stunde
   // Schwimmen: CSS + Zuschlag, Neopren schneller
   const swimPace = st.css + p.swim_offset - (p.wetsuit ? 3 : 0);
@@ -42,15 +44,16 @@ function racePlan(p, st) {
   // Laufen: % der Schwellengeschwindigkeit
   const runPace = st.threshold_pace / (p.run_pct / 100);
   const runSec = p.run_km * runPace;
+  const missing = { name: "", target: "Schwelle unbekannt", detail: "in den Einstellungen eintragen", sec: 0, carbs: 0, fluid: 0 };
   const legs = [
-    { name: "Schwimmen", target: `${secToPace(swimPace)} /100 m`, detail: `CSS ${secToPace(st.css)} + ${p.swim_offset} s${p.wetsuit ? " − 3 s Neo" : ""}`,
-      sec: swimSec, carbs: 0, fluid: 0 },
+    st.css ? { name: "Schwimmen", target: `${secToPace(swimPace)} /100 m`, detail: `CSS ${secToPace(st.css)} + ${p.swim_offset} s${p.wetsuit ? " − 3 s Neo" : ""}`,
+      sec: swimSec, carbs: 0, fluid: 0 } : { ...missing, name: "Schwimmen" },
     { name: "Wechsel 1", target: "", detail: "", sec: p.t1 * 60, carbs: 0, fluid: 0 },
-    { name: "Rad", target: `${watts} W NP`, detail: `IF ${p.bike_if} · ${(v * 3.6).toFixed(1)} km/h flach · ${Math.round(watts / weight * 10) / 10} W/kg`,
-      sec: bikeSec, carbs: p.carbs_bike, fluid },
+    st.ftp ? { name: "Rad", target: `${watts} W NP`, detail: `IF ${p.bike_if} · ${(v * 3.6).toFixed(1)} km/h flach · ${Math.round(watts / weight * 10) / 10} W/kg`,
+      sec: bikeSec, carbs: p.carbs_bike, fluid } : { ...missing, name: "Rad" },
     { name: "Wechsel 2", target: "", detail: "", sec: p.t2 * 60, carbs: 0, fluid: 0 },
-    { name: "Laufen", target: `${secToPace(runPace)} /km`, detail: `${p.run_pct} % der Schwelle (${secToPace(st.threshold_pace)})`,
-      sec: runSec, carbs: p.carbs_run, fluid: Math.round(fluid * 0.8) },
+    st.threshold_pace ? { name: "Laufen", target: `${secToPace(runPace)} /km`, detail: `${p.run_pct} % der Schwelle (${secToPace(st.threshold_pace)})`,
+      sec: runSec, carbs: p.carbs_run, fluid: Math.round(fluid * 0.8) } : { ...missing, name: "Laufen" },
   ];
   for (const l of legs) {
     const h = l.sec / 3600;
@@ -67,7 +70,8 @@ export function raceTab() {
     `<label>${label} <input type="number" name="${key}" value="${p[key]}" ${attrs}></label>`;
   return `
     <p class="muted small">Planung für ${escapeHtml(st.goal_name || "den Wettkampf")}${st.goal_date ? ` am ${fmtDate(st.goal_date, { day: "2-digit", month: "2-digit", year: "numeric" })}` : ""}.
-      Basis: deine Schwellen (FTP ${st.ftp} W, Schwelle ${secToPace(st.threshold_pace)}/km, CSS ${secToPace(st.css)}/100 m)${st.weight ? `, Gewicht ${st.weight} kg` : ""}.
+      Basis: deine Schwellen (FTP ${st.ftp ? `${st.ftp} W` : "unbekannt"}, Schwelle ${st.threshold_pace ? `${secToPace(st.threshold_pace)}/km` : "unbekannt"},
+      CSS ${st.css ? `${secToPace(st.css)}/100 m` : "unbekannt"})${st.weight ? `, Gewicht ${st.weight} kg` : ""}.
       Alle Werte sind Schätzungen – im Training testen und anpassen.</p>
     <div id="race-form" class="grid race-grid">
       ${field("swim_km", "Schwimmen (km)")}${field("bike_km", "Rad (km)")}${field("run_km", "Laufen (km)")}
@@ -92,7 +96,7 @@ function renderRaceResult() {
     <table class="race-table">
       <tr><th>Abschnitt</th><th>Ziel</th><th>Zeit</th><th>Kohlenhydrate</th><th>Flüssigkeit</th><th>Natrium</th></tr>
       ${r.legs.map((l) => `<tr><td><b>${l.name}</b><div class="muted small">${l.detail}</div></td><td>${l.target}</td>
-        <td>${fmtTime(l.sec)}</td><td>${l.carbs ? `${l.carbs} g/h · ${l.carbsTotal} g` : ""}</td>
+        <td>${l.sec ? fmtTime(l.sec) : "–"}</td><td>${l.carbs ? `${l.carbs} g/h · ${l.carbsTotal} g` : ""}</td>
         <td>${l.fluid ? `${l.fluid} ml/h · ${(l.fluidTotal / 1000).toFixed(1)} l` : ""}</td>
         <td>${l.sodiumTotal ? `${l.sodiumTotal} mg` : ""}</td></tr>`).join("")}
       <tr class="total"><td>Gesamt</td><td></td><td>${fmtTime(r.total)}</td><td>${sum("carbsTotal")} g</td>

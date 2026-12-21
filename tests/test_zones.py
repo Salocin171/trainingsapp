@@ -23,11 +23,13 @@ def test_run_threshold_and_zone2():
     assert r["vdot"] == 45.3 and r["confidence"]["level"] == "medium"
     # Schwelle = 60-min-Tempo: langsamer als 10-km-Tempo (4:30), schneller als Halbmarathon-Prognose
     assert 270 < r["threshold_pace"] < r["predictions"]["half"] / 21.0975
+    # Zone 2 = Z2 des Zonenmodells (72–88 % der Schwellengeschwindigkeit) – dieselbe wie in Vorlagen, Puls und Analyse;
+    # die Grundlage der Vorlagen liegt darin, Daniels und Friel stehen zum Vergleich daneben
     z2 = r["zone2"]
-    assert z2["method"] == "Schnittmenge aller Modelle"
-    for m in r["models"]:  # wahrscheinliche Zone 2 liegt in jedem Modell
-        assert m["fast"] <= z2["fast"] < z2["slow"] <= m["slow"]
-    assert r["threshold_pace"] * 1.14 <= z2["fast"]  # deutlich langsamer als die Schwelle
+    assert z2["method"].startswith("Zonenmodell")
+    assert abs(z2["fast"] - r["threshold_pace"] / 0.88) <= 1 and abs(z2["slow"] - r["threshold_pace"] / 0.72) <= 1
+    app = next(m for m in r["models"] if m["name"] == "Grundlage der App")
+    assert z2["fast"] <= app["fast"] < app["slow"] <= z2["slow"]
 
 
 def test_run_personal_curve_and_inconsistent_results():
@@ -44,7 +46,7 @@ def test_ride_candidates_and_coggan():
     r = zones.ride({"p20": 280, "ramp": 360}, SETTINGS, [{"method": "Beste 60 min", "watts": 262}])
     assert [c["watts"] for c in r["candidates"]] == [266, 270, 262] and r["ftp"] == 266
     assert r["zones"][1] == {"zone": "Z2 Grundlage", "low": 149, "high": 200}
-    assert r["zone2"] == {"low": 173, "high": 200, "method": "Schnittmenge aller Modelle"}
+    assert r["zone2"] == {"low": 149, "high": 200, "method": "Zonenmodell der App: Coggan 56–75 % FTP"}  # = Coggan-Z2
     cp = zones.critical_power(400, 180, 300, 720)  # 3 und 12 min
     assert round(cp) == 267 and zones.ride({}, SETTINGS) is None
 
@@ -61,18 +63,19 @@ def test_swim_css_and_row_pauls_law():
 
 
 def test_heart_rate_prefers_lthr():
-    h = zones.heart({"max_hr": 190, "lthr_run": 170})
-    # 85 % von 170 = 144,5 → 145; Z2 endet 1 bpm vor Z3 (90 % = 153)
-    assert h["zone2"]["run"] == {"low": 145, "high": 152, "method": "Friel: 85–89 % LTHR Laufen",
-                                 "easy": {"low": 136, "high": 144}}
+    h = zones.heart({"max_hr": 190, "lthr_run": 170, "lthr_row": 160})
+    # Laufen: Z2 ab 82 % von 170 = 139,4 → 139; Z2 endet 1 bpm vor Z3 (90 % = 153)
+    assert h["zone2"]["run"] == {"low": 139, "high": 152, "method": "Zonenmodell: 82–89 % LTHR Laufen"}
+    # Rudern mit eigener LTHR nach der Coggan-Pulsspalte: 69 % von 160 = 110,4 → 110 bis 84 % = 134,4 → 133
+    assert (h["zone2"]["row"]["low"], h["zone2"]["row"]["high"]) == (110, 133)
     assert h["zone2"]["ride"]["low"] == 114 and "Maximalpulses" in h["zone2"]["ride"]["method"]
     assert zones.heart({}) is None
 
 
 def test_heart_rate_zones_have_no_gaps():
-    # LTHR 195: früher fehlten 165, 175, 184, 194 bpm zwischen den Zonen
+    # LTHR 195: früher fehlten 165, 175, 184, 194 bpm zwischen den Zonen; Z5 endet am Maximalpuls
     h = zones.heart({"max_hr": 205, "lthr_run": 195, "lthr_ride": 183})
-    assert [(z["low"], z["high"]) for z in h["run"]] == [(None, 165), (166, 175), (176, 184), (185, 194), (195, None)]
+    assert [(z["low"], z["high"]) for z in h["run"]] == [(None, 159), (160, 175), (176, 184), (185, 194), (195, 205)]
     for table in (h["run"], h["ride"], h["max"]):
         for a, b in zip(table, table[1:]):
             assert b["low"] == a["high"] + 1

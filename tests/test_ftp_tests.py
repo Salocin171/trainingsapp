@@ -10,16 +10,16 @@ def test_stream_stats_and_own_hr_zones():
     stats = zones.stream_stats(stream)
     assert stats["hr"] == {"140": 600, "175": 600}
     assert stats["power"]["60"] == 600 and stats["power"]["1200"] == round((150 * 1140 + 600 * 60) / 1200)
-    # LTHR Rad 186 → Z2 ab 151, Z3 ab 167, Z4 ab 175, Z5 ab 186
-    assert zones.hr_zone_seconds(stats["hr"], 186, "ride") == [600, 0, 0, 600, 0]
+    # LTHR Rad 186, Coggan-Pulsspalte 69/84/95/106 % → Z2 ab 128, Z3 ab 156, Z4 ab 177, Z5 ab 197
+    assert zones.hr_zone_seconds(stats["hr"], 186, "ride") == [0, 600, 600, 0, 0]
 
     db.upsert_activities([{"id": "garmin:1", "date": "2026-12-01", "sport": "ride", "name": "Rolle", "duration": 1200,
                            "tss": 40, "metrics": {"hr_zones": [0, 0, 1200, 0, 0]}}])  # Zonen der Uhr
     db.set_cache("stream:garmin:1", "2026-12-01T10:00", stats)
     db.save_settings({"lthr_ride": 186})
-    assert db.get_activity("garmin:1")["metrics"]["hr_zones"] == [600, 0, 0, 600, 0]
-    db.save_settings({"lthr_ride": 170})  # neue Schwelle gilt sofort, auch rückwirkend
-    assert db.list_activities("2026-12-01", "2026-12-01")[0]["metrics"]["hr_zones"] == [0, 600, 0, 0, 600]
+    assert db.get_activity("garmin:1")["metrics"]["hr_zones"] == [0, 600, 600, 0, 0]
+    db.save_settings({"lthr_ride": 170})  # neue Schwelle gilt sofort, auch rückwirkend (Z4 ab 162)
+    assert db.list_activities("2026-12-01", "2026-12-01")[0]["metrics"]["hr_zones"] == [0, 600, 0, 600, 0]
 
 
 def test_ftp_formulas_and_templates():

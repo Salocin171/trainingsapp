@@ -10,7 +10,8 @@ import sys
 import time
 from datetime import date
 
-from ..workouts import estimate_tss, lthr_for, step_target, total_duration
+from .. import zones
+from ..workouts import estimate_tss, step_target, total_duration
 
 SPORT_DE = {"swim": "Schwimmen", "ride": "Radfahren", "run": "Laufen", "strength": "Stabi / Kraft",
             "mobility": "Dehnen / Yoga", "other": "Sonstiges"}
@@ -34,16 +35,16 @@ def target_text(workout: dict, step: dict, settings: dict) -> str:
     sport, target = workout.get("sport"), step_target(workout, step)
     if not (low or high) or sport in ("strength", "mobility"):
         return ""
-    if target == "power":
-        lo, hi, unit = round(settings["ftp"] * low / 100), round(settings["ftp"] * high / 100), " W"
-    elif target == "hr":
-        lthr = lthr_for(sport, settings)
-        lo, hi, unit = round(lthr * low / 100), round(lthr * high / 100), " bpm"
-    else:  # mehr % = schneller
-        base, unit = {"swim": ("css", " /100 m"), "row": ("row_pace", " /500 m")}.get(sport, ("threshold_pace", " /km"))
-        base = settings[base]
-        lo, hi = _pace(base / (low / 100)), _pace(base / (high / 100))
-    return f"{lo}{unit}" if lo == hi else f"{lo}–{hi}{unit}"
+    t = zones.absolute_target(sport, target, low, high or low, settings)
+    if not t:  # Schwelle unbekannt: nach Gefühl
+        return f"{round(low)}–{round(high)} % (Schwelle unbekannt – nach Gefühl)" if low != high else f"{round(low)} %"
+    if t["type"] == "pace":  # m/s → Zeit je 1000/100/500 m (mehr % = schneller)
+        meters, unit = {"swim": (100, " /100 m"), "row": (500, " /500 m")}.get(sport, (1000, " /km"))
+        lo, hi = _pace(meters / t["low"]), _pace(meters / t["high"])
+    else:
+        lo, hi, unit = round(t["low"]), round(t["high"]), " W" if t["type"] == "power" else " bpm"
+    text = f"{lo}{unit}" if lo == hi else f"{lo}–{hi}{unit}"
+    return ("≈ " if t["estimated"] or t.get("converted") else "") + text
 
 
 def cadence_text(cadence: list[int]) -> str:

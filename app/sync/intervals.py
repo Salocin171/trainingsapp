@@ -111,6 +111,39 @@ def remove(workout: dict) -> None:
             h.delete(f"/athlete/{athlete}/events/{event_id}")
 
 
+# Sportart-Einstellungen von intervals.icu (Athletenprofil, Feld sportSettings): je Eintrag "types" (z. B. ["Ride",
+# "VirtualRide"]), "ftp" (W), "lthr", "max_hr" (bpm), "threshold_pace" (immer m/s; pace_units nur für die Anzeige).
+PROFILE_SPORTS = {"Ride": ("ride", "lthr_ride", None, None), "Run": ("run", "lthr_run", "threshold_pace", 1000),
+                  "Swim": ("swim", None, "css", 100), "Rowing": ("row", "lthr_row", "row_pace", 500)}
+
+
+def parse_profile(athlete: dict) -> dict:
+    """Athletenprofil → Schwellen der App (fehlende Werte fehlen im Ergebnis)."""
+    out = {}
+    for entry in athlete.get("sportSettings") or []:
+        for kind in entry.get("types") or []:
+            if kind not in PROFILE_SPORTS:
+                continue
+            sport, lthr_key, pace_key, meters = PROFILE_SPORTS[kind]
+            if sport == "ride" and entry.get("ftp"):
+                out["ftp"] = round(entry["ftp"])
+            if lthr_key and entry.get("lthr"):
+                out[lthr_key] = round(entry["lthr"])
+            if pace_key and entry.get("threshold_pace"):
+                out[pace_key] = round(meters / entry["threshold_pace"])  # m/s → Sekunden je Strecke
+            if entry.get("max_hr"):  # die App kennt einen Maximalpuls: der höchste aller Sportarten
+                out["max_hr"] = max(out.get("max_hr", 0), round(entry["max_hr"]))
+    return out
+
+
+def import_profile(settings: dict | None = None) -> dict:
+    client, athlete = _http(settings)
+    with client as h:
+        r = h.get(f"/athlete/{athlete}")
+        r.raise_for_status()
+    return parse_profile(r.json())
+
+
 def import_activities(settings: dict, days: int = 120) -> list[dict]:
     """Einheiten, die über Strava zu intervals.icu kamen, darf die API nicht weitergeben: Sie liefert nur Kennung und
     Startzeit ("_note"). Solche Einträge kommen als {"withheld": True, "start_time"} zurück, damit die App es sagen kann."""

@@ -6,16 +6,24 @@ from datetime import date
 from pathlib import Path
 
 from . import config, periodization
+from .zones import THRESHOLD_KEYS
 
+# Schwellen: null = unbekannt. Standardwerte = Schätzung der Einrichtung für Freizeitsportler (Niveau „Fortgeschritten“,
+# 40 Jahre, ohne Geschlecht, 70 kg; zones.estimate_thresholds) – eher zu locker als zu hart, falls jemand nichts einträgt.
+# Woher ein Wert stammt, steht in threshold_meta (Standard, geschätzt, Test, Garmin, intervals.icu, eigene Angabe).
 DEFAULT_SETTINGS = {
-    "ftp": 250,                  # Watt (Rad)
-    "lthr_run": 170,             # Laktatschwellen-Puls Laufen (bpm)
-    "lthr_ride": 165,            # Laktatschwellen-Puls Rad (bpm)
-    "max_hr": 190,
-    "threshold_pace": 300,       # Laufen: Sekunden pro km an der Schwelle (5:00/km)
-    "css": 105,                  # Schwimmen: Critical Swim Speed in Sekunden pro 100 m (1:45)
-    "row_pace": 125,             # Rudern: Schwellentempo in Sekunden pro 500 m (2:05)
-    "lthr_row": 165,             # Laktatschwellen-Puls Rudern (bpm)
+    "ftp": 180,                  # Watt (Rad)
+    "lthr_run": 158,             # Laktatschwellen-Puls Laufen (bpm)
+    "lthr_ride": 153,            # Laktatschwellen-Puls Rad (bpm)
+    "max_hr": 180,
+    "threshold_pace": 303,       # Laufen: Sekunden pro km an der Schwelle (5:03/km)
+    "css": 120,                  # Schwimmen: Critical Swim Speed in Sekunden pro 100 m (2:00)
+    "row_pace": 135,             # Rudern: Schwellentempo in Sekunden pro 500 m (2:15)
+    "lthr_row": 153,             # Laktatschwellen-Puls Rudern (bpm)
+    "threshold_meta": {},        # {Schwelle: {"source": zones.SOURCES, "date": JJJJ-MM-TT}} – fehlt = Standardwert
+    "birth_year": 0,             # Einrichtung (optional): Startwerte schätzen – 0 / "" = keine Angabe
+    "sex": "",                   # m | f
+    "level": "",                 # zones.LEVELS
     "main_sport": "triathlon",   # Schwerpunkt: triathlon | run | ride | row → Wochenmuster, Felder, Texte
     "watch_platform": "",        # Uhr/Radcomputer: garmin | polar | suunto | coros | wahoo | other | none ("" = nie gewählt)
     "intervals_api_key": "",     # intervals.icu (Polar, Suunto, Coros, Wahoo …); leer = Wert aus .env
@@ -36,6 +44,8 @@ DEFAULT_SETTINGS = {
     "garmin_profile": True,      # FTP, LTHR, Schwellentempo, Max-Puls beim Öffnen von Garmin holen
     "garmin_profile_at": "",     # Zeitpunkt der letzten Übernahme
     "css_garmin_seen": "",       # Zeitpunkt der zuletzt gesehenen Garmin-CSS-Messung (nur neuere werden übernommen)
+    "garmin_seen": {},           # zuletzt gesehene Garmin-Werte: übernommen wird nur, was sich bei Garmin geändert hat
+    "intervals_seen": {},        # dasselbe für das Profil von intervals.icu
     "target_ctl": 0,             # Ziel-Fitness (CTL) zu Beginn des Taperings, 0 = aus
     "weight": 0,                 # kg, für Verpflegungsplan (von Garmin, falls vorhanden)
     "sweat_rate": 0,             # l/h Schweißverlust (vorher/nachher wiegen), 0 = unbekannt → Trinken nach Durst
@@ -107,6 +117,38 @@ _OLD_DEFAULT_PATTERN = {
     "fri": {"type": "recovery", "sport": "ride"}, "sat": {"type": "long", "sport": "ride"},
     "sun": {"type": "long", "sport": "run"},
 }
+
+
+# Standardwerte bis Ende 2026 (passten zu einem trainierten Mann von 25–35 Jahren). Ältere Datenbanken behalten sie –
+# festgeschrieben und als „vermutlich Standardwert“ markiert, damit die App einmal nachfragt.
+OLD_DEFAULTS = {"ftp": 250, "lthr_run": 170, "lthr_ride": 165, "max_hr": 190, "threshold_pace": 300, "css": 105,
+                "row_pace": 125, "lthr_row": 165}
+GARMIN_PROFILE_KEYS = ("ftp", "lthr_run", "lthr_ride", "max_hr", "threshold_pace")  # was Garmin früher überschrieb
+
+
+def _migrate_thresholds(conn, new: bool) -> None:
+    """Herkunft der Schwellen einmalig festlegen. Neue Datenbank: Standardwerte. Ältere: eigene Werte bleiben und gelten
+    als eigene Angabe (bzw. von Garmin, wenn das Profil übernommen wurde), die alten Standardwerte werden
+    festgeschrieben und als „vermutlich Standardwert“ markiert."""
+    stored = _migrate_settings({r[0]: json.loads(r[1]) for r in conn.execute("SELECT key, value FROM settings")})
+    garmin_at = "" if new or stored.get("garmin_profile") is False else stored.get("garmin_profile_at") or ""
+    values, meta = {}, {}
+    for key in THRESHOLD_KEYS:
+        if new:
+            meta[key] = {"source": "standard", "date": ""}
+            continue
+        value = values[key] = stored.get(key, OLD_DEFAULTS[key])
+        if value == OLD_DEFAULTS[key]:
+            meta[key] = {"source": "vermutlich_standard", "date": ""}
+        elif garmin_at and key in GARMIN_PROFILE_KEYS:
+            meta[key] = {"source": "garmin", "date": garmin_at[:10]}
+        else:
+            meta[key] = {"source": "manuell", "date": ""}
+    if garmin_at:  # zuletzt übernommene Garmin-Werte = heutiger Stand; ändert Garmin etwas, ist das neuer
+        values["garmin_seen"] = {k: values[k] for k in GARMIN_PROFILE_KEYS}
+    values["threshold_meta"] = meta
+    for key, value in values.items():
+        conn.execute("REPLACE INTO settings(key, value) VALUES (?, ?)", (key, json.dumps(value)))
 
 
 def _migrate_settings(stored: dict) -> dict:
@@ -209,6 +251,8 @@ def init_db() -> None:
         conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES ('setup_done', ?)", ("false" if new else "true",))
         # Vor dem Schalter gab es Hitzetraining immer – ältere Datenbanken behalten es, neue starten ohne
         conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES ('heat_training', ?)", ("false" if new else "true",))
+        if not conn.execute("SELECT 1 FROM settings WHERE key = 'threshold_meta'").fetchone():
+            _migrate_thresholds(conn, new)
     _initialized.add(path)
 
 
@@ -234,10 +278,21 @@ def get_settings() -> dict:
     return {**DEFAULT_SETTINGS, **_migrate_settings(stored)}
 
 
-def save_settings(values: dict, today: date | None = None) -> dict:
+def save_settings(values: dict, today: date | None = None, source: str = "manuell") -> dict:
     """Mitgeschickte Einstellungen speichern. Neue Wochenstunden gelten ab der laufenden Woche; der Verlauf
-    (week_hours_history) hält fest, was davor galt."""
+    (week_hours_history) hält fest, was davor galt. Geänderte Schwellen bekommen Herkunft `source` und das Datum –
+    außer threshold_meta nennt für sie eine andere Herkunft (z. B. „geschätzt“ aus der Einrichtung); ein Eintrag in
+    threshold_meta ohne neuen Wert bestätigt den bisherigen (z. B. „vermutlich Standardwert“ → eigene Angabe)."""
     values = dict(values)
+    given = values.pop("threshold_meta", None) or {}
+    changed = [k for k in THRESHOLD_KEYS if k in values or k in given]
+    if changed:
+        current = get_settings()
+        meta, day = dict(current["threshold_meta"]), (today or date.today()).isoformat()
+        for key in changed:
+            if key in given or values[key] != current[key]:
+                meta[key] = {"source": (given.get(key) or {}).get("source") or source, "date": day}
+        values["threshold_meta"] = meta
     if "week_hours" in values or "week_hours_history" in values:
         current = get_settings()
         with connect() as c:  # noch nie gespeichert (Standardwert) → kein früherer Wert für den Verlauf
@@ -330,10 +385,11 @@ def list_activities(start: str, end: str) -> list[dict]:
 
 
 def _own_hr_zones(activities: list[dict]) -> list[dict]:
-    """Zonen nach den eigenen Schwellen statt der Zonen der Uhr: Rad/Laufen/Rudern nach Puls (LTHR, Friel),
-    Schwimmen nach Runden-Tempo (CSS). Nur für Einheiten, deren Verlauf schon geladen ist (Zwischenspeicher
+    """Zonen nach den eigenen Schwellen statt der Zonen der Uhr: Rad/Laufen/Rudern nach Puls (LTHR, Zonenmodell der
+    Sportart), Schwimmen nach Runden-Tempo (CSS). Nur für Einheiten, deren Verlauf schon geladen ist (Zwischenspeicher
     stream:<id>, siehe services.fill_stream_stats)."""
-    from .zones import HR_LTHR_KEY, hr_zone_seconds, swim_zone_seconds  # spät: zones → templates → … soll db nicht beim Import laden
+    from .workouts import lthr_for
+    from .zones import LTHR_KEY, hr_zone_seconds, swim_zone_seconds
 
     if not activities:
         return activities
@@ -342,7 +398,7 @@ def _own_hr_zones(activities: list[dict]) -> list[dict]:
     for a in activities:
         entry = stats.get(f"stream:{a['id']}") or {}
         hist = entry.get("hr")
-        lthr = settings.get(HR_LTHR_KEY.get(a["sport"], ""))
+        lthr = lthr_for(a["sport"], settings) if a["sport"] in LTHR_KEY else None
         if a["sport"] == "swim" and entry.get("swim") and settings.get("css"):
             a["metrics"]["hr_zones"] = swim_zone_seconds(entry["swim"], float(settings["css"]))
         elif hist and lthr:

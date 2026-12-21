@@ -97,7 +97,7 @@ export async function openDetail(workout, suggestion = null) {
     const profile = $("#d-profile");
     const showProfile = w.steps.length && !isFlat(w.sport);
     profile.style.display = showProfile ? "" : "none";  // SVG kennt kein .hidden
-    if (showProfile) drawProfile(profile, w.steps);
+    if (showProfile) drawProfile(profile, w.steps, w.sport, w.target);
     renderDetailSteps(w);
     $("#d-done").hidden = Boolean(suggestion) || !w.id;
     $("#d-done").textContent = w.status === "done" ? "Wieder als offen markieren" : "Als erledigt markieren";

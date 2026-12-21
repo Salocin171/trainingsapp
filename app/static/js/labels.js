@@ -28,7 +28,8 @@ export const SLOT_TYPES = { recovery: "Regeneration", easy: "Locker", hard: "Har
 export const DEFAULT_TARGET = { ride: "power", run: "pace", swim: "pace", row: "pace" };
 // Ziel je Schritt (überschreibt das Ziel des Workouts): kurze Namen für die Auswahl im Schritt
 export const TARGET_SHORT = { power: "Watt", pace: "Pace", hr: "Puls" };
-export const TARGETS_FOR = { ride: ["power", "hr"], run: ["pace", "hr", "power"], swim: ["pace", "hr"], row: ["pace", "hr"] };
+// Laufen ohne Watt: die App kennt keine Lauf-Schwellenleistung (Rad-FTP passt nicht)
+export const TARGETS_FOR = { ride: ["power", "hr"], run: ["pace", "hr"], swim: ["pace", "hr"], row: ["pace", "hr"] };
 
 // Anstrengung (modifizierte Borg-Skala 0–10, wie TrainingPeaks) und Befinden 1–5
 export const RPE_LABEL = ["Ruhe", "sehr, sehr leicht", "leicht", "moderat", "etwas schwer", "schwer", "schwer+",

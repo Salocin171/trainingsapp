@@ -51,6 +51,50 @@ export function raceTypeOptions(mainSport) {
   }).join("");
 }
 
+// --- Schwellen: leer = unbekannt (null), Tempo nur als m:ss, Herkunft unter jedem Feld
+
+export const NUMBER_THRESHOLDS = ["max_hr", "ftp", "lthr_ride", "lthr_run", "lthr_row"];
+export const PACE_THRESHOLDS = ["threshold_pace", "css", "row_pace"];
+
+export const thresholdValue = (form, key) => (PACE_THRESHOLDS.includes(key) ? paceToSec(form[key].value)
+  : form[key].value.trim() === "" ? null : Number(form[key].value));
+
+// Ungültige Eingabe (z. B. Tempo „300“ statt „5:00“) → Meldung, sonst ""
+export function thresholdProblem(form) {
+  const bad = PACE_THRESHOLDS.filter((k) => Number.isNaN(thresholdValue(form, k)));
+  return bad.length ? `Tempo bitte als Minuten:Sekunden eintragen, z. B. 5:00 (${bad.map((k) => meta.threshold_labels[k]).join(", ")}).` : "";
+}
+
+// Grenzen und Platzhalter aus /api/meta, darunter die Herkunft: „Standardwert – Test empfohlen“, „Garmin, 03.05.26“ …
+export function renderOrigins(form, s, overrides = {}) {
+  const fmt = (d) => (d ? fmtDate(d, { day: "2-digit", month: "2-digit", year: "2-digit" }) : "");
+  for (const key of [...NUMBER_THRESHOLDS, ...PACE_THRESHOLDS]) {
+    const input = form[key];
+    if (!input) continue;
+    const [lo, hi] = meta.threshold_limits[key];
+    if (NUMBER_THRESHOLDS.includes(key)) Object.assign(input, { min: lo, max: hi });
+    input.placeholder = "unbekannt";
+    let small = input.parentElement.querySelector(".origin");
+    if (!small) {
+      small = document.createElement("small");
+      small.className = "origin muted";
+      input.parentElement.append(small);
+    }
+    const m = overrides[key] || s.threshold_meta?.[key] || { source: "standard" };
+    const unconfirmed = meta.threshold_unconfirmed.includes(m.source);
+    const estimated = !s[key] && s.effective?.estimated?.includes(key);
+    small.textContent = !s[key] && !overrides[key] ? (estimated ? `unbekannt – gerechnet mit ≈ ${PACE_THRESHOLDS.includes(key)
+      ? secToPace(s.effective[key]) : s.effective[key]}` : "unbekannt – Ziele nach Puls bzw. Gefühl")
+      : `${meta.threshold_sources[m.source]}${m.date ? `, ${fmt(m.date)}` : ""}${unconfirmed ? " – Test empfohlen" : ""}`;
+    small.classList.toggle("warn", unconfirmed || !s[key]);
+  }
+}
+
+// Hinweise der Plausibilitätsprüfung (Wert gespeichert, aber auffällig)
+export function showThresholdHints(hints) {
+  if (hints?.length) toast(hints.map((h) => h.text).join(" "), 12000);
+}
+
 // Schwellenfelder nur für die Sportarten des Schwerpunkts (Werte bleiben erhalten, nur ausgeblendet)
 export function showThresholds(form, mainSport, all = false) {
   const sports = MAIN_SPORT_SPORTS[mainSport] || MAIN_SPORT_SPORTS.triathlon;
@@ -85,10 +129,8 @@ function collect() {
     goal_date: radio(f, "goal_mode") === "race" ? f.goal_date.value : "",
     race_type: f.race_type.value,
     week_hours: Number(f.week_hours.value),
-    weight: Number(f.weight.value) || 0, sweat_rate: Number(f.sweat_rate.value) || 0, max_hr: Number(f.max_hr.value),
-    ftp: Number(f.ftp.value), lthr_ride: Number(f.lthr_ride.value), lthr_run: Number(f.lthr_run.value),
-    lthr_row: Number(f.lthr_row.value),
-    threshold_pace: paceToSec(f.threshold_pace.value), css: paceToSec(f.css.value), row_pace: paceToSec(f.row_pace.value),
+    weight: Number(f.weight.value) || 0, sweat_rate: Number(f.sweat_rate.value) || 0,
+    ...Object.fromEntries([...NUMBER_THRESHOLDS, ...PACE_THRESHOLDS].map((k) => [k, thresholdValue(f, k)])),
     plant_based: f.plant_based.checked, garmin_profile: f.garmin_profile.checked,
     recovery_every: Number(f.recovery_every.value), cycle_start: f.cycle_start.value,
     taper_weeks: Number(f.taper_weeks.value) || 0, target_ctl: Number(f.target_ctl.value) || 0,
@@ -146,6 +188,7 @@ function fill(s) {
   hoursHistory = (s.week_hours_history || []).filter((e) => e.start < thisMonday()).map((e) => ({ ...e }));
   $("#show-all-thresholds").checked = false;
   $("#pattern-hint").hidden = true;
+  renderOrigins(f, s);
 }
 
 function renderDependent() {
@@ -270,9 +313,21 @@ function renderPattern() {
 }
 
 async function saveSettings() {
-  state.settings = await api("/api/settings", { method: "PUT", body: collect() });
+  const problem = thresholdProblem(sform);
+  if (problem) {
+    showPanel(settingsDialog, "body");
+    return toast(problem, 6000);
+  }
+  // nur Geändertes schicken: ein unveränderter Standardwert soll nicht zur „eigenen Angabe“ werden
+  const now = collect();
+  const body = Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(baseline[k])));
+  if ("week_hours" in body || "week_hours_history" in body) {  // Verlauf und aktueller Wert gehören zusammen
+    Object.assign(body, { week_hours: now.week_hours, week_hours_history: now.week_hours_history });
+  }
+  state.settings = await api("/api/settings", { method: "PUT", body });
   guard.close();
   toast("Einstellungen gespeichert");
+  showThresholdHints(state.settings.threshold_hints);
   dataChanged();
   refreshStatus();
 }
@@ -289,18 +344,21 @@ export async function refreshStatus() {
     .join("");
 }
 
+// Schwelle mit Einheit, z. B. „FTP 250 W“, „Schwellentempo Laufen 5:00/km“
+const thresholdText = (key, v) => `${meta.threshold_labels[key]} ${PACE_THRESHOLDS.includes(key)
+  ? `${secToPace(v)}${{ threshold_pace: "/km", css: "/100 m", row_pace: "/500 m" }[key]}` : `${v}${key === "ftp" ? " W" : ""}`}`;
+
+// Garmin-Profil: der neuere Wert gewinnt – Übernommenes und abweichende eigene Werte (Test, eigene Angabe) melden
 export async function refreshFromGarmin() {
-  const { changed, settings } = await api("/api/settings/garmin", { method: "POST" });
+  const { changed, kept, settings } = await api("/api/settings/garmin", { method: "POST" });
   state.settings = settings;
-  const labels = {
-    ftp: (v) => `FTP ${v} W`, lthr_run: (v) => `LTHR Laufen ${v}`, lthr_ride: (v) => `LTHR Rad ${v}`,
-    max_hr: (v) => `Max-Puls ${v}`,
-    threshold_pace: (v) => `Schwelle ${secToPace(v)}/km`,
-  };
-  const parts = Object.entries(changed).filter(([k]) => labels[k]).map(([k, v]) => labels[k](v));
-  if (parts.length) {
-    toast(`Von Garmin übernommen: ${parts.join(", ")}`, 6000);
-    dataChanged();
+  const parts = Object.entries(changed).filter(([k]) => k in meta.threshold_labels).map(([k, v]) => thresholdText(k, v));
+  const differ = (kept || []).map((d) => `${thresholdText(d.key, d.provider)} (App: ${PACE_THRESHOLDS.includes(d.key)
+    ? secToPace(d.app) : d.app}, ${d.source}${d.date ? ` vom ${fmtDate(d.date, { day: "2-digit", month: "2-digit" })}` : ""})`);
+  if (parts.length) dataChanged();
+  if (parts.length || differ.length) {
+    toast([parts.length ? `Von Garmin übernommen: ${parts.join(", ")}.` : "",
+      differ.length ? `Garmin meldet abweichend: ${differ.join(", ")} – dein Wert bleibt, er ist neuer.` : ""].join(" "), 10000);
   }
 }
 

@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from . import plan_import
+from . import plan_import, zones
 from .races import DISTANCES
 from .sync import TARGETS
 from .workouts import SPORTS
@@ -179,10 +179,16 @@ class RideZoneIn(BaseModel):
     use_own: bool = True                # Schätzungen aus der eigenen Leistungskurve einbeziehen
 
 
+def _limits(key: str):
+    lo, hi = zones.THRESHOLD_LIMITS[key]
+    return Field(ge=lo, le=hi)
+
+
 class HeartZoneIn(BaseModel):
-    max_hr: Annotated[float, Field(ge=100, le=240)] | None = None
-    lthr_run: Annotated[float, Field(ge=80, le=230)] | None = None
-    lthr_ride: Annotated[float, Field(ge=80, le=230)] | None = None
+    max_hr: Annotated[float, _limits("max_hr")] | None = None
+    lthr_run: Annotated[float, _limits("lthr_run")] | None = None
+    lthr_ride: Annotated[float, _limits("lthr_ride")] | None = None
+    lthr_row: Annotated[float, _limits("lthr_row")] | None = None
 
 
 class Vo2In(BaseModel):
@@ -211,6 +217,14 @@ class ZonesIn(BaseModel):
 class IntervalsSetupIn(BaseModel):
     api_key: str
     athlete_id: str
+
+
+class SetupEstimateIn(BaseModel):
+    """Einrichtung: Startwerte aus Alter, Geschlecht und Niveau – alles optional."""
+    birth_year: Annotated[int, Field(ge=1900, le=2100)] | None = None
+    sex: Literal["", "m", "f"] = ""
+    level: Literal[("", *zones.LEVELS)] = ""
+    weight: Annotated[float, Field(ge=25, le=250)] | None = None
 
 
 class GarminLoginIn(BaseModel):
@@ -251,21 +265,33 @@ class HoursEntry(BaseModel):
         return value
 
 
+class ThresholdMetaIn(BaseModel):
+    """Herkunft einer Schwelle; das Datum setzt der Server."""
+    model_config = ConfigDict(extra="ignore")
+    source: Literal[tuple(zones.SOURCES)]
+
+
 class SettingsIn(BaseModel):
     """Teil-Update der Einstellungen: nur mitgeschickte Felder werden gespeichert (model_dump(exclude_unset=True)).
 
     Der Vorgabewert None wird nicht geprüft und steht nur für „nicht mitgeschickt“ – ein ausdrückliches null wird
-    abgelehnt. Felder müssen zu db.DEFAULT_SETTINGS passen (Test: test_settings_model_matches_defaults)."""
+    abgelehnt, außer bei den Schwellen: dort heißt null „unbekannt“. Schwellen außerhalb der harten Grenzen
+    (zones.THRESHOLD_LIMITS) sind Tippfehler → 422. Felder müssen zu db.DEFAULT_SETTINGS passen (Test:
+    test_settings_model_matches_defaults)."""
     model_config = ConfigDict(extra="forbid")
 
-    ftp: Number = None
-    lthr_run: Number = None
-    lthr_ride: Number = None
-    max_hr: Number = None
-    threshold_pace: Number = None
-    css: Number = None
-    row_pace: Number = None
-    lthr_row: Number = None
+    ftp: Annotated[int | float, _limits("ftp")] | None = None
+    lthr_run: Annotated[int | float, _limits("lthr_run")] | None = None
+    lthr_ride: Annotated[int | float, _limits("lthr_ride")] | None = None
+    max_hr: Annotated[int | float, _limits("max_hr")] | None = None
+    threshold_pace: Annotated[int | float, _limits("threshold_pace")] | None = None
+    css: Annotated[int | float, _limits("css")] | None = None
+    row_pace: Annotated[int | float, _limits("row_pace")] | None = None
+    lthr_row: Annotated[int | float, _limits("lthr_row")] | None = None
+    threshold_meta: dict[Literal[zones.THRESHOLD_KEYS], ThresholdMetaIn] = None
+    birth_year: Annotated[int, Field(ge=0, le=2100)] = None
+    sex: Literal["", "m", "f"] = None
+    level: Literal[("", *zones.LEVELS)] = None
     main_sport: Literal["triathlon", "run", "ride", "row"] = None
     watch_platform: Literal["", "garmin", "polar", "suunto", "coros", "wahoo", "other", "none"] = None
     intervals_api_key: str = None
@@ -286,6 +312,8 @@ class SettingsIn(BaseModel):
     garmin_profile: bool = None
     garmin_profile_at: str = None
     css_garmin_seen: str = None
+    garmin_seen: dict = None
+    intervals_seen: dict = None
     target_ctl: Number = None
     weight: Number = None
     sweat_rate: Number = None

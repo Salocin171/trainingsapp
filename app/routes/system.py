@@ -1,8 +1,9 @@
 """Einstellungen, Verbindungen, Import, Analyse, Einrichtung, Autostart und Updates."""
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from .. import autostart, config, db, exercises, periodization, plan_import, services, updater
-from ..schemas import FtpTestDecisionIn, GarminLoginIn, IntervalsSetupIn, ManualActivityIn, SettingsIn, ZonesIn
+from .. import autostart, config, db, exercises, periodization, plan_import, services, updater, zones
+from ..schemas import (FtpTestDecisionIn, GarminLoginIn, IntervalsSetupIn, ManualActivityIn, SettingsIn, SetupEstimateIn,
+                       ZonesIn)
 from ..sync import TARGETS
 from ..workouts import FLAT_TSS_PER_HOUR
 
@@ -36,6 +37,15 @@ def meta():
         # Kalender-App (AppleScript) gibt es nur auf dem Mac – die Oberfläche blendet sie sonst aus
         "platform": "online" if config.ONLINE_HOST else "mac" if config.IS_MAC else "windows" if config.IS_WINDOWS else "other",
         "mac_calendar": config.IS_MAC and not config.ONLINE_HOST,
+        # Schwellen: harte Grenzen, Herkunft, Niveaus der Einrichtung, Standardwerte (Platzhalter) und das Zonenmodell
+        "threshold_limits": zones.THRESHOLD_LIMITS,
+        "threshold_labels": zones.THRESHOLD_LABELS,
+        "threshold_sources": zones.SOURCES,
+        "threshold_unconfirmed": zones.UNCONFIRMED,
+        "threshold_defaults": {k: db.DEFAULT_SETTINGS[k] for k in zones.THRESHOLD_KEYS},
+        "levels": zones.LEVELS,
+        "lthr_keys": zones.LTHR_KEY,
+        "zone_model": zones.zone_table(),
     }
 
 
@@ -43,18 +53,18 @@ def meta():
 
 @router.get("/settings")
 def get_settings():
-    return db.get_settings()
+    return services.settings_with_hints()
 
 
 @router.put("/settings")
 def put_settings(values: SettingsIn):
-    return db.save_settings(values.model_dump(exclude_unset=True))
+    return services.save_settings(values.model_dump(exclude_unset=True))
 
 
 @router.post("/settings/garmin")
 def refresh_settings_from_garmin():
     """Leistungswerte aus Garmin übernehmen (die Oberfläche ruft das bei jedem Öffnen auf)."""
-    return services.refresh_settings_from_garmin()
+    return {**services.refresh_settings_from_garmin(), "settings": services.settings_with_hints()}
 
 
 @router.get("/status")
@@ -130,6 +140,12 @@ def setup_garmin(body: GarminLoginIn):
 @router.post("/setup/intervals")
 def setup_intervals(body: IntervalsSetupIn):
     return services.setup_intervals(body.api_key, body.athlete_id)
+
+
+@router.post("/setup/estimate")
+def setup_estimate(body: SetupEstimateIn):
+    """Startwerte aus Geburtsjahr, Geschlecht und Niveau (nichts wird gespeichert)."""
+    return services.setup_estimate(body.birth_year, body.sex, body.level, body.weight)
 
 
 @router.get("/setup/autostart")
