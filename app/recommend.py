@@ -12,7 +12,7 @@ Jede Anpassung wird als Begründung mitgegeben, damit nachvollziehbar bleibt, wa
 """
 from datetime import date, timedelta
 
-from . import periodization, races as race_rules, templates
+from . import periodization, races as race_rules, templates, zones
 from .load import form_label, step_load
 from .workouts import estimate_tss
 
@@ -100,6 +100,15 @@ def _activity_if(a: dict) -> float:
     return (a["tss"] / (hours * 100)) ** 0.5 if hours and a.get("tss") else 0.0
 
 
+def _activity_hard(a: dict) -> bool:
+    """Hart nach denselben Grenzen wie Pläne (Zonen bzw. IF, zones.activity_level); ohne Zonen und IF grob über den
+    TSS je Stunde wie ein IF ab der Hart-Grenze des Rads (88 %)."""
+    m = a.get("metrics") or {}
+    if m.get("hr_zones") or m.get("if"):
+        return zones.activity_level(a.get("sport"), m)[1]
+    return _activity_if(a) >= zones.ZONE_MODEL["ride"]["hard"] / 100
+
+
 def _downgrade(kind: str) -> str:
     return "recovery" if kind in ("endurance", "recovery", "openers") else "endurance"
 
@@ -144,22 +153,24 @@ def analyze(series: list[dict], activities: list[dict], wellness: dict, settings
 
     recent = [a for a in activities if a["date"] >= (today - timedelta(days=28)).isoformat()
               and a["sport"] in ENDURANCE]
-    # 80/20 nach Einheiten (Session-Goal), dazu die Zeit in Z3–5 (Zonen, sonst grob über die Intensität) zur Info
-    zones = [(a.get("metrics") or {}).get("hr_zones") for a in recent]
-    zone_time = [sum(z) for z in zones if z]
+    # 80/20 nach Einheiten (Session-Goal), dazu die Zeit in Z4–5 (hart, wie überall) und Z3 (Zonen, sonst grob über die
+    # Intensität) zur Info
+    zone_lists = [zones.five(z) for a in recent if (z := (a.get("metrics") or {}).get("hr_zones"))]
+    zone_time = [sum(z) for z in zone_lists]
     if sum(zone_time) > 3600 * 4:
         total_time = sum(zone_time)
-        hard_time = sum(sum(z[2:]) for z in zones if z)
+        hard_time, mid_time = sum(z[3] + z[4] for z in zone_lists), sum(z[2] for z in zone_lists)
         basis = "Zonen"
     else:
         total_time = sum(a["duration"] or 0 for a in recent)
-        hard_time = sum(a["duration"] or 0 for a in recent if _activity_if(a) >= 0.85)
+        hard_time, mid_time = sum(a["duration"] or 0 for a in recent if _activity_hard(a)), None
         basis = "geschätzt"
     if total_time > 3600 * 4:
         hard_count = sum(a.get("id") in hard_ids for a in recent)
         share = round(hard_count / len(recent) * 100)
+        mid = f", {round(mid_time / total_time * 100)} % in Z3" if mid_time is not None else ""
         text = (f"{hard_count} von {len(recent)} Ausdauereinheiten hart ({share} %), nach Zeit "
-                f"{round(hard_time / total_time * 100)} % in Z3–5 (28 Tage, {basis})")
+                f"{round(hard_time / total_time * 100)} % in Z4–5{mid} (28 Tage, {basis})")
         if share > 35:  # 3 Intervalltage je Belastungswoche (mit Entlastung ~30 %) sind noch kein Alarm
             warnings.append(f"Viele harte Einheiten: {text}. Richtwert etwa 20 % der Einheiten.")
         else:
@@ -235,7 +246,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
     # Harte Einheiten je Sport (erledigt oder geplant) – Abstand gilt in beide Richtungen
     hard_dates: dict[str, set[date]] = {}
     for a in activities:
-        if _activity_if(a) >= 0.85:
+        if _activity_hard(a):
             hard_dates.setdefault(a["sport"], set()).add(date.fromisoformat(a["date"]))
     hard_planned = {(w["date"], w.get("sport")) for w in planned if templates.is_hard_workout(w)}
     for d, sport in hard_planned:
@@ -368,7 +379,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
                         minutes *= 0.7 + 0.2 * (days - rest) / max(1, recovery - rest)
                     reasons.append(f"Erholung nach {race_name} (Tag {days}/{recovery})")
 
-            workout = templates.build(kind, sport, round(minutes or 0))
+            workout = templates.build(kind, sport, round(minutes or 0), settings)
             heat = False
             if (info["heat"] and sport in ("ride", "run") and kind in ("endurance", "recovery")
                     and heat_used.get(info["week_start"], 0) < info["heat_sessions"]):
@@ -396,7 +407,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
             # Koppellauf nach langer Radeinheit, wenn an dem Tag kein Lauf vorgesehen ist
             if (triathlon and sport == "ride" and kind in ("long", "race_pace") and block in BRICK_MINUTES
                     and not any(s["sport"] == "run" for s in slots) and "run" not in taken_by_day.get(iso, [])):
-                brick = {**templates.build("brick", "run", BRICK_MINUTES[block]), "date": iso}
+                brick = {**templates.build("brick", "run", BRICK_MINUTES[block], settings), "date": iso}
                 brick_tss = estimate_tss(brick)
                 day_tss += brick_tss
                 suggestions.append({**base, "kind": "brick", "sport": "run", "heat": False, "workout": brick,

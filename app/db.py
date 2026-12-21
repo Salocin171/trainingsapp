@@ -386,23 +386,41 @@ def list_activities(start: str, end: str) -> list[dict]:
 
 def _own_hr_zones(activities: list[dict]) -> list[dict]:
     """Zonen nach den eigenen Schwellen statt der Zonen der Uhr: Rad/Laufen/Rudern nach Puls (LTHR, Zonenmodell der
-    Sportart), Schwimmen nach Runden-Tempo (CSS). Nur für Einheiten, deren Verlauf schon geladen ist (Zwischenspeicher
-    stream:<id>, siehe services.fill_stream_stats)."""
+    Sportart), Schwimmen nach Runden-Tempo (CSS). Dazu Zonen nach Watt bzw. Tempo, der Abgleich Watt/Tempo gegen Puls
+    (zones.zone_agreement) und die Puls-Drift. Alles aus der gespeicherten Zusammenfassung des Verlaufs (stream:<id>,
+    siehe services.fill_stream_stats) mit den aktuellen Schwellen – neue Schwellen gelten sofort, auch rückwirkend.
+    Zonen der Uhr bzw. von intervals.icu nur, wenn es keinen Verlauf gibt (zones_source = "device"), auf 5 Zonen gebracht."""
+    from .analysis import EF_MAX_TEMP, INDOOR_WORDS, _brick_check
     from .workouts import lthr_for
-    from .zones import LTHR_KEY, hr_zone_seconds, swim_zone_seconds
+    from .zones import (LTHR_KEY, five, hr_zone_seconds, signal_level_seconds, signal_zone_seconds, swim_zone_seconds,
+                        zone_agreement)
 
     if not activities:
         return activities
     stats = cache_entries("stream:")
     settings = get_settings()
+    after_ride = _brick_check(activities)
     for a in activities:
+        m, sport = a["metrics"], a["sport"]
         entry = stats.get(f"stream:{a['id']}") or {}
         hist = entry.get("hr")
-        lthr = lthr_for(a["sport"], settings) if a["sport"] in LTHR_KEY else None
-        if a["sport"] == "swim" and entry.get("swim") and settings.get("css"):
-            a["metrics"]["hr_zones"] = swim_zone_seconds(entry["swim"], float(settings["css"]))
+        lthr = lthr_for(sport, settings) if sport in LTHR_KEY else None
+        if m.get("hr_zones"):
+            m["hr_zones"], m["zones_source"] = five(m["hr_zones"]), "device"
+        if sport == "swim" and entry.get("swim") and settings.get("css"):
+            m["hr_zones"], m["zones_source"] = swim_zone_seconds(entry["swim"], float(settings["css"])), "pace"
         elif hist and lthr:
-            a["metrics"]["hr_zones"] = hr_zone_seconds(hist, float(lthr), a["sport"])
+            m["hr_zones"], m["zones_source"] = hr_zone_seconds(hist, float(lthr), sport), "own"
+        if entry.get("signal"):
+            m["signal_zones"] = signal_zone_seconds(sport, entry["signal"], settings)
+            m["signal_levels"] = signal_level_seconds(sport, entry["signal"], settings)
+        if entry.get("decoupling") is not None:
+            m["decoupling"] = entry["decoupling"]
+        if entry.get("minutes"):
+            indoor = bool(m.get("indoor")) or any(w in (a.get("name") or "").lower() for w in INDOOR_WORDS)
+            context = {"heat": not indoor and (m.get("temp") or 0) > EF_MAX_TEMP, "indoor": indoor,
+                       "brick": sport == "run" and after_ride(a)}
+            m["zone_check"] = zone_agreement(sport, entry["minutes"], settings, context)
     return activities
 
 

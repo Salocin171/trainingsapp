@@ -108,11 +108,14 @@ function stats(s) {
   return `<div class="ws-stats">
     <div class="ws-tile"><span class="label">Gesamt</span><b>${fmtMin(t.seconds)}</b>
       <span class="sub">${t.tss} TSS${t.done_tss ? ` · ${t.done_tss} erledigt` : ""} · ${t.rest_days} Ruhetag${t.rest_days === 1 ? "" : "e"}</span></div>
-    <div class="ws-tile" title="Zeit in Zone 1–2 / 3 / 4–5 (Schwimmen, Rad, Laufen): erledigt aus Puls bzw. Schwimmtempo, geplant aus den Schritten">
+    <div class="ws-tile" title="Zeit in Zone 1–2 / 3 / 4–5 (Zonenmodell): erledigt aus Puls bzw. Schwimmtempo, geplant aus den Schritten – beides mit denselben Grenzen">
       <span class="label">Intensität</span>${mix}</div>
     <div class="ws-tile" title="Harte von allen Ausdauereinheiten (80/20 meint meist: höchstens etwa jede fünfte Einheit hart)">
       <span class="label">Harte Einheiten</span><b>${hard.length}${t.endurance_sessions ? ` von ${t.endurance_sessions} · ${pct(hard.length, t.endurance_sessions)} %` : ""}</b>
       <span class="sub list">${hard.map((h) => `${WEEKDAY(h.date)} ${escapeHtml(h.name.replace(/^\d{1,2}:\d{2}\s*·\s*/, ""))}`).join(" · ") || "keine"}</span></div>
+    ${s.pulse_notes?.length ? `<div class="ws-tile" title="Einheiten, in denen der Puls nicht zu Watt bzw. Tempo passte (gleichmäßige Abschnitte nach dem Einwärmen)">
+      <span class="label">Puls passt nicht</span><b>${s.pulse_notes.length}</b>
+      <span class="sub list">${s.pulse_notes.map((p) => `${WEEKDAY(p.date)} ${escapeHtml(p.name)}: ${escapeHtml(p.pulse)}`).join(" · ")}</span></div>` : ""}
     ${load ? `<div class="ws-tile" title="Fitness (CTL), Ermüdung (ATL) und Form (TSB) nach Sonntag – mit den geplanten Workouts">
       <span class="label">Ende der Woche</span><b>Form ${load.tsb > 0 ? "+" : ""}${load.tsb}</b>
       <span class="sub">${escapeHtml(load.form)} · Fitness ${load.ctl} · Ermüdung ${load.atl}</span></div>` : ""}

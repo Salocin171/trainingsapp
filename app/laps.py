@@ -16,6 +16,7 @@ TARGET_TOLERANCE = 0.02  # 2 % Spielraum, bevor ein Abschnitt als „außerhalb�
 RATED_KINDS = ("interval", "steady")  # Pausen, Ein- und Auslaufen dürfen lockerer sein – dort keine Bewertung
 STEP_COVERAGE = 0.8  # so viel der Zeit müssen Runden mit Workout-Schritt abdecken (sonst lief das Workout nicht mit)
 PLAN_CUT_SPORTS = ("ride",)  # Rolle: Workouts laufen exakt nach Zeit; Laufen/Schwimmen weichen davon ab
+HR_RATE_SECONDS = 180  # kürzere Abschnitte nicht nach Puls bewerten – der Puls hinkt 2–3 min hinterher
 
 
 def fit_steps(steps: list[dict]) -> list[dict | None]:
@@ -60,14 +61,24 @@ def target_range(step: dict | None, workout: dict, settings: dict) -> dict | Non
 
 
 def _value_for(segment: dict, kind: str):
-    return {"power": segment.get("power"), "hr": segment.get("hr"), "pace": segment.get("speed")}.get(kind)
+    """Messwert zum Zieltyp; Tempo steigungsbereinigt (GAP), falls vorhanden – bergauf sonst immer „zu langsam“."""
+    return {"power": segment.get("power"), "hr": segment.get("hr"),
+            "pace": segment.get("gap") or segment.get("speed")}.get(kind)
 
 
 def in_target(segment: dict, target: dict | None) -> bool | None:
     value = _value_for(segment, target["type"]) if target else None
-    if not value:
+    if not value or (target["type"] == "hr" and (segment.get("duration") or 0) < HR_RATE_SECONDS):
         return None
     return target["low"] * (1 - TARGET_TOLERANCE) <= value <= target["high"] * (1 + TARGET_TOLERANCE)
+
+
+def hr_check(segment: dict, sport: str, settings: dict) -> dict | None:
+    """Puls des Abschnitts gegen die Watt- bzw. Tempozone – auch wenn der Puls nicht das Ziel ist."""
+    if (segment.get("duration") or 0) < HR_RATE_SECONDS or segment.get("kind") == "rest":
+        return None
+    value = segment.get("power") if sport == "ride" else segment.get("gap") or segment.get("speed")
+    return zones.section_check(sport, value, segment.get("hr"), settings)
 
 
 def _weighted(parts: list[dict], key: str) -> float | None:
@@ -201,6 +212,8 @@ def build(activity: dict, laps: list[dict], stream: dict | None, workout: dict |
             s["target"] = target_range(planned, workout, settings)
             if s.get("kind") in RATED_KINDS:
                 s["in_target"] = in_target(s, s["target"])
+        if (check := hr_check(s, sport, settings)):
+            s["hr_check"] = check
         s.pop("step", None)
     if source == "laps" and sport == "swim":
         _group_swim_sets(segments)

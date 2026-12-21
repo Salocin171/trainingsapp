@@ -420,6 +420,29 @@ def level(sport: str, pct: float, target: str = "pace") -> str:
     return "hard" if value >= m["hard"] else "moderate" if value >= m["moderate"] else "easy"
 
 
+HARD_MIN_SECONDS = 600  # so viel Zeit über der Hart-Grenze (ohne Ein-/Ausfahren, Pausen) macht eine Einheit hart
+EASY_SHARE = 0.8        # erledigte Einheit locker, wenn so viel der Zeit in Z1–2 liegt
+
+
+def five(zone_seconds) -> list:
+    """Zonenzeiten auf Z1–Z5: mehr Zonen (intervals.icu nach Friel: Z1–Z4, Z5a–c) ab Z5 zusammengefasst, weniger
+    mit 0 aufgefüllt – nie einfach abschneiden."""
+    z = [s or 0 for s in zone_seconds or []]
+    return z[:4] + [sum(z[4:])] if len(z) > 5 else z + [0] * (5 - len(z))
+
+
+def activity_level(sport: str, metrics: dict) -> tuple[bool, bool]:
+    """(locker?, hart?) einer erledigten Einheit – dieselben Grenzen wie für Pläne: Intensitätsfaktor (Rad, NP/FTP)
+    über ZONE_MODEL, Pulszonen (eigene, aus dem Zonenmodell): hart ab HARD_MIN_SECONDS in Z4–5, locker bei mindestens
+    80 % in Z1–2. Ohne IF und Zonen lässt sich nichts sagen."""
+    m = metrics or {}
+    by_if = level("ride", m["if"] * 100, "power") if sport == "ride" and m.get("if") else None
+    zs = five(m.get("hr_zones")) if m.get("hr_zones") and sum(m["hr_zones"]) else None
+    hard = by_if == "hard" or bool(zs and zs[3] + zs[4] >= HARD_MIN_SECONDS)
+    easy = not hard and (by_if == "easy" if by_if else bool(zs and (zs[0] + zs[1]) >= EASY_SHARE * sum(zs)))
+    return easy, hard
+
+
 def intensity(sport: str, pct: float, target: str = "pace") -> float:
     """Intensitätsfaktor eines Ziels für den TSS: Anteil der Schwellenleistung (Rad, Rudern über v³) bzw. der
     Schwellengeschwindigkeit (Laufen, Schwimmen); Pulsziele über die Pulsspalte des Modells."""
@@ -430,6 +453,51 @@ def intensity(sport: str, pct: float, target: str = "pace") -> float:
 # geplanten TSS – aus den Testformeln der App: 20 min ≈ FTP / 0,95, beste Minute ≈ FTP / 0,75 (Rampentest); 3 und 12 min
 # dazwischen, angelehnt an Coggans Stufen (VO2max 106–120 %, anaerob 121–150 %) – eigene Zuordnung.
 ALL_OUT = ((60, 133), (180, 120), (720, 110), (1200, 105))
+
+
+# Wettkampftempo je Wettkampfart (Vorlage „Wettkampftempo“, Koppellauf) statt fest für die Langdistanz:
+#   Laufen    Daniels: Prognose für die Strecke aus dem VDOT der eigenen Schwelle, ± 2,5 % (Zeiten schwanken).
+#   Triathlon-Laufen dieselbe Strecke × 0,92 – eigene Annahme für die Vorermüdung (die alte Langdistanz-Vorgabe der App,
+#             82–87 %, liegt bei ≈ 0,9 der Marathonprognose).
+#   Rudern    Paul's Law: Split der Strecke aus dem Schwellensplit (+5 s je Verdopplung der Strecke), ± 1,5 %.
+#   Rad       nach Renndauer in % FTP: Zeitfahren ≈ 1 h = FTP. Triathlon unterhalb der Profiwerte nach Friel (IF Sprint
+#             > 1,00, Olympisch 1,00, 70.3 0,90, Ironman 0,80; zitiert bei tri247) – für Altersklassen 8–12 Punkte
+#             darunter, Mitteldistanz nahe Allen/Coggan (0,83–0,87). Radmarathon eigene Annahme.
+#   Schwimmen CSS ≈ Tempo über 1500 m (Swim Smooth), längere Strecken etwas langsamer – eigene Abstufung.
+RACE_RUN_METERS = {"run_5k": 5000, "run_10k": 10000, "run_half": 21097.5, "run_marathon": 42195, "tri_sprint": 5000,
+                   "tri_olympic": 10000, "half": 21097.5, "ironman": 42195}
+TRI_RUN_FACTOR = 0.92
+RACE_ROW_METERS = {"row_2k": 2000, "row_long": 6000}
+RACE_RIDE = {"ride": (95, 100), "ride_granfondo": (65, 75), "tri_sprint": (88, 95), "tri_olympic": (83, 90),
+             "half": (78, 85), "ironman": (68, 76)}
+RACE_SWIM = {"tri_sprint": (99, 103), "tri_olympic": (97, 100), "half": (95, 99), "ironman": (93, 97)}
+
+
+def race_range(sport: str, race_type: str | None, s: dict | None = None) -> tuple[float, float] | None:
+    """Wettkampftempo in % (FTP, Schwellengeschwindigkeit bzw. CSS-Geschwindigkeit) für die Wettkampfart, None = keine
+    passende Strecke (dann gilt der Bereich der Vorlage)."""
+    r = resolve(s or {}) if s else {}
+    if sport == "run" and race_type in RACE_RUN_METERS:
+        pace = r.get("threshold_pace") or 300  # nur für die leichte Abhängigkeit vom Niveau
+        lo, hi = 20.0, 90.0
+        for _ in range(40):  # VDOT dieser Schwelle
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if threshold_pace_for_vdot(mid) > pace else (lo, mid)
+        meters = RACE_RUN_METERS[race_type]
+        ratio = threshold_pace_for_vdot(lo) / (predict_seconds(lo, meters) / meters * 1000)
+        ratio *= TRI_RUN_FACTOR if race_type.startswith(("tri_", "half", "ironman")) else 1
+        return round(ratio * 97.5), round(ratio * 102.5)
+    if sport == "row" and race_type in RACE_ROW_METERS:
+        split = r.get("row_pace") or 135
+        d60 = THRESHOLD_MINUTES * 60 / split * 500
+        race_split = split - 5 * log10(d60 / RACE_ROW_METERS[race_type]) / log10(2)
+        ratio = split / race_split
+        return round(ratio * 98.5), round(ratio * 101.5)
+    if sport == "ride":
+        return RACE_RIDE.get(race_type)
+    if sport == "swim":
+        return RACE_SWIM.get(race_type)
+    return None
 
 
 def all_out_pct(seconds: float) -> float:
@@ -700,8 +768,8 @@ def absolute_target(sport: str, target: str, low: float, high: float, s: dict) -
         return None
     r = s if "estimated" in s else resolve(s)
     target = target if target in ("power", "hr") else "pace"
-    if target == "power" and sport not in ("ride", "row"):
-        target = "pace"  # Laufen mit Wattziel gibt es nicht (eigene Laufleistung kennt die App nicht)
+    if target == "power" and sport != "ride":
+        target = "pace"  # Watt nur auf dem Rad (Lauf- und Ruderleistung kennt die App nicht)
     key = "ftp" if target == "power" else LTHR_KEY.get(sport, "lthr_run") if target == "hr" else \
         PACE_KEY.get(sport, PACE_KEY["run"])[0]
     base = r.get(key)
@@ -721,22 +789,98 @@ def absolute_target(sport: str, target: str, low: float, high: float, s: dict) -
             "estimated": key in r.get("estimated", []), **({"converted": True} if converted else {})}
 
 
+# Über mehrere Wochen: passt der Puls in der Grundlage dauerhaft nicht zu Watt/Tempo, stimmt vermutlich eine Schwelle
+# nicht. Eigene Festlegung: mindestens 4 Einheiten über mindestens 2 Wochen, 3 von 4 in dieselbe Richtung.
+TREND_DAYS, TREND_MIN_SESSIONS, TREND_MIN_SPAN, TREND_SHARE = 42, 4, 14, 0.75
+THRESHOLD_OF = {"ride": "ftp", "run": "threshold_pace", "row": "row_pace"}
+
+
+def _older(meta: dict, a: str, b: str) -> str | None:
+    """Welcher der beiden Werte ist eher falsch? Nicht gemessene zuerst, sonst der ältere; None = gleich gut belegt."""
+    ma, mb = meta.get(a) or {"source": "standard"}, meta.get(b) or {"source": "standard"}
+    ua, ub = ma["source"] in UNCONFIRMED, mb["source"] in UNCONFIRMED
+    if ua != ub:
+        return a if ua else b
+    if ma.get("date") != mb.get("date") and ma.get("date") and mb.get("date"):
+        return a if ma["date"] < mb["date"] else b
+    return None
+
+
+def threshold_trend(sport: str, checks: list[dict], s: dict) -> dict | None:
+    """checks: zone_agreement-Ergebnisse lockerer Einheiten (erwartete Zone ≤ 2) mit "date", ohne Einheiten mit Wärme,
+    Rolle oder Koppellauf. → {"direction", "suspect", "text", "sessions", "bpm", "suggest"} | None (passt oder zu wenig)."""
+    checks = [c for c in checks if c and c["expected"] <= 2 and not c.get("confounded")]
+    if len(checks) < TREND_MIN_SESSIONS:
+        return None
+    span = (date.fromisoformat(max(c["date"] for c in checks)) - date.fromisoformat(min(c["date"] for c in checks))).days
+    high = [c for c in checks if c["diff"] > HR_TOLERANCE and not c.get("drifted")]
+    low = [c for c in checks if c["diff"] < -HR_TOLERANCE]
+    side = high if len(high) >= TREND_SHARE * len(checks) else low if len(low) >= TREND_SHARE * len(checks) else None
+    if span < TREND_MIN_SPAN or not side:
+        return None
+    r, meta = resolve(s), s.get("threshold_meta") or {}
+    lthr_key, thr_key = LTHR_KEY[sport], THRESHOLD_OF[sport]
+    signal_pct_ = sum(c["signal_pct"] for c in side) / len(side)
+    hr_pct = sum(c["hr_pct"] for c in side) / len(side)
+    expected_hr = hr_for_signal(sport, signal_pct_)
+    implied = signal_for_hr(sport, hr_pct)  # Signal, zu dem der gemessene Puls passen würde
+    ratio = signal_pct_ / implied if implied > 0 else 1  # > 1: Schwelle wirkt zu hoch angesetzt
+    if sport == "row":
+        ratio **= 1 / 3  # Leistung → Tempo
+    thr, lthr = r.get(thr_key), r.get(lthr_key)
+    new_thr = (thr * ratio if thr_key == "ftp" else thr / ratio) if thr else None
+    new_lthr = lthr * hr_pct / expected_hr if lthr else None
+    up = side is high
+    suspect = _older(meta, thr_key, lthr_key) or "both"
+    bpm_diff = round(sum(c["bpm"] for c in side) / len(side))
+    word = {"ftp": "FTP", "threshold_pace": "Schwellentempo", "row_pace": "Ruder-Schwelle"}[thr_key]
+    thr_text = (f"{word} vermutlich zu {'hoch' if up else 'niedrig'} angesetzt (eher ≈ "
+                f"{fmt_threshold(thr_key, round(new_thr))} statt {fmt_threshold(thr_key, thr)})") if new_thr else ""
+    lthr_text = (f"LTHR vermutlich zu {'niedrig' if up else 'hoch'} (eher ≈ {round(new_lthr)} statt {lthr:g} bpm)"
+                 if new_lthr else "")
+    first, second = (thr_text, lthr_text) if suspect in (thr_key, "both") else (lthr_text, thr_text)
+    label = {"ride": "Rad", "run": "Laufen", "row": "Rudern"}[sport]
+    test = {"ftp": "FTP-Test", "threshold_pace": "30-min-Lauf", "row_pace": "2000-m-Test"}[thr_key]
+    text = (f"{label}: In {len(side)} von {len(checks)} lockeren Einheiten der letzten Wochen lag der Puls im Schnitt "
+            f"{abs(bpm_diff)} bpm {'über' if up else 'unter'} dem, was zu deinen {'Watt' if sport == 'ride' else 'Tempi'} "
+            f"passt. {first}" + (f" – oder {second}" if second else "") + "."
+            + (f" {test} einplanen." if suspect != lthr_key else " LTHR mit einem 30-min-Test prüfen."))
+    return {"direction": "high" if up else "low", "suspect": suspect, "text": text, "sessions": len(side),
+            "bpm": bpm_diff, "suggest": {thr_key: round(new_thr) if new_thr else None,
+                                          lthr_key: round(new_lthr) if new_lthr else None}}
+
+
 # --- Eigene Pulszonen und FTP-Tests aus dem Verlauf einer Einheit ---------------------------------------------------
 
 POWER_BESTS = (60, 180, 720, 1200)  # Sekunden: was die FTP-Tests brauchen
 MAX_GAP = 30  # s – Garmin liefert höchstens 2000 Punkte; größere Lücken sind keine Bewegungszeit
 
 
-def stream_stats(stream: dict | None) -> dict:
-    """Verlauf → {"hr": {bpm: Sekunden}, "power": {Sekunden: beste Ø Watt}}. Klein genug zum Speichern; aus "hr"
-    rechnet die App die Pulszonen mit der jeweils aktuellen LTHR (hr_zone_seconds)."""
-    t = (stream or {}).get("t") or []
+SIGNAL_STEP = {"power": 5, "gap": 0.05, "speed": 0.05}  # Histogramm in 5 W bzw. 0,05 m/s (≈ 1,5 % der Schwelle)
+STATS_VERSION = 2  # ältere Zusammenfassungen ohne Watt-/Tempo-Histogramm werden nachgeladen
+
+
+def signal_kind(sport: str, stream: dict) -> str | None:
+    """Messgröße für Watt- bzw. Tempozonen: Rad Leistung, Laufen steigungsbereinigtes Tempo (sonst Tempo), Rudern Tempo."""
+    if sport == "ride":
+        return "power" if stream.get("power") else None
+    if sport == "run":
+        return "gap" if stream.get("gap") else "speed" if stream.get("speed") else None
+    return "speed" if sport == "row" and stream.get("speed") else None
+
+
+def stream_stats(stream: dict | None, sport: str = "") -> dict:
+    """Verlauf → kleine, schwellenunabhängige Zusammenfassung (neue Schwellen gelten so auch rückwirkend):
+    "hr" {bpm: Sekunden}, "power" {Sekunden: beste Ø Watt}, "signal" {Watt bzw. m/s: Sekunden} mit "signal_kind",
+    "minutes" [[Ø Watt bzw. m/s, Ø Puls], …] je voller Minute Bewegung (für den Abgleich Watt/Tempo gegen Puls)."""
+    stream = stream or {}
+    t = stream.get("t") or []
     gaps = [max(0, min(round(t[i + 1]) - round(t[i]), MAX_GAP)) for i in range(len(t) - 1)] + [0]
     hist: dict[str, int] = {}
-    for value, n in zip((stream or {}).get("hr") or [], gaps):
+    for value, n in zip(stream.get("hr") or [], gaps):
         if value and n:
             hist[str(round(value))] = hist.get(str(round(value)), 0) + n
-    per_second = [w or 0 for w, n in zip((stream or {}).get("power") or [], gaps) for _ in range(n)]
+    per_second = [w or 0 for w, n in zip(stream.get("power") or [], gaps) for _ in range(n)]
     bests = {}
     for d in POWER_BESTS:
         if len(per_second) >= d and any(per_second):
@@ -745,7 +889,134 @@ def stream_stats(stream: dict | None) -> dict:
                 total += per_second[i] - per_second[i - d]
                 best = max(best, total)
             bests[str(d)] = round(best / d)
-    return {"hr": hist, "power": bests}
+    out = {"hr": hist, "power": bests, "version": STATS_VERSION}
+    kind = signal_kind(sport, stream)
+    if not kind:
+        return out
+    step, values, hrs = SIGNAL_STEP[kind], stream[kind], stream.get("hr") or []
+    signal: dict[str, int] = {}
+    minutes, block = [], [0, 0.0, 0.0, 0]  # Sekunden, Signal·s, Puls·s, Sekunden ohne Bewegung (0 W / Stehen)
+    for i, n in enumerate(gaps):
+        value = values[i] if i < len(values) else None
+        if not n or value is None:
+            continue
+        key = f"{round(value / step) * step:g}"
+        signal[key] = signal.get(key, 0) + n
+        h = hrs[i] if i < len(hrs) else None
+        if h:
+            block[0] += n
+            block[1] += value * n
+            block[2] += h * n
+            block[3] += n if value <= (0 if kind == "power" else 1.0) else 0
+        if block[0] >= 60:
+            if block[3] <= 0.3 * block[0]:  # Rollen ohne Treten, Ampel, Gehpause: Puls passt nicht zum Signal
+                minutes.append([round(block[1] / block[0], 2), round(block[2] / block[0])])
+            else:
+                minutes.append([0, round(block[2] / block[0])])
+            block = [0, 0.0, 0.0, 0]
+    return {**out, "signal": signal, "signal_kind": kind, "minutes": minutes}
+
+
+def signal_base(sport: str, s: dict) -> float | None:
+    """Schwelle in der Einheit des Signals: FTP (W) bzw. Schwellengeschwindigkeit (m/s)."""
+    r = s if "estimated" in s else resolve(s)
+    if sport == "ride":
+        return r.get("ftp")
+    key, meters = PACE_KEY.get(sport, (None, 0))
+    return meters / r[key] if key and r.get(key) else None
+
+
+def signal_pct(sport: str, value: float, base: float) -> float:
+    """Signal in % im Maß des Modells (Rudern: Leistung ~ Tempo³)."""
+    pct = 100 * value / base
+    return 100 * (pct / 100) ** 3 if sport == "row" else pct
+
+
+def signal_zone_seconds(sport: str, hist: dict, s: dict) -> list[int] | None:
+    """Sekunden in Zone 1–5 nach Watt bzw. Tempo (Histogramm aus stream_stats) mit den aktuellen Schwellen."""
+    base = signal_base(sport, s)
+    if not hist or not base or sport not in ("ride", "run", "row"):
+        return None
+    zs = [0] * 5
+    for value, seconds in hist.items():
+        zs[zone_of(sport, signal_pct(sport, float(value), base), "power") - 1] += seconds
+    return zs
+
+
+def signal_level_seconds(sport: str, hist: dict, s: dict) -> dict | None:
+    """Sekunden locker/mittel/hart nach Watt bzw. Tempo – dieselben Grenzen wie für geplante Schritte (level)."""
+    base = signal_base(sport, s)
+    if not hist or not base or sport not in ("ride", "run", "row"):
+        return None
+    out = {"easy": 0, "moderate": 0, "hard": 0}
+    for value, seconds in hist.items():
+        out[level(sport, signal_pct(sport, float(value), base), "power")] += seconds
+    return out
+
+
+# Abgleich Watt/Tempo gegen Puls (eigene Festlegungen, keine Studie):
+WARMUP_MINUTES = 10      # der Puls hängt am Anfang hinterher (wie analysis.EF_DRIFT_SKIP)
+STEADY_TOLERANCE = 0.10  # Minute zählt nur, wenn die Nachbarminuten höchstens 10 % abweichen (kein Intervallwechsel)
+MIN_STEADY_MINUTES = 10
+HR_TOLERANCE = 5         # % LTHR (≈ 8 bpm) Abweichung vom erwarteten Puls, die noch passt – etwa eine halbe Zone
+DRIFT_LIMIT = 5          # % LTHR mehr in der zweiten Hälfte = Puls-Drift (vgl. Friel: 5 % Entkopplung)
+
+
+def section_check(sport: str, value: float, hr: float, s: dict) -> dict | None:
+    """Ein Abschnitt (Runde, Schritt): erwartete Pulszone aus Ø Watt bzw. Ø Tempo gegen die gemessene → {"expected",
+    "measured", "fits"}. Für kurze Abschnitte nicht aufrufen – der Puls kommt in 2–3 min nicht hinterher."""
+    r = resolve(s)
+    lthr, base = r.get(LTHR_KEY.get(sport, "")), signal_base(sport, r)
+    if sport not in ("ride", "run", "row") or not lthr or not base or not value or not hr:
+        return None
+    pct, hr_pct = signal_pct(sport, value, base), 100 * hr / lthr
+    measured = 1 + sum(hr_pct >= low for low in ZONE_MODEL[sport]["hr"])
+    return {"expected": zone_of(sport, pct, "power"), "measured": measured,
+            "fits": abs(hr_pct - hr_for_signal(sport, pct)) <= HR_TOLERANCE}
+
+
+def zone_agreement(sport: str, minutes: list, s: dict, context: dict | None = None) -> dict | None:
+    """Passen Watt bzw. Tempo und Puls in einer Einheit zusammen? Erwarteter Puls aus dem Signal über das Zonenmodell
+    (hr_for_signal) gegen den gemessenen. Nur gleichmäßige Minuten nach dem Einwärmen: kurze Intervalle und der Beginn
+    jedes Abschnitts zählen nicht, dort hinkt der Puls hinterher. Steigt die Abweichung nur in der zweiten Hälfte, ist
+    es Puls-Drift, keine falsche Zone. context: {"heat", "indoor", "brick"} – Gründe für höheren Puls.
+    → {"expected", "measured" (häufigste Zone), "fits", "diff" (Ø % LTHR), "bpm", "drift", "minutes", "text"} | None"""
+    r = resolve(s)
+    lthr, base = r.get(LTHR_KEY.get(sport, "")), signal_base(sport, r)
+    if sport not in ("ride", "run", "row") or not lthr or not base or not minutes:
+        return None
+    usable = minutes[WARMUP_MINUTES:]
+    steady = [m for i, m in enumerate(usable) if 0 < i < len(usable) - 1 and m[0] > 0
+              and all(abs(usable[j][0] - m[0]) <= STEADY_TOLERANCE * m[0] for j in (i - 1, i + 1))]
+    if len(steady) < MIN_STEADY_MINUTES:
+        return None
+    rows = [(signal_pct(sport, v, base), 100 * h / lthr) for v, h in steady]
+    diffs = [h - hr_for_signal(sport, p) for p, h in rows]
+    half = len(diffs) // 2
+    first, second, mean = sum(diffs[:half]) / half, sum(diffs[half:]) / (len(diffs) - half), sum(diffs) / len(diffs)
+    hr_lows = ZONE_MODEL[_basis(sport, "hr")]["hr"]
+    expected = max(range(1, 6), key=lambda z: sum(zone_of(sport, p, "power") == z for p, _ in rows))
+    measured = max(range(1, 6), key=lambda z: sum(1 + sum(h >= low for low in hr_lows) == z for _, h in rows))
+    drift = second - first > DRIFT_LIMIT and abs(first) <= HR_TOLERANCE
+    fits = abs(mean) <= HR_TOLERANCE or drift
+    bpm_diff = round(mean * lthr / 100)
+    reasons = [text for key, text in (("heat", "Wärme"), ("indoor", "Rolle/Laufband ohne Fahrtwind"),
+                                      ("brick", "direkt nach dem Rad")) if (context or {}).get(key)]
+    signal_word = "Watt" if sport == "ride" else "Tempo"
+    if drift:
+        text = (f"Passt am Anfang, später Puls-Drift (+{second - first:.0f} % LTHR in der zweiten Hälfte) – Ermüdung, "
+                "Wärme oder zu wenig getrunken, keine falsche Zone.")
+    elif fits:
+        text = f"Puls passt zu {signal_word} (Zone {measured}, erwartet {expected})."
+    else:
+        direction = "höher" if mean > 0 else "niedriger"
+        zone = f"Zone {measured} statt {expected}, " if measured != expected else ""
+        text = (f"Puls {direction} als bei diesen {signal_word} erwartet ({zone}Ø {bpm_diff:+d} bpm)"
+                + (f" – vermutlich wegen {', '.join(reasons)}." if mean > 0 and reasons else "."))
+    return {"expected": expected, "measured": measured, "fits": fits, "diff": round(mean, 1), "bpm": bpm_diff,
+            "drift": round(second - first, 1), "drifted": drift, "minutes": len(steady), "text": text,
+            "signal_pct": round(sum(p for p, _ in rows) / len(rows), 1), "hr_pct": round(sum(h for _, h in rows) / len(rows), 1),
+            **({"confounded": reasons} if reasons and mean > 0 and not fits else {})}
 
 
 def hr_zone_seconds(hist: dict, lthr: float, sport: str) -> list[int]:

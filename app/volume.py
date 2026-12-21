@@ -10,11 +10,10 @@ Strecke geplanter Workouts zusätzlich aus Name bzw. Tempo-Zielen.
 from calendar import monthrange
 from datetime import date, timedelta
 
-from . import compliance, periodization
-from .feedback import activity_intensity
+from . import compliance, periodization, zones
 from .load import form_label
-from .templates import ENDURANCE_SPORTS, is_hard
-from .workouts import estimate_distance, estimate_tss, flatten, total_duration
+from .templates import ENDURANCE_SPORTS, is_hard_workout
+from .workouts import estimate_distance, estimate_tss, intensity_seconds, total_duration
 
 GOAL_PERIODS = {"week": "diese Woche", "month": "diesen Monat", "year": "dieses Jahr", "custom": "Zeitraum"}
 GOAL_METRICS = {"hours": "h", "km": "km"}
@@ -103,60 +102,40 @@ def goal_progress(goal: dict, activities: list[dict], workouts: list[dict], toda
 
 # --- Wochenübersicht (Wochenansicht des Kalenders) -----------------------------
 
-# Grenzen in % der Schwelle: (locker unter, hart ab). Dazwischen Zone 3 (mittel).
-# Schwimmen in % der CSS-Geschwindigkeit – ruhige Bahnen liegen schon bei 85–95 %, hart ist erst CSS-Tempo.
-INTENSITY_LIMITS = {"swim": (90, 98)}  # Grundlage der Vorlagen (bis 88 % CSS) bleibt locker
-DEFAULT_LIMITS = (76, 88)   # Rad/Laufen; 88 % wie compliance.HARD_PCT (Sweet Spot zählt als hart)
-HARD_MIN_SECONDS = 600      # so viel Zeit über der Hart-Grenze macht eine Einheit zur harten Einheit
-EASY_STEPS = ("warmup", "cooldown", "recovery")
+# Locker/mittel/hart kommt für Pläne und erledigte Einheiten aus demselben Zonenmodell (zones.level bzw. die
+# Pulszonen daraus): locker = Z1–2, mittel = Z3 (Tempo), hart = Sweet Spot aufwärts bzw. Puls Z4–5.
 
 
-def _intensity_from_steps(workout: dict) -> tuple[dict, int]:
-    """→ (Sekunden locker/mittel/hart, Sekunden hart ohne Ein-/Ausfahren und Pausen)."""
-    easy_below, hard_from = INTENSITY_LIMITS.get(workout.get("sport"), DEFAULT_LIMITS)
-    out, hard_work = {"easy": 0, "moderate": 0, "hard": 0}, 0
-    for s in flatten(workout.get("steps", [])):
-        pct = (float(s.get("low", 0)) + float(s.get("high", s.get("low", 0)))) / 2
-        if pct <= 0:  # 0 % = Pause
-            continue
-        level = "easy" if pct < easy_below else "hard" if pct >= hard_from else "moderate"
-        out[level] += s.get("duration", 0)
-        if level == "hard" and s.get("kind") not in EASY_STEPS:
-            hard_work += s.get("duration", 0)
-    return out, hard_work
-
-
-def _intensity_from_zones(zones: list) -> dict:
-    """Pulszonen 1–5 → locker (1–2), mittel (3), hart (4–5)."""
-    z = list(zones) + [0] * (5 - len(zones))
+def _intensity_from_zones(zone_seconds: list) -> dict:
+    """Zonen 1–5 → locker (1–2), mittel (3), hart (4–5)."""
+    z = zones.five(zone_seconds)
     return {"easy": z[0] + z[1], "moderate": z[2], "hard": z[3] + z[4]}
 
 
 def _activity_item(a: dict) -> dict:
-    zones = (a.get("metrics") or {}).get("hr_zones")
-    intensity = _intensity_from_zones(zones) if zones and sum(zones) else None
-    hard = activity_intensity(a)[1] or bool(intensity and intensity["hard"] >= HARD_MIN_SECONDS)
+    zs = (a.get("metrics") or {}).get("hr_zones")
+    intensity = _intensity_from_zones(zs) if zs and sum(zs) else None
+    hard = zones.activity_level(a.get("sport"), a.get("metrics") or {})[1]
+    check = (a.get("metrics") or {}).get("zone_check")
     return {"date": a["date"], "sport": a.get("sport") or "other", "name": a.get("name") or "", "done": True,
             "seconds": a.get("duration") or 0, "meters": a.get("distance") or 0, "estimated": False,
-            "tss": float(a.get("tss") or 0), "hard": hard, "intensity": intensity}
+            "tss": float(a.get("tss") or 0), "hard": hard, "intensity": intensity,
+            **({"pulse": check["text"]} if check and not check["fits"] else {})}
 
 
 def _workout_item(w: dict, settings: dict, done: bool) -> dict:
     meters = estimate_distance(w, settings) if w.get("sport") in ENDURANCE_SPORTS else 0
     tss = w["actual_tss"] if done and w.get("actual_tss") is not None else estimate_tss(w)
-    intensity, hard_work = _intensity_from_steps(w)
     return {"date": w["date"], "sport": w.get("sport") or "other", "name": w.get("name") or "", "done": done,
             "seconds": total_duration(w.get("steps", [])), "meters": meters, "estimated": bool(meters),
-            "tss": float(tss), "hard": is_hard(w.get("template", "")) or hard_work >= HARD_MIN_SECONDS,
-            "intensity": intensity}
+            "tss": float(tss), "hard": is_hard_workout(w), "intensity": intensity_seconds(w)[0]}
 
 
 def hard_ids(activities: list[dict], workouts: list[dict], today: date, settings: dict) -> set[str]:
     """IDs der harten Einheiten nach dem Zweck (Session-Goal): wie geplant ausgeführt zählt der Plan – der Puls hinkt
     bei Intervallen hinterher –, ohne Plan oder bei anderer Ausführung die Messung."""
     _, _, links = compliance.evaluate(workouts, activities, today, settings)
-    planned = {w["id"]: is_hard(w.get("template", "")) or _intensity_from_steps(w)[1] >= HARD_MIN_SECONDS
-               for w in workouts}
+    planned = {w["id"]: is_hard_workout(w) for w in workouts}
     out = set()
     for a in activities:
         link = links.get(a["id"])
@@ -251,4 +230,6 @@ def week_summary(settings: dict, monday: date, activities: list[dict], workouts:
         "hard_sessions": [{k: it[k] for k in ("date", "sport", "name", "done")}
                           for it in sorted(items, key=lambda x: x["date"]) if it["hard"] and it["sport"] in ENDURANCE_SPORTS],
         "load": _load_end(load),
+        # Einheiten, in denen der Puls nicht zu Watt/Tempo passte (zones.zone_agreement)
+        "pulse_notes": [{k: it[k] for k in ("date", "sport", "name", "pulse")} for it in items if it.get("pulse")],
     }

@@ -106,12 +106,35 @@ def _local(dt: datetime) -> datetime:
     return dt.astimezone().replace(tzinfo=None)
 
 
+def _stream(points: list[tuple]) -> dict | None:
+    """Punkte (Zeit, Puls, Watt, m/s) → Verlauf wie sync/garmin.parse_stream (t in s ab Start). Die Datei wird nicht
+    gespeichert – services.import_file fasst den Verlauf gleich zusammen (zones.stream_stats)."""
+    points = sorted(p for p in points if p[0] is not None)
+    if len(points) < 2:
+        return None
+    t0 = points[0][0]
+    out = {"t": [(p[0] - t0).total_seconds() for p in points], "hr": [p[1] for p in points]}
+    for i, key in ((2, "power"), (3, "speed")):
+        if any(p[i] is not None for p in points):
+            out[key] = [p[i] for p in points]
+    return out
+
+
+def _speeds(times: list, meters: list) -> list:
+    """m/s zwischen aufeinanderfolgenden Punkten aus der kumulierten Strecke (GPX/TCX ohne Geschwindigkeit)."""
+    out = [None]
+    for i in range(1, len(times)):
+        dt = (times[i] - times[i - 1]).total_seconds() if times[i] and times[i - 1] else 0
+        out.append((meters[i] - meters[i - 1]) / dt if dt > 0 and meters[i] is not None and meters[i - 1] is not None else None)
+    return out
+
+
 # --- FIT ---------------------------------------------------------------------------------------------------------
 
 def parse_fit(data: bytes, settings: dict, source_id: str) -> dict:
     import fitdecode  # nur hier gebraucht
 
-    session, activity, power, heart = None, None, [], []
+    session, activity, power, heart, points = None, None, [], [], []
     try:
         with fitdecode.FitReader(io.BytesIO(data), check_crc=fitdecode.CrcCheck.DISABLED) as fit:
             for frame in fit:
@@ -128,6 +151,9 @@ def parse_fit(data: bytes, settings: dict, source_id: str) -> dict:
                             power.append((t, float(w)))
                         if hr := frame.get_value("heart_rate", fallback=None):
                             heart.append(float(hr))
+                        speed = frame.get_value("enhanced_speed", fallback=None) or frame.get_value("speed", fallback=None)
+                        points.append((t, float(hr) if hr else None, float(w) if w is not None else None,
+                                       float(speed) if speed is not None else None))
     except Exception:  # noqa: BLE001 – kaputte oder andere Datei
         raise FileError("Die Datei ist keine lesbare FIT-Datei. Exportiere die Aktivität erneut als FIT, GPX oder TCX.") from None
     if session is None:
@@ -159,8 +185,8 @@ def parse_fit(data: bytes, settings: dict, source_id: str) -> dict:
     if seconds and value("total_distance"):
         metrics["speed"] = round(float(value("total_distance")) / seconds, 3)
     file_tss = value("training_stress_score")
-    return _activity(source_id, start_local, sport, seconds, float(value("total_distance") or 0), settings, metrics,
-                     float(file_tss) if file_tss else None)
+    return {**_activity(source_id, start_local, sport, seconds, float(value("total_distance") or 0), settings, metrics,
+                        float(file_tss) if file_tss else None), "stream": _stream(points)}
 
 
 # --- GPX / TCX ---------------------------------------------------------------------------------------------------
@@ -224,7 +250,7 @@ def parse_gpx(data: bytes, settings: dict, source_id: str) -> dict:
     track = _find(root, "trk")
     if track is None:
         raise FileError("Die GPX-Datei enthält keinen Track.")
-    times, coords, hr, power = [], [], [], []
+    times, coords, hr, power, rows, meters = [], [], [], [], [], 0.0
     for pt in (p for p in track.iter() if _tag(p) == "trkpt"):
         t = _time(getattr(_child(pt, "time"), "text", None))
         if t is None:
@@ -232,6 +258,7 @@ def parse_gpx(data: bytes, settings: dict, source_id: str) -> dict:
         times.append(t)
         try:
             coords.append((float(pt.get("lat")), float(pt.get("lon"))))
+            meters += _distance(coords[-2:])  # fortlaufend, nicht jedes Mal die ganze Strecke
         except (TypeError, ValueError):
             pass
         if (h := _num(_find(pt, "hr"))) is not None:
@@ -239,13 +266,17 @@ def parse_gpx(data: bytes, settings: dict, source_id: str) -> dict:
         w = _num(_find(pt, "power")) or _num(_find(pt, "PowerInWatts"))
         if w is not None:
             power.append((t, w))
+        rows.append((t, h, w, meters if coords else None))
     if len(times) < 2:
         raise FileError("Die GPX-Datei enthält keine Zeitstempel – ohne sie lässt sich die Dauer nicht bestimmen.")
     sport = sport_from_text(getattr(_child(track, "type"), "text", ""))
     metrics = {"avg_hr": sum(hr) / len(hr) if hr else None, "max_hr": max(hr) if hr else None,
                "np": normalized_power(power) if sport == "ride" else None,
                "avg_power": sum(w for _, w in power) / len(power) if power else None}
-    return _activity(source_id, _local(times[0]), sport, _moving_seconds(times), _distance(coords), settings, metrics)
+    speeds = _speeds([r[0] for r in rows], [r[3] for r in rows])
+    stream = _stream([(r[0], r[1], r[2], v) for r, v in zip(rows, speeds)])
+    return {**_activity(source_id, _local(times[0]), sport, _moving_seconds(times), _distance(coords), settings, metrics),
+            "stream": stream}
 
 
 def parse_tcx(data: bytes, settings: dict, source_id: str) -> dict:
@@ -265,19 +296,24 @@ def parse_tcx(data: bytes, settings: dict, source_id: str) -> dict:
         box = _child(el, name)
         return _num(_child(box, "Value")) if box is not None else None
 
-    hr, power = [], []
+    hr, power, rows = [], [], []
     for tp in (p for p in activity.iter() if _tag(p) == "Trackpoint"):
         if (h := bpm(tp, "HeartRateBpm")) is not None:
             hr.append(h)
         t = _time(getattr(_child(tp, "Time"), "text", None))
-        if t and (w := _num(_find(tp, "Watts"))) is not None:
+        w = _num(_find(tp, "Watts"))
+        if t and w is not None:
             power.append((t, w))
+        if t:
+            rows.append((t, h, w, _num(_child(tp, "DistanceMeters"))))
     max_hr = max((m for lap in laps if (m := bpm(lap, "MaximumHeartRateBpm"))), default=None)
     sport = sport_from_text(activity.get("Sport"))
     metrics = {"avg_hr": sum(hr) / len(hr) if hr else None, "max_hr": max_hr or (max(hr) if hr else None),
                "np": normalized_power(power) if sport == "ride" else None,
                "avg_power": sum(w for _, w in power) / len(power) if power else None}
-    return _activity(source_id, _local(start), sport, seconds, distance, settings, metrics)
+    speeds = _speeds([r[0] for r in rows], [r[3] for r in rows])
+    return {**_activity(source_id, _local(start), sport, seconds, distance, settings, metrics),
+            "stream": _stream([(r[0], r[1], r[2], v) for r, v in zip(rows, speeds)])}
 
 
 PARSERS = {"fit": parse_fit, "gpx": parse_gpx, "tcx": parse_tcx}
@@ -309,7 +345,8 @@ def manual(values: dict, settings: dict) -> dict:
     if seconds <= 0:
         raise FileError("Bitte eine Dauer angeben.")
     avg_hr, rpe = values.get("avg_hr") or None, values.get("rpe")
-    start = datetime.fromisoformat(f"{values['date']}T{values.get('time') or '12:00'}")
+    # Startzeit nur, wenn angegeben – eine erfundene (12:00) täuschte sonst Koppelläufe und Doppelte vor
+    start = datetime.fromisoformat(f"{values['date']}T{values['time']}") if values.get("time") else None
     metrics = {"avg_hr": avg_hr, "manual": True}
     km = float(values.get("km") or 0)
     if km and seconds:
@@ -319,6 +356,7 @@ def manual(values: dict, settings: dict) -> dict:
         "name": (values.get("name") or "").strip() or SPORT_NAMES.get(sport, "Training"),
         "duration": int(round(seconds)), "tss": estimate_tss(sport, seconds, settings, avg_hr=avg_hr, rpe=rpe),
         "distance": km * 1000,
-        "metrics": {**{k: v for k, v in metrics.items() if v}, "start_time": start.strftime("%Y-%m-%d %H:%M:%S")},
+        "metrics": {**{k: v for k, v in metrics.items() if v},
+                    **({"start_time": start.strftime("%Y-%m-%d %H:%M:%S")} if start else {})},
     }
 

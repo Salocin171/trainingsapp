@@ -350,15 +350,21 @@ const thresholdText = (key, v) => `${meta.threshold_labels[key]} ${PACE_THRESHOL
 
 // Garmin-Profil: der neuere Wert gewinnt – Übernommenes und abweichende eigene Werte (Test, eigene Angabe) melden
 export async function refreshFromGarmin() {
-  const { changed, kept, settings } = await api("/api/settings/garmin", { method: "POST" });
+  const { changed, kept, watch, settings } = await api("/api/settings/garmin", { method: "POST" });
   state.settings = settings;
   const parts = Object.entries(changed).filter(([k]) => k in meta.threshold_labels).map(([k, v]) => thresholdText(k, v));
   const differ = (kept || []).map((d) => `${thresholdText(d.key, d.provider)} (App: ${PACE_THRESHOLDS.includes(d.key)
     ? secToPace(d.app) : d.app}, ${d.source}${d.date ? ` vom ${fmtDate(d.date, { day: "2-digit", month: "2-digit" })}` : ""})`);
   if (parts.length) dataChanged();
-  if (parts.length || differ.length) {
+  // Pulszonen der Uhr weichen von denen der App ab → bpm zum Eintragen (Garmin Connect → Einstellungen → Pulszonen)
+  const name = { run: "Laufen", ride: "Rad" };
+  const zonesText = (watch || []).map((w) => `${name[w.sport]}: ${w.app.map((b, i) => `Z${i + 2} ab ${b}`).join(", ")} bpm`
+    + ` (Uhr: ${w.watch.join("/")})`);
+  if (parts.length || differ.length || zonesText.length) {
     toast([parts.length ? `Von Garmin übernommen: ${parts.join(", ")}.` : "",
-      differ.length ? `Garmin meldet abweichend: ${differ.join(", ")} – dein Wert bleibt, er ist neuer.` : ""].join(" "), 10000);
+      differ.length ? `Garmin meldet abweichend: ${differ.join(", ")} – dein Wert bleibt, er ist neuer.` : "",
+      zonesText.length ? `Die Pulszonen deiner Uhr passen nicht zu denen der App. In Garmin Connect eintragen – ${zonesText.join("; ")}.` : ""]
+      .join(" "), 15000);
   }
 }
 

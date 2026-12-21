@@ -42,8 +42,9 @@ server = MCPServer(
         "Vorbereitung auf das Saisonziel oder allgemeine Fitness ohne Wettkampf). Daten: geplante Workouts, importierte "
         "Aktivitäten (Garmin, intervals.icu, Dateien, von Hand), Belastung (CTL/ATL/TSB), Periodisierung bis zum "
         "Wettkampf, Vorschläge mit Begründung. Sportarten: swim, bike, run, row (Rudern), strength (Stabi), mobility "
-        "(Dehnen/Yoga). Intensitäten in % von FTP (Rad), Schwellentempo (Laufen), CSS (Schwimmen) bzw. "
-        "Schwellentempo pro 500 m (Rudern). Vor Änderungen am Plan zuerst get_status und get_calendar lesen. "
+        "(Dehnen/Yoga). Intensitäten in % von FTP (Rad), der Schwellengeschwindigkeit (Laufen, Rudern – mehr % = schneller) "
+        "bzw. der CSS-Geschwindigkeit (Schwimmen); Puls in % der LTHR der Sportart. Ein Zonenmodell je Sportart: Zone 2 nach "
+        "Watt/Tempo ist Zone 2 nach Puls (Zonen: get_plan_brief). Vor Änderungen am Plan zuerst get_status und get_calendar lesen. "
         "Workouts nur an Geräte senden (send_to), wenn der Nutzer das möchte."
     ),
 )
@@ -118,11 +119,20 @@ def _activity_brief(a: dict) -> dict:
         "minutes": _minutes(a.get("duration")), "km": round((a.get("distance") or 0) / 1000, 2),
         "tss": round(a.get("tss") or 0), "unplanned": a.get("unplanned", False), "plan": a.get("plan"),
     }
-    for key in ("avg_hr", "np", "if"):
-        if m.get(key):
+    for key in ("avg_hr", "np", "if", "avg_power", "decoupling"):
+        if m.get(key) is not None:
             out[key] = round(m[key], 2)
+    if a["sport"] in ("run", "row", "swim") and (m.get("gap") or m.get("speed")):  # Tempo je km bzw. 500 m / 100 m
+        meters = {"row": 500, "swim": 100}.get(a["sport"], 1000)
+        sec = round(meters / (m.get("gap") or m["speed"]))
+        out["pace" if not m.get("gap") else "gap_pace"] = f"{sec // 60}:{sec % 60:02d}/{meters if meters != 1000 else 'km'}"
     if m.get("hr_zones"):
         out["hr_zone_minutes"] = [_minutes(z) for z in m["hr_zones"]]
+        out["zones_source"] = m.get("zones_source")
+    if m.get("signal_zones"):  # Zonen nach Watt bzw. Tempo – gleiche Zonen wie der Puls (Zonenmodell)
+        out["signal_zone_minutes"] = [_minutes(z) for z in m["signal_zones"]]
+    if m.get("zone_check"):  # passt der Puls zu Watt/Tempo?
+        out["zone_check"] = {k: m["zone_check"][k] for k in ("fits", "expected", "measured", "bpm", "text")}
     if a.get("feedback"):
         out["feedback"] = a["feedback"]
     return out
@@ -272,10 +282,10 @@ def estimate_zones(run_results: list[dict] | None = None, swim_results: list[dic
     s/km), Schwimmen (CSS s/100 m, z. B. 400 m und 200 m), Rudern (Paul's Law → Schwelle s/500 m).
     bike: {"ftp"?, "p20"? (Ø W 20-min-Test), "ramp"? (beste Minute Rampentest), "p12"+"p1"? (12-min-Test nach 1 min
     Sprint: Ø W beider; FTP = p12 − 5 % p1), "cp_short"/"cp_short_min",
-    "cp_long"/"cp_long_min"} – dazu automatisch die eigene Leistungskurve. hr: {"max_hr", "lthr_run", "lthr_ride"}.
+    "cp_long"/"cp_long_min"} – dazu automatisch die eigene Leistungskurve. hr: {"max_hr", "lthr_run", "lthr_ride", "lthr_row"}.
     vo2: {"sex"? (m|f, nur Rudern), "weight"? kg, "rest_hr"?, "cooper_m"? (Strecke 12 min), "p5"? (W 5 min)} →
     VO2max je Sportart (run/bike/row) aus mehreren Formeln; result.value = Wert, bei dem die meisten übereinstimmen.
-    Übernehmen in die Einstellungen mit update_settings (threshold_pace, ftp, css, row_pace)."""
+    Übernehmen in die Einstellungen mit update_settings (threshold_pace, ftp, css, row_pace, lthr_*)."""
     body = {"run": {"results": run_results or []}, "swim": {"results": swim_results or []},
             "row": {"results": row_results or []}, "bike": bike or {}, "hr": hr or {}, "vo2": vo2 or {}, "save": False}
     return _api("POST", "/api/zones", json=body)
@@ -284,7 +294,9 @@ def estimate_zones(run_results: list[dict] | None = None, swim_results: list[dic
 @server.tool(annotations=READ)
 def get_settings() -> dict:
     """Einstellungen: main_sport (triathlon|run|bike|row), Schwellen (ftp, lthr_run, lthr_ride, lthr_row,
-    threshold_pace s/km, css s/100 m, row_pace s/500 m, max_hr, weight), Wettkampf (goal_name, goal_date, race_type;
+    threshold_pace s/km, css s/100 m, row_pace s/500 m, max_hr, weight; null = unbekannt) mit Herkunft je Schwelle
+    (threshold_meta: standard/vermutlich_standard/geschätzt = nicht gemessen, test/garmin/intervals/manuell) und
+    threshold_hints (Plausibilität), Wettkampf (goal_name, goal_date, race_type;
     ohne goal_date = allgemeine Fitness), week_hours (+ Verlauf week_hours_history), recovery_every, target_ctl,
     week_pattern, auto_sync, suggestions (Vorschläge an/aus), heat_training."""
     s = _api("GET", "/api/settings")
@@ -321,7 +333,8 @@ def create_workout(date: str, sport: str, name: str = "", description: str = "",
     steps – Kurzform (spart Tokens): "w15@50-75, 4x(i8@97-102, r4@50-55), c10@50-65" (w/i/r/s/c = warmup/interval/
             recovery/steady/cooldown, Zahl = Minuten, Suffix s = Sekunden, @von-bis in %) oder als Liste
             [{"kind": "warmup", "minutes": 10, "low": 65, "high": 75}, {"repeat": 4, "steps": [...]}].
-            low/high in % (FTP bzw. Schwellentempo/CSS bzw. LTHR je nach target).
+            low/high in % – power: % FTP (nur Rad), pace: % der Schwellen- bzw. CSS-Geschwindigkeit (mehr % = schneller),
+            hr: % LTHR. Template + anderes target: die App rechnet die Prozente über das Zonenmodell um.
             Eigenes Ziel je Schritt möglich: Kurzform "w15@70-80hr, 4x(i4@103-106pace, r2@60-70hr)" bzw.
             "target": "hr" im Schritt – z. B. Einlaufen nach Puls, Intervalle nach Pace.
             Trittfrequenz optional (selten nötig): "i8@90-95 90rpm" bzw. "cadence": [85, 95].
@@ -355,7 +368,7 @@ def create_workout(date: str, sport: str, name: str = "", description: str = "",
     if fueling:
         raw["fueling"] = fueling
     try:
-        workout = plan_import.build_workout(raw, Date.fromisoformat(date))
+        workout = plan_import.build_workout(raw, Date.fromisoformat(date), _api("GET", "/api/settings"))
     except ValueError as e:  # PlanError oder ungültiges Datum
         raise ToolError(str(e)) from None
     workout.pop("source", None)
@@ -498,7 +511,7 @@ def delete_activity(activity_id: str) -> dict:
     return _api("DELETE", f"/api/activities/{quote(activity_id, safe='')}")
 
 
-SETTABLE = {"ftp", "lthr_run", "lthr_ride", "lthr_row", "max_hr", "threshold_pace", "css", "row_pace", "main_sport",
+SETTABLE = {"ftp", "lthr_run", "lthr_ride", "lthr_row", "max_hr", "threshold_pace", "css", "row_pace", "threshold_meta", "main_sport",
             "suggestions", "heat_training", "weight", "sweat_rate", "goal_name", "goal_date",
             "race_type", "week_hours", "week_hours_history", "recovery_every", "cycle_start", "taper_weeks", "target_ctl", "week_pattern",
             "auto_sync", "garmin_profile", "mac_calendar", "availability", "calendar_ics", "own_spacing_rules"}
@@ -507,19 +520,21 @@ SETTABLE = {"ftp", "lthr_run", "lthr_ride", "lthr_row", "max_hr", "threshold_pac
 @server.tool(annotations=WRITE)
 def update_settings(values: dict) -> dict:
     """Einstellungen ändern, z. B. {"week_hours": 10, "target_ctl": 105} oder {"css": 86}.
-    Erlaubt: ftp, lthr_run, lthr_ride, lthr_row, max_hr, threshold_pace (s/km), css (s/100 m), row_pace (s/500 m),
+    Erlaubt: ftp, lthr_run, lthr_ride, lthr_row, max_hr, threshold_pace (s/km), css (s/100 m), row_pace (s/500 m) –
+    null = unbekannt; unplausible Werte (z. B. LTHR über dem Maximalpuls) lehnt die App ab, Auffälliges steht in
+    threshold_hints. Werte aus einem Test mit {"threshold_meta": {"ftp": {"source": "test"}}} kennzeichnen.
     main_sport (triathlon|run|bike|row), suggestions (bool), heat_training (bool), weight, sweat_rate (l/h), goal_name,
     goal_date ("" = ohne Wettkampf), race_type (Schlüssel wie bei add_race), week_hours (gilt ab der laufenden Woche, frühere Wochen behalten ihr Soll),
     week_hours_history ([{"start": Montag | "" = von Anfang an, "hours": h}] – Wochenstunden früherer Wochen korrigieren), recovery_every, cycle_start (Montag der 1. Belastungswoche, "" = vom
     Wettkampf rückwärts), taper_weeks (0 = Standard), target_ctl, week_pattern, auto_sync (garmin, intervals, zwift,
     calendar), garmin_profile, mac_calendar (Name des Kalenders in der Kalender-App des Macs für Trainings),
     own_spacing_rules (True = keine 48-h-/eine-harte-pro-Tag-Regel in Vorschlägen und Plan-Brief; Abstände regelt der Nutzer).
-    Achtung: Mit garmin_profile=True überschreibt Garmin FTP/LTHR/Schwellentempo beim nächsten Öffnen."""
+    garmin_profile=True: Garmin-Werte werden übernommen, wenn sie sich bei Garmin ändern (neuerer Wert gewinnt)."""
     unknown = set(values) - SETTABLE
     if unknown:
         raise ToolError(f"Nicht änderbar: {', '.join(sorted(unknown))}")
     s = _api("PUT", "/api/settings", json=values)
-    return {k: s[k] for k in values}
+    return {**{k: s[k] for k in values}, **({"hints": [h["text"] for h in s["threshold_hints"]]} if s.get("threshold_hints") else {})}
 
 
 @server.tool(annotations=WRITE)

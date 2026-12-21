@@ -22,7 +22,8 @@ Format (Beispiel: app/static/plan-example.json):
 - Alternativ hat ein Workout ein festes "date": "2026-11-05".
 - Ein Workout hat entweder "steps" oder "template" + "minutes" (Vorlagen aus templates.py).
 - Schritte: "kind" (warmup | interval | recovery | steady | cooldown), Dauer als "minutes" oder
-  "seconds", Intensität "low"/"high" in % (FTP / Schwellentempo bzw. CSS / LTHR je nach "target").
+  "seconds", Intensität "low"/"high" in % (FTP / Schwellengeschwindigkeit – mehr % = schneller – bzw. CSS-Geschwindigkeit /
+  LTHR je nach "target"; Watt nur beim Rad).
   Wiederholung: {"repeat": 4, "steps": [...]}; eine Wiederholung in einer Wiederholung wird ausgeschrieben.
   Optional je Schritt "target" (power | pace | hr), wenn er anders gesteuert wird als das Workout – z. B. Einlaufen
   nach Puls, Intervalle nach Pace. Optional "cadence": 90, "85-95" oder [85, 95] (Trittfrequenz in rpm, beim Laufen
@@ -48,7 +49,7 @@ from datetime import date, timedelta
 
 from . import exercises, templates
 from .periodization import monday
-from .workouts import SPORTS, STEP_KINDS, TARGETS, repeat, step
+from .workouts import SPORTS, STEP_KINDS, TARGETS, flatten, repeat, retarget, step
 
 DAY_NAMES = {
     0: ("mon", "mo", "montag", "monday"), 1: ("tue", "di", "dienstag", "tuesday"),
@@ -286,7 +287,7 @@ def fueling_block(raw, where: str, warnings: list | None = None) -> str:
     return "KH:\n" + "\n".join(lines) if lines else ""
 
 
-def _workout(raw: dict, day: date, where: str, warnings: list | None = None) -> dict:
+def _workout(raw: dict, day: date, where: str, warnings: list | None = None, settings: dict | None = None) -> dict:
     if not isinstance(raw, dict):
         raise PlanError(f"{where}: Workout-Objekt erwartet")
     _unknown(raw, WORKOUT_KEYS, where, warnings)
@@ -301,12 +302,16 @@ def _workout(raw: dict, day: date, where: str, warnings: list | None = None) -> 
         kind = raw["template"]
         if kind not in templates.TEMPLATES:
             raise PlanError(f"{where}: unbekannte Vorlage {kind!r} (erlaubt: {', '.join(templates.TEMPLATES)})")
-        workout = templates.build(kind, sport, int(_number(raw.get("minutes", 60), where)))
+        workout = templates.build(kind, sport, int(_number(raw.get("minutes", 60), where)), settings)
     else:
         raise PlanError(f"{where}: 'steps' oder 'template' fehlt")
     target = raw.get("target", workout["target"])
     if target not in TARGETS:
         raise PlanError(f"{where}: unbekanntes Ziel {target!r} (erlaubt: {', '.join(TARGETS)})")
+    if sport != "ride" and (target == "power" or any(s.get("target") == "power" for s in flatten(workout["steps"]))):
+        raise PlanError(f"{where}: Watt gibt es nur beim Rad – für {sport} pace oder hr angeben")
+    if "template" in raw and target != workout["target"]:  # Vorlage nach Watt/Tempo → Prozente in das neue Ziel umrechnen
+        workout = retarget(workout, target)
     if "circuit" in raw:
         workout["circuit"] = parse_circuit(raw["circuit"], where, warnings)
     name = str(raw.get("name") or workout["name"]).strip()
@@ -326,13 +331,14 @@ def _workout(raw: dict, day: date, where: str, warnings: list | None = None) -> 
     }
 
 
-def build_workout(raw: dict, day: date) -> dict:
-    """Ein einzelnes Workout im Plan-Format (steps in Minuten oder template + minutes) → Workout-Dict."""
-    return _workout(raw, day, "Workout")
+def build_workout(raw: dict, day: date, settings: dict | None = None) -> dict:
+    """Ein einzelnes Workout im Plan-Format (steps in Minuten oder template + minutes) → Workout-Dict. settings: für das
+    Wettkampftempo der Vorlagen (Wettkampfart, Schwellen)."""
+    return _workout(raw, day, "Workout", settings=settings)
 
 
 def parse(plan: dict, today: date, start: str | None = None,
-          warnings: list | None = None) -> tuple[list[dict], date, date]:
+          warnings: list | None = None, settings: dict | None = None) -> tuple[list[dict], date, date]:
     """Plan → Liste von Workouts mit Datum. Wirft PlanError mit verständlicher Meldung.
     warnings (Liste) sammelt Hinweise, z. B. auf unbekannte Felder."""
     if not isinstance(plan, dict):
@@ -357,13 +363,13 @@ def parse(plan: dict, today: date, start: str | None = None,
             day = first + timedelta(weeks=number - 1, days=index)
             for ii, raw in enumerate(items if isinstance(items, list) else [items], 1):
                 workouts.append(_workout(raw, day, f"Woche {number} {DAY_NAMES[index][1].title()}, Workout {ii}",
-                                         warnings))
+                                         warnings, settings))
     for ii, raw in enumerate(plan.get("workouts") or [], 1):  # Workouts mit festem Datum
         try:
             day = date.fromisoformat(raw["date"])
         except (KeyError, TypeError, ValueError):
             raise PlanError(f"workouts[{ii}]: 'date' fehlt oder ist kein Datum (JJJJ-MM-TT)") from None
-        workouts.append(_workout(raw, day, f"workouts[{ii}] ({raw['date']})", warnings))
+        workouts.append(_workout(raw, day, f"workouts[{ii}] ({raw['date']})", warnings, settings))
 
     if not workouts:
         raise PlanError("Keine Workouts gefunden – erwartet wird 'weeks' (mit 'days') oder 'workouts'")

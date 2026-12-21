@@ -49,7 +49,14 @@ def test_matching_recognizes_rough_match_but_not_a_different_session():
     assert judge(_track_session(), run(31, [100, 1700, 0, 0, 0], name="Bahn 5x1000 Schwelle"))[0] == "same"  # abgebrochen
     easy = {"id": 1, "date": "2026-10-31", "sport": "run", "name": "Locker 30", "steps": [step("steady", 30, 70)]}
     assert judge(easy, run(31, [99, 1419, 353, 0, 0]))[0] == "same"
-    assert judge(easy, run(30, [100, 900, 300, 500, 0])) == ("different", "deutlich härter als geplant")
+    assert judge(easy, run(30, [100, 900, 300, 500, 0])) == ("different", "deutlich härter als geplant (nach Puls)")
+    # mit Tempo aus dem Verlauf entscheidet das Signal: locker gelaufen, hoher Puls ist nur ein Hinweis
+    paced = run(30, [100, 900, 300, 500, 0], metrics={"hr_zones": [100, 900, 300, 500, 0],
+                                                       "signal_levels": {"easy": 1800, "moderate": 0, "hard": 0}})
+    rating = compliance.evaluate([easy], [paced], today, settings)[0][1]
+    assert rating["match"] == "same" and "Zone 4–5" in rating["hr_note"]
+    fast = {**paced, "metrics": {**paced["metrics"], "signal_levels": {"easy": 600, "moderate": 300, "hard": 900}}}
+    assert judge(easy, fast) == ("different", "deutlich härter als geplant (nach Tempo)")
     short_reps = {"id": 1, "date": "2026-10-31", "sport": "run", "name": "Steigerungen",
                   "steps": [repeat(10, step("interval", 0.5, 105), step("recovery", 1.5, 65))]}
     short_run = {**run(20, [100, 1100, 0, 0, 0]), "metrics": {"hr_zones": [100, 1100, 0, 0, 0], "max_hr": 175}}

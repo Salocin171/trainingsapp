@@ -16,7 +16,7 @@ from . import (activity_files, analysis, availability, compliance, conflicts, db
 from .load import compute_series, daily_tss
 from .sync import TARGETS, available, supports
 from .sync import status as sync_status
-from .workouts import estimate_tss, summarize
+from .workouts import estimate_tss, lthr_for, summarize
 
 GARMIN_METRICS_MAX_AGE = timedelta(hours=6)
 HISTORY_DAYS = 180  # so weit zurück zählen Aktivitäten für Vorschläge und Rückmeldungen
@@ -53,14 +53,32 @@ def sync_workout(workout: dict, targets: list[str], settings: dict | None = None
         except Exception as e:  # noqa: BLE001 – Fehlermeldung geht an die Oberfläche
             errors[name] = str(e)
     saved = db.save_workout({**workout, "sync": sync})
-    return {"workout": summarize(saved), "errors": errors, **_sync_warnings(saved, targets)}
+    return {"workout": summarize(saved), "errors": errors, **_sync_warnings(saved, targets, settings)}
 
 
-def _sync_warnings(workout: dict, targets) -> dict:
-    """Hinweis, wenn Kraft-Übungen auf der Garmin-Uhr nur als Notiz erscheinen (nicht im Garmin-Katalog)."""
+ZWIFT_FTP_NOTICE_DAYS = 14  # so lange nach einer FTP-Änderung an Zwift erinnern
+
+
+def _sync_warnings(workout: dict, targets, settings: dict | None = None) -> dict:
+    """Hinweise beim Senden: Kraft-Übungen, die Garmin nur als Notiz kennt; Zwift und intervals.icu rechnen die Prozente
+    mit ihren eigenen Schwellen – weichen die ab, stimmen Watt bzw. Tempo auf dem Gerät nicht."""
+    settings = settings or db.get_settings()
+    warnings = []
     unknown = TARGETS["garmin"].unmatched(workout) if "garmin" in targets else []
-    return {"warnings": [f"Garmin kennt diese Übungen nicht, auf der Uhr stehen sie nur als Notiz: {', '.join(unknown)}"]} \
-        if unknown else {}
+    if unknown:
+        warnings.append(f"Garmin kennt diese Übungen nicht, auf der Uhr stehen sie nur als Notiz: {', '.join(unknown)}")
+    changed = (settings.get("threshold_meta") or {}).get("ftp", {}).get("date") or ""
+    if "zwift" in targets and settings.get("ftp") and changed >= (date.today() - timedelta(days=ZWIFT_FTP_NOTICE_DAYS)).isoformat():
+        warnings.append(f"Neue FTP seit {date.fromisoformat(changed):%d.%m.}: in Zwift ebenfalls {settings['ftp']} W eintragen – "
+                        "Zwift rechnet die Prozente der Datei mit seiner eigenen FTP.")
+    if "intervals" in targets:
+        seen = settings.get("intervals_seen") or {}
+        differ = [f"{zones.THRESHOLD_LABELS[k]} {zones.fmt_threshold(k, v)} (App: {zones.fmt_threshold(k, settings[k])})"
+                  for k, v in seen.items() if settings.get(k) and v and v != settings[k]]
+        if differ:
+            warnings.append(f"intervals.icu rechnet mit anderen Schwellen: {', '.join(differ)}. Dort angleichen, sonst stimmen "
+                            "Watt bzw. Tempo auf dem Gerät nicht.")
+    return {"warnings": warnings} if warnings else {}
 
 
 def store_workout(data: dict, settings: dict | None = None) -> dict:
@@ -279,6 +297,7 @@ def recommendations(horizon: int) -> dict:
     wellness = db.get_wellness(today.isoformat())
     recent_workouts = db.list_workouts((today - timedelta(days=21)).isoformat(), today.isoformat())
     fb = feedback.evaluate(feedback.entries(recent_workouts, activities), state["ctl"] - state["atl"], today)
+    fb["hints"] += feedback.threshold_hints(activities, settings, today)
     races = db.list_races()
     month_ago = (today - timedelta(days=28)).isoformat()
     hard = volume.hard_ids([a for a in activities if a["date"] >= month_ago],
@@ -374,7 +393,7 @@ def goals() -> list[dict]:
 
 def parse_plan(plan: dict, start: str | None, warnings: list | None = None) -> tuple[list[dict], date, date]:
     try:
-        return plan_import.parse(plan, date.today(), start, warnings)
+        return plan_import.parse(plan, date.today(), start, warnings, db.get_settings())
     except plan_import.PlanError as e:
         raise ServiceError(str(e)) from e
 
@@ -458,11 +477,23 @@ def _swim_laps(activity: dict) -> list[list]:
     return zones.swim_laps(data["laps"])
 
 
+def _stats_current(entry: dict | None, sport: str) -> bool:
+    """Zusammenfassung vorhanden und aktuell – Schwimmen braucht kein Watt-/Tempo-Histogramm (Tempo kommt aus den Runden)."""
+    return bool(entry) and (sport == "swim" or entry.get("version", 1) >= zones.STATS_VERSION)
+
+
 def _load_stream_stats(activity: dict) -> dict:
+    """Verlauf einmal laden und alles daraus auf einmal zusammenfassen: Puls- und Watt-/Tempo-Histogramm, Minutenmittel
+    (Abgleich Watt/Tempo gegen Puls), beste Watt (FTP-Tests) und Puls-Drift – statt den Verlauf dafür mehrfach zu holen."""
     key = f"stream:{activity['id']}"
     cached = db.get_cache(key)
-    stats = cached[1] if cached else zones.stream_stats(TARGETS["garmin"].import_stream(activity["id"].partition(":")[2]))
-    if activity["sport"] == "swim":
+    stats = cached[1] if cached and _stats_current(cached[1], activity["sport"]) else None
+    if stats is None:
+        stream = TARGETS["garmin"].import_stream(activity["id"].partition(":")[2])
+        stats = {**zones.stream_stats(stream, activity["sport"]), "decoupling": analysis.decoupling(stream, activity["sport"])}
+        if cached and "swim" in cached[1]:
+            stats["swim"] = cached[1]["swim"]
+    if activity["sport"] == "swim" and "swim" not in stats:
         stats["swim"] = _swim_laps(activity)
     db.set_cache(key, datetime.now().isoformat(timespec="minutes"), stats)
     return stats
@@ -476,9 +507,9 @@ def fill_stream_stats(seconds: float = STREAM_FETCH_SECONDS) -> int:
     today = date.today()
     known = db.cache_entries("stream:")
 
-    def missing(a: dict) -> bool:  # Verlauf fehlt, oder beim Schwimmen die Runden (kamen später dazu)
+    def missing(a: dict) -> bool:  # Verlauf fehlt, ist eine ältere Zusammenfassung oder beim Schwimmen fehlen die Runden
         entry = known.get(f"stream:{a['id']}")
-        return entry is None or a["sport"] == "swim" and "swim" not in entry
+        return not _stats_current(entry, a["sport"]) or a["sport"] == "swim" and "swim" not in entry
 
     todo = [a for a in reversed(db.list_activities((today - timedelta(days=STREAM_DAYS)).isoformat(), today.isoformat()))
             if a["id"].startswith("garmin:") and a["sport"] in zones.LTHR_KEY and missing(a)]
@@ -551,8 +582,13 @@ def import_file(filename: str, data: bytes, sport: str = "") -> dict:
         activity = activity_files.parse_file(filename, data, db.get_settings(), sport)
     except activity_files.FileError as e:
         raise ServiceError(f"{filename}: {e}") from None
+    stream = activity.pop("stream", None)
     db.undelete_activity(activity["id"])  # bewusst erneut hochgeladen
     db.upsert_activities([activity])
+    if stream:  # Datei wird nicht gespeichert: Verlauf gleich zusammenfassen (eigene Zonen, Abgleich, Drift)
+        db.set_cache(f"stream:{activity['id']}", datetime.now().isoformat(timespec="minutes"),
+                     {**zones.stream_stats(stream, activity["sport"]),
+                      "decoupling": analysis.decoupling(stream, activity["sport"])})
     return activity
 
 
@@ -644,6 +680,7 @@ def refresh_settings_from_garmin() -> dict:
         raise ExternalError(f"Garmin-Werte nicht abrufbar: {e}") from e
     # CSS: nur eine NEUE Garmin-Messung übernehmen (z. B. nach einem CSS-Test), nicht den eigenen Wert überschreiben
     css = profile.pop("css_garmin", None)
+    watch = profile.pop("watch_zones", None)
     values, kept = _merge_profile(settings, profile, "garmin_seen", "garmin")
     if css and css["at"] != settings["css_garmin_seen"]:
         if settings["css_garmin_seen"]:
@@ -651,8 +688,29 @@ def refresh_settings_from_garmin() -> dict:
         values["css_garmin_seen"] = css["at"]
     changed = {k: v for k, v in values.items() if settings.get(k) != v and not k.endswith("_seen")}
     stamp = datetime.now().isoformat(timespec="minutes") if profile else settings["garmin_profile_at"]
-    saved = db.save_settings({**values, "garmin_profile_at": stamp}, source="garmin")
-    return {"changed": changed, "kept": kept, "settings": saved}
+    # Pulszonen der Uhr gegen die der App: nur melden, wenn sich der Unterschied geändert hat (nicht bei jedem Öffnen)
+    differ = watch_zone_differences(watch, {**settings, **values})
+    seen = {**values.get("garmin_seen", settings.get("garmin_seen") or {}), "watch_zones": differ}
+    report = differ if differ and differ != (settings.get("garmin_seen") or {}).get("watch_zones") else []
+    saved = db.save_settings({**values, "garmin_seen": seen, "garmin_profile_at": stamp}, source="garmin")
+    return {"changed": changed, "kept": kept, "watch": report, "settings": saved}
+
+
+WATCH_ZONE_TOLERANCE = 2  # bpm – kleinere Abweichungen sind Rundung
+
+
+def watch_zone_differences(watch: dict | None, settings: dict) -> list[dict]:
+    """Pulszonen der Garmin-Uhr gegen die der App (Untergrenzen Z2–Z5) → je Sportart die bpm-Werte, die auf der Uhr
+    eingetragen werden sollten, damit Uhr und App dasselbe anzeigen."""
+    out = []
+    for sport, z in (watch or {}).items():
+        lthr = lthr_for(sport, settings)
+        if not lthr:
+            continue
+        app = [row["low"] for row in zones.hr_zones(sport, lthr, settings.get("max_hr"))[1:]]
+        if any(abs(a - w) > WATCH_ZONE_TOLERANCE for a, w in zip(app, z["floors"][1:])):
+            out.append({"sport": sport, "app": app, "watch": z["floors"][1:], "method": z["method"]})
+    return out
 
 
 def refresh_settings_from_intervals(settings: dict | None = None) -> dict:
@@ -693,6 +751,7 @@ def setup_garmin(email: str, password: str, code: str) -> dict:
     except Exception:  # noqa: BLE001 – Werte sind nur ein Vorschlag
         profile = {}
     css = profile.pop("css_garmin", None)
+    profile.pop("watch_zones", None)  # Vergleich mit der Uhr erst beim nächsten Abgleich (refresh_settings_from_garmin)
     if css:  # neue Nutzer: CSS sofort übernehmen und die Messung als gesehen merken
         profile.update(css=css["css"], css_garmin_seen=css["at"])
     # gleich speichern: der Import des letzten Jahres soll schon mit den eigenen Schwellen rechnen
@@ -813,27 +872,25 @@ def _drifts(activities: list[dict]) -> dict:
     Der Verlauf kommt einmal von Garmin, gespeichert wird nur das Ergebnis (drift:<id>, None = kein Verlauf).
     Fehlt Garmin oder die Zeit, entscheidet in ef_series der Vergleich mit den Nachbar-Einheiten."""
     out, missing = {}, []
+    stats = db.cache_entries("stream:")
     for a in analysis.drift_candidates(activities):
-        if not a["id"].startswith("garmin:"):
-            continue
-        cached = db.get_cache(f"drift:{a['id']}")
-        if cached:
+        entry = stats.get(f"stream:{a['id']}") or {}
+        if "decoupling" in entry:  # steht seit der Zusammenfassung des Verlaufs mit drin
+            out[a["id"]] = entry["decoupling"]
+        elif (cached := db.get_cache(f"drift:{a['id']}")):  # ältere Einzelwerte
             out[a["id"]] = cached[1].get("drift")
-        else:
+        elif a["id"].startswith("garmin:"):
             missing.append(a)
-    garmin = TARGETS["garmin"]
-    if not missing or not garmin.is_connected():
+    if not missing or not TARGETS["garmin"].is_connected():
         return out
     deadline = time.monotonic() + DRIFT_FETCH_SECONDS
     for a in missing:  # neueste zuerst
         if time.monotonic() > deadline:
             break
         try:
-            stream = garmin.import_stream(a["id"].partition(":")[2])
+            out[a["id"]] = _load_stream_stats(a).get("decoupling")
         except Exception:  # noqa: BLE001 – dann beim nächsten Mal
             continue
-        out[a["id"]] = analysis.decoupling(stream, a["sport"])
-        db.set_cache(f"drift:{a['id']}", datetime.now().isoformat(timespec="minutes"), {"drift": out[a["id"]]})
     return out
 
 

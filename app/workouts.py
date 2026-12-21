@@ -33,8 +33,10 @@ TARGETS = ("power", "pace", "hr")
 
 
 def step_target(workout: dict, s: dict) -> str:
-    """Ziel eines Schritts: eigenes "target" des Schritts, sonst das des Workouts."""
-    return s.get("target") if s.get("target") in TARGETS else workout.get("target", "power")
+    """Ziel eines Schritts: eigenes "target" des Schritts, sonst das des Workouts. Watt gibt es nur auf dem Rad – die App
+    kennt keine Lauf- oder Ruder-Schwellenleistung, ältere Workouts mit Wattziel gelten dort als Tempo-%."""
+    target = s.get("target") if s.get("target") in TARGETS else workout.get("target", "power")
+    return "pace" if target == "power" and workout.get("sport") not in ("ride", None) else target
 
 
 def lthr_for(sport: str, settings: dict) -> float | None:
@@ -74,12 +76,80 @@ def estimate_tss(workout: dict) -> float:
         return round(total_duration(workout.get("steps", [])) / 3600 * FLAT_TSS_PER_HOUR[sport], 1)
     tss, n = 0.0, zones.tss_exponent(sport)
     for s in flatten(workout.get("steps", [])):
-        pct = (float(s.get("low", 0)) + float(s.get("high", s.get("low", 0)))) / 2
-        target = step_target(workout, s)
-        if not pct and s.get("kind") == "interval" and sport != "swim":
-            pct, target = zones.all_out_pct(s.get("duration", 0)), "power"
-        tss += s.get("duration", 0) / 3600 * zones.intensity(sport, pct, target) ** n * 100
+        tss += s.get("duration", 0) / 3600 * zones.intensity(sport, *step_pct(workout, s)) ** n * 100
     return round(tss, 1)
+
+
+EASY_KINDS = ("warmup", "cooldown", "recovery")
+
+
+def step_pct(workout: dict, s: dict) -> tuple[float, str]:
+    """(mittleres Ziel in %, Zieltyp) eines Schritts; „so hart wie möglich“ (0 % im Intervall) als geschätzte Leistung."""
+    pct = (float(s.get("low", 0)) + float(s.get("high", s.get("low", 0)))) / 2
+    if not pct and s.get("kind") == "interval" and workout.get("sport") in zones.ZONE_MODEL and workout.get("sport") != "swim":
+        return zones.all_out_pct(s.get("duration", 0)), "power"
+    return pct, step_target(workout, s)
+
+
+def intensity_seconds(workout: dict) -> tuple[dict, int]:
+    """→ ({Sekunden locker/mittel/hart}, Sekunden hart ohne Ein-/Ausfahren und Pausen) – Einordnung jedes Schritts über
+    zones.level, also dieselben Grenzen wie für erledigte Einheiten. Pausen (0 %) zählen nicht."""
+    out, hard_work = {"easy": 0, "moderate": 0, "hard": 0}, 0
+    if workout.get("sport") not in zones.ZONE_MODEL:
+        return out, hard_work
+    for s in flatten(workout.get("steps", [])):
+        pct, target = step_pct(workout, s)
+        if pct <= 0:
+            continue
+        lv = zones.level(workout["sport"], pct, target)
+        out[lv] += s.get("duration", 0)
+        if lv == "hard" and s.get("kind") not in EASY_KINDS:
+            hard_work += s.get("duration", 0)
+    return out, hard_work
+
+
+def hard_steps(workout: dict) -> list[dict]:
+    """Harte Arbeitsschritte (ohne Ein-/Ausfahren und Pausen)."""
+    return [s for s in flatten(workout.get("steps", [])) if s.get("kind") not in EASY_KINDS
+            and workout.get("sport") in zones.ZONE_MODEL and step_pct(workout, s)[0] > 0
+            and zones.level(workout["sport"], *step_pct(workout, s)) == "hard"]
+
+
+SHORT_FOR_HR = 120  # s – kürzere Wiederholungen bekommen kein Pulsziel: der Puls kommt in der Zeit nicht hinterher
+
+
+def retarget(workout: dict, to: str) -> dict:
+    """Workout auf einen anderen Zieltyp umstellen (z. B. Vorlage nach Watt → Puls): Prozente über das Zonenmodell
+    umrechnen (Grundlage bleibt Grundlage). Kurze Wiederholungen und Schwimmen (keine Pulsspalte) behalten ihr bisheriges
+    Ziel als eigenes Ziel des Schritts. Den Maximalpuls kappen Export und Anzeige (zones.absolute_target)."""
+    source, sport = workout.get("target", "power"), workout.get("sport")
+
+    def walk(steps: list[dict]) -> list[dict]:
+        out = []
+        for s in steps:
+            s = dict(s)
+            if s.get("kind") == "repeat":
+                s["steps"] = walk(s.get("steps", []))
+            elif s.get("target") in TARGETS:  # eigenes Ziel bleibt
+                if s["target"] == to:
+                    del s["target"]
+            elif float(s.get("low", 0)) or float(s.get("high", 0)):
+                low = zones.convert(sport, float(s.get("low", 0)), source, to)
+                high = zones.convert(sport, float(s.get("high", s.get("low", 0))), source, to)
+                if low is None or (to == "hr" and s.get("duration", 0) < SHORT_FOR_HR):
+                    s["target"] = source
+                else:
+                    s.update(low=round(low), high=round(high))
+            out.append(s)
+        return out
+
+    return {**workout, "target": to, "steps": walk(workout.get("steps", []))} if source != to else workout
+
+
+def is_easy_workout(workout: dict) -> bool:
+    """Locker = nichts Hartes und weniger als 10 min im mittleren Bereich."""
+    levels, hard_work = intensity_seconds(workout)
+    return workout.get("sport") in zones.ZONE_MODEL and not hard_work and levels["moderate"] < zones.HARD_MIN_SECONDS
 
 
 def intensity_factor(workout: dict) -> float:

@@ -186,7 +186,7 @@ def test_week_summary_combines_done_and_planned():
 
 
 def test_week_summary_hard_sessions_by_time_above_threshold():
-    """Hart = mindestens 10 min über der Hart-Grenze; Schwimmen erst ab CSS-Tempo."""
+    """Hart = mindestens 10 min über der Hart-Grenze (Zonenmodell); Schwimmen ab Sweet Spot (97 % CSS)."""
     monday = date(2026, 11, 30)
     plan = lambda i, sport, name, *steps: {"id": i, "date": "2026-12-01", "sport": sport, "name": name,  # noqa: E731
                                            "status": "planned", "steps": list(steps)}
@@ -198,7 +198,8 @@ def test_week_summary_hard_sessions_by_time_above_threshold():
     ]
     s = volume.week_summary(SETTINGS, monday, [], workouts, date(2026, 11, 30))
     assert [h["name"] for h in s["hard_sessions"]] == ["Sweet Spot 3x12", "Schwelle 10x200"]
-    assert s["intensity"]["moderate"] == 70 * 60   # Technik-Schwimmen bei 90 % CSS = mittel, nicht hart
+    # Technik-Schwimmen bei 90 % CSS = Einschwimmen nach Coquelin (89–90 %), also locker – früher „mittel“
+    assert s["intensity"]["moderate"] == 0 and s["intensity"]["easy"] >= 70 * 60
 
 
 def test_week_hours_history_keeps_past_targets():

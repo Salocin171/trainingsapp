@@ -136,4 +136,4 @@ def list_templates():
 def build_template(kind: str, sport: str = "ride", minutes: int = 60):
     if kind not in templates.TEMPLATES:
         raise HTTPException(404, "Unbekannte Vorlage")
-    return summarize(templates.build(kind, sport, minutes))
+    return summarize(templates.build(kind, sport, minutes, db.get_settings()))

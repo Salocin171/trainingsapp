@@ -408,6 +408,16 @@ def parse_profile(ftp_raw, lactate_raw: dict, zones_raw: list) -> dict:
     max_hr = (zones.get("DEFAULT") or zones.get("RUNNING") or {}).get("maxHeartRateUsed")
     if max_hr:
         out["max_hr"] = int(max_hr)
+    # Pulszonen der Uhr (Untergrenzen Z1–Z5, Methode) zum Vergleich mit den Zonen der App – Felder laut Antwort von
+    # get_heart_rate_zones (zoneNFloor, trainingMethod); ohne sportartige Einstellung gilt DEFAULT
+    watch = {}
+    for sport, key in (("run", "RUNNING"), ("ride", "CYCLING")):
+        z = zones.get(key) or zones.get("DEFAULT") or {}
+        floors = [z.get(f"zone{i}Floor") for i in range(1, 6)]
+        if all(floors):
+            watch[sport] = {"floors": [int(f) for f in floors], "method": z.get("trainingMethod") or ""}
+    if watch:
+        out["watch_zones"] = watch
     return out
 
 

@@ -2,7 +2,7 @@
 import { $, api, dataChanged, toast, withBusy } from "./core.js";
 import { showActivityLaps } from "./activity-laps.js";
 import { openDetail } from "./detail.js";
-import { escapeHtml, fmtMin } from "./format.js";
+import { escapeHtml, fmtMin, fmtNum } from "./format.js";
 import { FEEL_LABEL, RPE_LABEL, SPORT_LABEL } from "./labels.js";
 import { efficiency, zoneBar } from "./workout.js";
 
@@ -42,14 +42,23 @@ export function openFeedback(a, plan, dayWorkouts = []) {
   ].filter(Boolean);
   $("#feedback-title").textContent = a.name;
   $("#feedback-facts").innerHTML = facts.map(([k, v]) => `<div><span class="label">${escapeHtml(k)}</span><b>${escapeHtml(v)}</b></div>`).join("");
-  $("#feedback-zones").innerHTML = m.hr_zones ? zoneBar(m.hr_zones) : "";
+  // Pulszonen (eigene, sonst die der Uhr), darunter Zonen nach Watt/Tempo und der Abgleich – Schwimmen nach Tempo
+  const source = { own: "Pulszonen (deine Schwellen)", device: "Pulszonen der Uhr bzw. von intervals.icu", pace: "Zonen nach Tempo (CSS)" };
+  const signalLabel = a.sport === "ride" ? "Zonen nach Watt" : "Zonen nach Tempo";
+  const check = m.zone_check;
+  $("#feedback-zones").innerHTML = [
+    m.hr_zones ? `<span class="muted small">${source[m.zones_source] || "Pulszonen"}</span>${zoneBar(m.hr_zones)}` : "",
+    m.signal_zones ? `<span class="muted small">${signalLabel}</span>${zoneBar(m.signal_zones)}` : "",
+    check ? `<p class="small ${check.fits ? "ok" : "warn"}">${escapeHtml(check.text)}</p>` : "",
+    m.decoupling != null ? `<p class="muted small">Puls-Drift (Pa:HR) ${fmtNum(m.decoupling)} %${m.decoupling > 5 ? " – über 5 %: Ausdauer noch begrenzt, Wärme oder zu wenig getrunken" : ""}</p>` : "",
+  ].join("");
   const fb = a.feedback || {};
   fform.rpe.value = fb.rpe ?? "";
   fform.feel.value = fb.feel ?? "";
   fform.note.value = fb.note || "";
   feedbackDialog.showModal();
   // Runden gibt es nur bei Garmin; Dateien und von Hand eingetragene Einheiten haben keine
-  if (["swim", "ride", "run"].includes(a.sport) && a.id.startsWith("garmin:")) showActivityLaps($("#feedback-laps"), a.id);
+  if (["swim", "ride", "run", "row"].includes(a.sport) && a.id.startsWith("garmin:")) showActivityLaps($("#feedback-laps"), a.id);
   else $("#feedback-laps").innerHTML = "";
 }
 

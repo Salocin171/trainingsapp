@@ -165,6 +165,7 @@ function workoutEvent(w) {
   const synced = Object.keys(w.sync || {}).length ? " ⇄" : "";
   const tips = [
     c?.reason ? `Anders als geplant: ${c.reason}` : c ? `Compliance: ${COMPLIANCE_LABEL[c.color]}${c.basis ? ` – ${c.pct} % (${c.basis})` : ""}` : "",
+    c?.hr_note ? `Puls: ${c.hr_note}` : "",  // eigener Hinweis – nicht der Grund für die Bewertung
     clash ? `⚠ ${clash.race.name}: ${clash.problem} (Vorschlag in der Seitenleiste)` : "",
   ].filter(Boolean);
   return {
@@ -186,11 +187,13 @@ function activityEvent(a, workouts, workoutById) {
   const tip = same ? `Geplant: ${same.name} (${fmtMin(same.duration)}) – ${COMPLIANCE_LABEL[c.color]}, ${c.pct} %`
     : planned ? `Nicht wie geplant: ${planned.name} (${c?.reason || planned.compliance?.reason})`
     : a.unplanned ? "Ungeplante Einheit" : "";
+  const check = a.metrics?.zone_check;
+  const pulse = check && !check.fits ? `Puls: ${check.text}` : "";
   return {
     title: `${same?.name || a.name}${km} · ${Math.round(a.tss)} TSS${rpe}`, start: a.date, allDay: true, editable: false,
     classNames: ["activity", `sport-${a.sport || "other"}`, ...(a.unplanned ? ["unplanned"] : []), ...(c ? [`c-${c.color}`] : [])],
     extendedProps: { activity: a, plan: same, dayWorkouts: workouts.filter((w) => w.date === a.date),
-      tip: [tip, "Klick für Details und Feedback"].filter(Boolean).join("\n"),
+      tip: [tip, pulse, "Klick für Details und Feedback"].filter(Boolean).join("\n"),
       name: same?.name || a.name, meta: `${fmtMin(a.duration)}${km} · ${Math.round(a.tss)} TSS${rpe}` },
   };
 }

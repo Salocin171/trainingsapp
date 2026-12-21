@@ -22,6 +22,7 @@ from statistics import median
 
 from .periodization import monday
 from .templates import ENDURANCE_SPORTS
+from .zones import five
 
 # --- Regeln für den EF-Verlauf -------------------------------------------------------------------
 EF_DURATION = {"ride": (45 * 60, 3 * 3600), "run": (30 * 60, 90 * 60)}  # min/max – länger: Puls-Drift prüfen
@@ -217,7 +218,7 @@ def _not_comparable(a: dict, ftp: float) -> str | None:
             if climb > EF_RUN_MAX_CLIMB:
                 return f"hügelig ohne GAP ({climb:.0f} Hm/km)"
 
-    zones = m.get("hr_zones")
+    zones = five(m.get("hr_zones")) if m.get("hr_zones") else None
     total = sum(zones) if zones else 0
     if not total:
         return "keine Pulszonen" if sport == "run" else None
@@ -382,21 +383,28 @@ def ef_series(activities: list[dict], today: date, ftp=0, threshold_pace: float 
 
 
 def zone_weeks(activities: list[dict], today: date, hard_ids: set[str] = frozenset(), weeks: int = 8) -> list[dict]:
-    """Sekunden in Zone 1–5 pro Woche (Ausdauersportarten) und harte von allen Einheiten, älteste Woche zuerst."""
+    """Sekunden in Zone 1–5 pro Woche (Ausdauersportarten) und harte von allen Einheiten, älteste Woche zuerst. Dazu die
+    Zonen nach Watt bzw. Tempo (Rad, Laufen, Rudern mit Verlauf) und wie oft der Puls nicht dazu passte."""
     first = monday(today) - timedelta(weeks=weeks - 1)
     out = []
     for i in range(weeks):
         start = first + timedelta(weeks=i)
         end = (start + timedelta(days=6)).isoformat()
-        zones = [0] * 5
+        zones, signal = [0] * 5, [0] * 5
         week = [a for a in activities if a["sport"] in ENDURANCE_SPORTS and start.isoformat() <= a["date"] <= end]
         for a in week:
-            z = (a.get("metrics") or {}).get("hr_zones")
-            if z:
-                zones = [x + y for x, y in zip(zones, z)]
-        total = sum(zones)
+            m = a.get("metrics") or {}
+            if m.get("hr_zones"):
+                zones = [x + y for x, y in zip(zones, five(m["hr_zones"]))]
+            if m.get("signal_zones"):
+                signal = [x + y for x, y in zip(signal, m["signal_zones"])]
+        total, signal_total = sum(zones), sum(signal)
+        checks = [(a.get("metrics") or {}).get("zone_check") for a in week]
         out.append({"week_start": start.isoformat(), "zones": zones,
                     "low_pct": round((zones[0] + zones[1]) / total * 100) if total else None,
+                    "signal_zones": signal,
+                    "signal_low_pct": round((signal[0] + signal[1]) / signal_total * 100) if signal_total else None,
+                    "checked": sum(bool(c) for c in checks), "mismatch": sum(bool(c) and not c["fits"] for c in checks),
                     "sessions": len(week), "hard": sum(a["id"] in hard_ids for a in week)})
     return out
 

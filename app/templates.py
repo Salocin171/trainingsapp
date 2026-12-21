@@ -6,8 +6,8 @@ Eigene Vorlagen: Funktion schreiben und in TEMPLATES eintragen.
 """
 from typing import Callable, NamedTuple
 
-from . import exercises
-from .workouts import estimate_tss, intensity_factor, repeat, step
+from . import exercises, zones
+from .workouts import estimate_tss, intensity_seconds, repeat, step
 
 ENDURANCE_SPORTS = ("swim", "ride", "run", "row")
 
@@ -214,24 +214,37 @@ def default_target(sport: str) -> str:
     return {"ride": "power", "run": "pace", "swim": "pace", "row": "pace"}.get(sport, "hr")
 
 
-def build(kind: str, sport: str, minutes: int) -> dict:
+def build(kind: str, sport: str, minutes: int, settings: dict | None = None) -> dict:
+    """Vorlage bauen. Mit `settings` richtet sich das Wettkampftempo (race_pace, brick) nach der Wettkampfart und den
+    Schwellen (zones.race_range), sonst gilt der Bereich aus ZONES."""
     t = TEMPLATES[kind]
     if sport not in t.sports:
         sport = t.sports[0]
     lo, hi = limits(kind, sport)
     minutes = max(lo, min(hi, int(minutes)))
     description = DESCRIPTIONS[kind] + SPORT_HINT.get(sport, "")
+    steps = t.build(sport, minutes)
+    race = zones.race_range(sport, settings.get("race_type"), settings) if settings and kind in ("race_pace", "brick") else None
+    if race:  # Schritte im Standard-Wettkampftempo auf das der Wettkampfart setzen
+        default = _z(sport, "race")
+        steps = [*map(lambda s: _with_range(s, default, race), steps)]
     workout = {
         "sport": sport,
         "name": t.name,
         "description": description,
         "target": default_target(sport),
         "template": kind,
-        "steps": t.build(sport, minutes),
+        "steps": steps,
     }
     if kind == "stabi":
         workout["circuit"] = stabi_circuit(workout["steps"])
     return workout
+
+
+def _with_range(s: dict, old: tuple, new: tuple) -> dict:
+    if s.get("kind") == "repeat":
+        return {**s, "steps": [_with_range(x, old, new) for x in s["steps"]]}
+    return {**s, "low": new[0], "high": new[1]} if (s.get("low"), s.get("high")) == tuple(old) else s
 
 
 def build_for_tss(kind: str, sport: str, target_tss: float) -> dict:
@@ -247,5 +260,5 @@ def is_hard(kind: str) -> bool:
 
 
 def is_hard_workout(w: dict) -> bool:
-    """Hart = harte Vorlage oder Intensitätsfaktor ab 0,85."""
-    return is_hard(w.get("template", "")) or intensity_factor(w) >= 0.85
+    """Hart = harte Vorlage oder mindestens 10 min harte Arbeitsschritte (Einordnung über das Zonenmodell)."""
+    return is_hard(w.get("template", "")) or intensity_seconds(w)[1] >= zones.HARD_MIN_SECONDS

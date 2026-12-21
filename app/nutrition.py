@@ -39,14 +39,12 @@ import re
 from datetime import date, timedelta
 
 from .races import is_long
-from .workouts import flatten, total_duration
+from .workouts import intensity_seconds, total_duration
 
 DEFAULT_WEIGHT = 75.0
 ENDURANCE = ("ride", "run", "swim", "row")
-# Ab dieser Intensität (% der Schwelle) zählt ein Abschnitt als hart bzw. Sweet Spot/Tempo.
-# Rudern in % der Geschwindigkeit: die Zonen liegen enger (siehe templates.ZONES).
-HARD = {"ride": 95, "run": 95, "row": 98}
-TEMPO = {"ride": 84, "run": 88, "row": 93}
+# Intensive Einheit: so viel Zeit hart (ab Sweet Spot) bzw. mittel (Tempo) – Einordnung über das Zonenmodell
+QUALITY_HARD_SECONDS, QUALITY_TEMPO_SECONDS = 6 * 60, 20 * 60
 
 KIND_LABEL = {
     "race_pace": "Renntempo", "long": "Lange Einheit", "quality": "Intensive Einheit", "easy": "Lockere Einheit",
@@ -107,14 +105,8 @@ def classify(workout: dict) -> str:
         return "race_pace"
     if sport == "swim":
         return "long" if minutes >= 75 else "easy"
-    hard = tempo = 0
-    for s in flatten(workout.get("steps", [])):
-        pct = (float(s.get("low", 0)) + float(s.get("high", s.get("low", 0)))) / 2
-        if pct >= HARD[sport]:
-            hard += s.get("duration", 0)
-        elif pct >= TEMPO[sport]:
-            tempo += s.get("duration", 0)
-    if hard >= 6 * 60 or tempo >= 20 * 60:
+    levels = intensity_seconds(workout)[0]
+    if levels["hard"] >= QUALITY_HARD_SECONDS or levels["moderate"] >= QUALITY_TEMPO_SECONDS:
         return "quality"
     if (sport == "ride" and minutes >= 150) or (sport == "run" and minutes >= 80) or (sport == "row" and minutes >= 90):
         return "long"

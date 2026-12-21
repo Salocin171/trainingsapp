@@ -17,15 +17,15 @@ Nur von Hand erledigte Workouts ohne Aktivität werden über ihren Ist-TSS bewer
 import re
 from datetime import date
 
-from .workouts import FLAT_TSS_PER_HOUR, estimate_tss, flatten, total_duration
+from . import zones
+from .workouts import FLAT_TSS_PER_HOUR, estimate_tss, hard_steps, step_pct, total_duration
 
 # Erlaubte Abweichung der Dauer (Ist / Plan), danach ist es nicht mehr dasselbe Training
 DURATION_RANGE = {"swim": (0.5, 2.0), "strength": (0.4, 2.0), "mobility": (0.4, 2.0)}
 DEFAULT_DURATION_RANGE = (0.6, 1.6)
-HARD_PCT = 88            # ab hier zählt ein Schritt als hart (% von FTP / Schwelle / CSS)
 SHORT_REP_SECONDS = 120  # bei kürzeren Wiederholungen reagiert der Puls kaum, also großzügiger prüfen
 MUCH_HARDER_SHARE = 0.15  # lockerer Plan, aber so viel der Zeit in Pulszone 4–5: war ein anderes Training
-LTHR_KEY = {"run": "lthr_run", "ride": "lthr_ride", "row": "lthr_row"}  # Schwellenpuls je Sport (beim Schwimmen zu ungenau)
+HR_SPORTS = ("run", "ride", "row")  # Puls zum Prüfen (beim Schwimmen zu ungenau)
 # Allgemeine Wörter sagen nichts darüber, ob es dasselbe Training ist
 NAME_NOISE = {"laufen", "lauf", "radfahren", "rad", "schwimmen", "schwimmbad", "indoor", "locker", "min", "training"}
 
@@ -58,31 +58,61 @@ def _duration_problem(workout: dict, seconds: float) -> str | None:
     return f"{round(seconds / 60)} statt {round(planned / 60)} min"
 
 
-def _hard_steps(workout: dict) -> list[dict]:
-    return [s for s in flatten(workout.get("steps", []))
-            if s["kind"] not in ("warmup", "recovery", "cooldown") and (s["low"] + s["high"]) / 2 >= HARD_PCT]
-
-
 def _looks_hard(hard: list[dict], activity: dict, settings: dict) -> bool:
-    """Passt die Aktivität zu den harten Schritten? Ohne Pulszonen und Leistung lässt sich das nicht widerlegen."""
+    """Passt die Aktivität zu den harten Schritten? Zuerst das Zielsignal (Watt, Tempo/GAP aus dem Verlauf), nur ohne
+    Signal der Puls. Ohne Signal und Puls lässt sich das nicht widerlegen."""
     m = activity.get("metrics") or {}
-    zones, mmp = m.get("hr_zones"), m.get("mmp")
-    if not zones and not mmp:
+    hr_zones, mmp, levels = m.get("hr_zones"), m.get("mmp"), m.get("signal_levels")
+    if not hr_zones and not mmp and not levels:
         return True
     longest = max(s["duration"] for s in hard)
+    short = longest < SHORT_REP_SECONDS
     if mmp and settings.get("ftp"):
         durations = [int(d) for d in mmp if int(d) <= longest]
-        target = max((s["low"] + s["high"]) / 2 for s in hard) / 100 * settings["ftp"]
+        target = max(step_pct({"sport": "ride"}, s)[0] for s in hard) / 100 * settings["ftp"]
         if durations and mmp[str(max(durations))] >= 0.9 * target:
             return True
-    short = longest < SHORT_REP_SECONDS
-    lthr = settings.get(LTHR_KEY.get(activity.get("sport"), ""))
+    if levels:  # Watt bzw. Tempo über der Hart-Grenze – kurze Wiederholungen großzügig (Steigerungen)
+        planned = sum(s["duration"] for s in hard)
+        return levels["hard"] >= (min(60, planned / 2) if short else max(120, 0.5 * planned))
+    lthr = settings.get(zones.LTHR_KEY[activity["sport"]]) if activity.get("sport") in HR_SPORTS else None
     if short and lthr and (m.get("max_hr") or 0) >= 0.9 * lthr:
         return True
-    if not zones:
+    if not hr_zones:
         return False
-    above_easy = sum(zones[2:])
+    above_easy = sum(hr_zones[2:])
     return above_easy >= (60 if short else max(180, 0.25 * sum(s["duration"] for s in hard)))
+
+
+def _much_harder(workout: dict, activity: dict) -> str | None:
+    """Lockerer Plan, aber deutlich härter gefahren/gelaufen? Zuerst nach Watt bzw. Tempo (bzw. IF auf dem Rad), nur
+    ohne Signal nach Puls (nicht beim Schwimmen – der Puls am Handgelenk ist im Wasser zu ungenau)."""
+    m = activity.get("metrics") or {}
+    if m.get("signal_levels") or (workout.get("sport") == "ride" and m.get("if")):
+        easy, hard = zones.activity_level("ride", {"if": m["if"]}) if m.get("if") else (None, False)
+        levels = m.get("signal_levels") or {}
+        if hard or levels.get("hard", 0) >= zones.HARD_MIN_SECONDS:
+            return "deutlich härter als geplant (nach " + ("Watt)" if workout.get("sport") == "ride" else "Tempo)")
+        return None
+    hr_zones = zones.five(m.get("hr_zones"))
+    if workout.get("sport") in HR_SPORTS and sum(hr_zones) and sum(hr_zones[3:]) >= MUCH_HARDER_SHARE * sum(hr_zones):
+        return "deutlich härter als geplant (nach Puls)"
+    return None
+
+
+def hr_note(workout: dict, activities: list[dict]) -> str | None:
+    """Puls als eigener Hinweis neben der Bewertung: der Abgleich Watt/Tempo gegen Puls, wenn er nicht passt, sonst
+    bei lockerem Plan viel Zeit in Puls-Zone 4–5, obwohl Watt/Tempo locker waren."""
+    for a in activities:
+        m = a.get("metrics") or {}
+        check = m.get("zone_check")
+        if check and not check["fits"]:
+            return check["text"]
+        zs = zones.five(m.get("hr_zones"))
+        if (m.get("signal_levels") and workout.get("sport") in HR_SPORTS and not hard_steps(workout) and sum(zs)
+                and sum(zs[3:]) >= MUCH_HARDER_SHARE * sum(zs)):
+            return f"Puls zu {round(sum(zs[3:]) / sum(zs) * 100)} % in Zone 4–5, obwohl Watt/Tempo locker waren."
+    return None
 
 
 def _difference(workout: dict, activity: dict, settings: dict) -> str | None:
@@ -92,12 +122,11 @@ def _difference(workout: dict, activity: dict, settings: dict) -> str | None:
     problem = _duration_problem(workout, activity.get("duration") or 0)
     if problem:
         return problem
-    hard = _hard_steps(workout)
+    hard = hard_steps(workout)
     if hard and not _looks_hard(hard, activity, settings):
         return "keine harte Belastung erkennbar"
-    zones = (activity.get("metrics") or {}).get("hr_zones") or []
-    if not hard and workout.get("sport") in ("run", "ride") and sum(zones[3:]) >= MUCH_HARDER_SHARE * sum(zones or [1]):
-        return "deutlich härter als geplant"  # beim Schwimmen ist der Puls dafür zu ungenau
+    if not hard:
+        return _much_harder(workout, activity)
     return None
 
 
@@ -172,7 +201,8 @@ def evaluate(workouts: list[dict], activities: list[dict], today: date,
             seconds = sum(a.get("duration") or 0 for a in pair["activities"])
             pct = round(seconds / planned_sec * 100) if planned_sec else 100
             result[w["id"]] = {"color": "orange" if pair["reason"] else color(pct), "pct": pct, "basis": "Dauer",
-                               "match": match, "reason": pair["reason"]}
+                               "match": match, "reason": pair["reason"],
+                               **({"hr_note": note} if (note := hr_note(w, pair["activities"])) else {})}
             for a in pair["activities"]:
                 links[a["id"]] = {"workout_id": w["id"], "match": match}
         elif w.get("status") == "done":  # von Hand als erledigt markiert, ohne importierte Aktivität

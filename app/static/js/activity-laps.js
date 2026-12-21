@@ -1,12 +1,13 @@
 // Abschnitte einer Aktivität im Aktivitätsdialog: Intervalle mit Zwischenzeit, Pace/Leistung, Puls und Ziel aus dem Plan.
-// Spalten je Sport: Laufen Pace, Rad Watt, Schwimmen Pace/100 m mit SWOLF. Daten: GET /api/activities/{id}/laps.
+// Spalten je Sport: Laufen Pace (GAP), Rad Watt, Rudern Split/500 m, Schwimmen Pace/100 m mit SWOLF. Spalte „Puls“:
+// passt der Puls zur Watt-/Tempozone (ab 3 min)? Daten: GET /api/activities/{id}/laps.
 import { api } from "./core.js";
 import { escapeHtml, fmtNum, fmtTime } from "./format.js";
 
 const KIND = {
   warmup: { run: "Einlaufen", ride: "Einfahren", swim: "Einschwimmen" },
   cooldown: { run: "Auslaufen", ride: "Ausfahren", swim: "Ausschwimmen" },
-  recovery: { run: "Trabpause", ride: "Erholung", swim: "Pause" },
+  recovery: { run: "Trabpause", ride: "Erholung", swim: "Pause", row: "Erholung" },
   interval: "Intervall", steady: "Konstant", rest: "Pause",
 };
 const SOURCE_NOTE = {
@@ -18,14 +19,17 @@ let token = 0;
 
 // --- Formate
 
-const per = (sport) => (sport === "swim" ? 100 : 1000);
+const per = (sport) => ({ swim: 100, row: 500 }[sport] || 1000);
 function pace(speed, sport) {
   if (!speed) return "–";
   if (sport === "ride") return `${fmtNum((speed * 3.6).toFixed(1))} km/h`;
   const sec = Math.round(per(sport) / speed);
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 }
-const paceUnit = (sport) => (sport === "swim" ? "/100 m" : "/km");
+const paceUnit = (sport) => ({ swim: "/100 m", row: "/500 m" }[sport] || "/km");
+// Puls passt zur Watt-/Tempozone? ✓ oder „Z3 statt Z2“
+const hrCheck = (s) => (!s.hr_check ? "" : s.hr_check.fits ? "✓"
+  : `Z${s.hr_check.measured}${s.hr_check.measured !== s.hr_check.expected ? ` statt Z${s.hr_check.expected}` : ""}`);
 const num = (v, unit = "") => (v ? `${Math.round(v)}${unit}` : "–");
 const dist = (m) => (!m ? "–" : m >= 1000 ? `${fmtNum((m / 1000).toFixed(2))} km` : `${Math.round(m)} m`);
 
@@ -50,7 +54,7 @@ function label(s, sport, i) {
 // --- Tabelle: Spalten je Sport; die Spalte des Ziels (Pace, Watt oder Puls) wird grün/orange markiert
 
 function columns(sport) {
-  const hr = [["Ø HF", (s) => num(s.hr), "hr"], ["max", (s) => num(s.max_hr)]];
+  const hr = [["Ø HF", (s) => num(s.hr), "hr"], ["max", (s) => num(s.max_hr)], ["Puls passt?", (s) => hrCheck(s) || "–", "check"]];
   if (sport === "ride") {
     return [["Zeit", (s) => fmtTime(s.duration)], ["Ø Watt", (s) => num(s.power, " W"), "power"],
       ["NP", (s) => num(s.np)], ...hr, ["Kadenz", (s) => num(s.cadence)], ["Tempo", (s) => (s.speed ? pace(s.speed, "ride") : "–")]];
@@ -60,15 +64,17 @@ function columns(sport) {
       [`Pace${paceUnit(sport)}`, (s) => pace(s.speed, sport), "pace"], ...hr.slice(0, 1),
       ["SWOLF", (s) => num(s.swolf)], ["Züge", (s) => num(s.strokes)]];
   }
+  // Laufen: steigungsbereinigt (GAP), wie die Bewertung des Ziels
   return [["Zeit", (s) => fmtTime(s.duration)], ["Strecke", (s) => dist(s.distance)],
-    [`Pace${paceUnit(sport)}`, (s) => pace(s.speed, sport), "pace"], ...hr, ["Kadenz", (s) => num(s.cadence)]];
+    [`Pace${paceUnit(sport)}`, (s) => pace(s.gap || s.speed, sport), "pace"], ...hr, ["Kadenz", (s) => num(s.cadence)]];
 }
 
 function table(rows, sport, { total = null, targets = false } = {}) {
   const cols = columns(sport).filter(([, fn]) => rows.some((r) => fn(r) !== "–"));  // leere Spalten weglassen
   const hasTarget = targets && rows.some((r) => r.target);
   const cell = (s, [, fn, key]) => {
-    const mark = key && s.target?.type === key && s.in_target != null ? (s.in_target ? "ok" : "off") : "";
+    const mark = key === "check" ? (s.hr_check ? (s.hr_check.fits ? "ok" : "off") : "")
+      : key && s.target?.type === key && s.in_target != null ? (s.in_target ? "ok" : "off") : "";
     return `<td class="${mark}">${fn(s)}</td>`;
   };
   return `<div class="laps-scroll"><table class="laps-table">
@@ -85,7 +91,7 @@ function summary(g, sport) {
   const size = sport === "swim" && g.avg_distance ? dist(g.avg_distance) : fmtTime(g.avg_duration);
   const parts = [
     sport === "run" && g.avg_distance ? `Ø ${dist(g.avg_distance)}` : "",
-    `Ø ${sport === "ride" ? num(g.power, " W") : `${pace(g.speed, sport)}${paceUnit(sport)}`}`,
+    `Ø ${sport === "ride" ? num(g.power, " W") : `${pace(g.gap || g.speed, sport)}${paceUnit(sport)}`}`,
     g.hr ? `Ø HF ${Math.round(g.hr)}${g.max_hr ? ` (max ${Math.round(g.max_hr)})` : ""}` : "",
   ].filter(Boolean).map((t) => `<span>${t}</span>`).join("");
   const target = g.rated ? `<span class="${g.in_target === g.rated ? "ok" : "off"}">${g.in_target}/${g.rated} im Ziel</span>
