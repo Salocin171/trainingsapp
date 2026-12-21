@@ -100,7 +100,7 @@ def _local(dt: datetime) -> datetime:
 def _stream(points: list[tuple]) -> dict | None:
     """Punkte (Zeit, Puls, Watt, m/s) → Verlauf wie sync/garmin.parse_stream (t in s ab Start). Die Datei wird nicht
     gespeichert – services.import_file fasst den Verlauf gleich zusammen (zones.stream_stats)."""
-    points = sorted(p for p in points if p[0] is not None)
+    points = sorted((p for p in points if p[0] is not None), key=lambda p: p[0])  # nur Zeit: Puls/Watt können None sein
     if len(points) < 2:
         return None
     t0 = points[0][0]

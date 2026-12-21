@@ -91,3 +91,17 @@ def test_matching_manual_link_overrides_detection():
     assert forced[0][1]["match"] == "same" and not forced[1]
     none = compliance.evaluate([_track_session()], [{**activity, "feedback": {"plan_link": 0}}], today)
     assert 1 not in none[0] and none[1] == {"a"}
+
+
+def test_long_hilly_easy_ride_is_not_much_harder():
+    from app import compliance
+
+    easy = {"id": 1, "date": "2026-10-31", "sport": "ride", "name": "Rad lang", "steps": [step("steady", 270, 70)]}
+    ride = lambda minutes, if_, hard: {"id": "a", "date": "2026-10-31", "sport": "ride", "name": "Runde", "tss": 0,  # noqa: E731
+                                       "duration": minutes * 60, "metrics": {"if": if_, "signal_levels": {
+                                           "easy": minutes * 60 - hard * 60, "moderate": 0, "hard": hard * 60}}}
+    judge = lambda w, a: compliance.evaluate([w], [a], date(2026, 10, 31), {"ftp": 250})[0][1]["match"]  # noqa: E731
+    assert judge(easy, ride(270, 0.68, 15)) == "same"        # Anstiege: 15 min über 88 % FTP in 4,5 h
+    hour = {**easy, "steps": [step("steady", 60, 70)]}
+    assert judge(hour, ride(60, 0.85, 20)) == "different"    # 5 × 4 min hart statt locker
+    assert judge(hour, ride(60, 0.90, 5)) == "different"     # NP nahe der Schwelle

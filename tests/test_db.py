@@ -98,3 +98,29 @@ def test_provider_profile_newer_value_wins():
     # unplausible Kombination (LTHR über dem Maximalpuls der App) wird nicht übernommen
     values, _ = services._merge_profile(db.get_settings(), {"lthr_run": 230}, "garmin_seen", "garmin")
     assert "lthr_run" not in values
+
+
+def test_first_measured_threshold_replaces_the_default_for_older_activities_too():
+    from datetime import date
+
+    ride = {"id": "garmin:1", "date": "2026-08-01", "sport": "ride", "name": "Rad", "duration": 3600, "tss": 0,
+            "distance": 0, "metrics": {"np": 85, "tss_source": "np"}}
+    db.upsert_activities([ride])
+    assert db.get_activity("garmin:1")["tss"] == 22.3                          # Standardwert 180 W
+    db.save_settings({"ftp": 110}, today=date(2026, 9, 1), source="test")      # nie gemessen → gilt rückwirkend
+    assert db.get_activity("garmin:1")["tss"] == 59.7
+    db.save_settings({"ftp": 130}, today=date(2026, 12, 1), source="test")     # besser geworden → alte Einheit bleibt
+    assert db.get_activity("garmin:1")["tss"] == 59.7
+    db.save_settings({"ftp": 125}, today=date(2026, 12, 1), source="test")     # Tippfehler am selben Tag
+    assert db.get_settings()["threshold_history"]["ftp"] == [{"date": "", "value": 110}, {"date": "2026-12-01", "value": 125}]
+
+
+def test_single_activity_knows_it_was_a_brick_run():
+    minutes = [[2.6, 150]] * 40
+    act = lambda i, sport, start, sec: {"id": i, "date": "2026-11-02", "sport": sport, "name": i, "duration": sec, "tss": 50,  # noqa: E731
+                                        "distance": 0, "metrics": {"start_time": f"2026-11-02 {start}:00"}}
+    db.upsert_activities([act("garmin:1", "ride", "08:00", 7200), act("garmin:2", "run", "10:10", 2400)])
+    db.set_cache("stream:garmin:2", "2026-11-02T12:00", {"minutes": minutes})
+    listed = next(a for a in db.list_activities("2026-11-01", "2026-11-03") if a["id"] == "garmin:2")
+    assert db.get_activity("garmin:2") == listed and db.get_activity("fehlt") is None
+    assert listed["metrics"]["zone_check"]["confounded"] == ["Koppellauf direkt nach dem Rad"]

@@ -8,6 +8,9 @@ export const isFlat = (sport) => sport in meta.flat_tss_per_hour;
 
 export const stepTarget = (s, workoutTarget) => (s.target in TARGET_SHORT ? s.target : workoutTarget);
 
+// Watt gibt es nur auf dem Rad: ältere Lauf- und Ruder-Workouts mit Wattziel gelten als Tempo-% (wie workouts.step_target)
+const sportTarget = (s, w) => (stepTarget(s, w.target) === "power" && w.sport !== "ride" ? "pace" : stepTarget(s, w.target));
+
 export function* flatten(steps) {
   for (const s of steps) {
     if (s.kind === "repeat") for (let i = 0; i < s.count; i++) yield* flatten(s.steps);
@@ -54,7 +57,7 @@ export function workoutStats(w) {
   const n = w.sport === "swim" ? 3 : 2;  // Schwimmen IF³ (TrainingPeaks), sonst IF² – wie app/workouts.py
   for (const s of flatten(w.steps || [])) {
     duration += s.duration;
-    let pct = (Number(s.low) + Number(s.high)) / 2, target = stepTarget(s, w.target);
+    let pct = (Number(s.low) + Number(s.high)) / 2, target = sportTarget(s, w);
     if (!pct && s.kind === "interval" && w.sport !== "swim") [pct, target] = [allOutPct(s.duration), "power"];
     tss += (s.duration / 3600) * (Math.max(0, signal(w.sport, pct, target)) / 100) ** n * 100;
   }
@@ -66,11 +69,10 @@ export function workoutStats(w) {
 // Zielbereich eines Schritts in Watt / bpm / Pace, z. B. „210–230 W“ – wie zones.absolute_target: fehlt die Schwelle,
 // über das Zonenmodell nach Puls („≈“), fehlt auch die LTHR, nach Gefühl; Puls endet am Maximalpuls
 export function absoluteRange(s, sport, workoutTarget) {
-  let target = stepTarget(s, workoutTarget);
+  let target = sportTarget(s, { sport, target: workoutTarget });
   let lo = Number(s.low), hi = Number(s.high);
   if (["strength", "mobility"].includes(sport) || !(lo || hi)) return "";
   const eff = state.settings.effective || state.settings;
-  if (target === "power" && !["ride", "row"].includes(sport)) target = "pace";
   const lthrKey = meta.lthr_keys?.[sport] || "lthr_run";
   const [paceKey, meters, paceUnit] = { swim: ["css", 100, "/100 m"], row: ["row_pace", 500, "/500 m"] }[sport] || ["threshold_pace", 1000, "/km"];
   let key = target === "power" ? "ftp" : target === "hr" ? lthrKey : paceKey;
@@ -99,7 +101,7 @@ export function drawProfile(svg, steps, sport = "ride", workoutTarget = "power")
   for (const s of all) {
     const w = (s.duration / total) * W;
     const h1 = (Math.min(s.low, max) / max) * H, h2 = (Math.min(s.high, max) / max) * H;
-    const color = ZONE_COLORS[zoneOf(sport, (Number(s.low) + Number(s.high)) / 2, stepTarget(s, workoutTarget)) - 1];
+    const color = ZONE_COLORS[zoneOf(sport, (Number(s.low) + Number(s.high)) / 2, sportTarget(s, { sport, target: workoutTarget })) - 1];
     if (s.kind === "warmup" || s.kind === "cooldown") {
       // Einwärmen/Ausfahren: Rampe von → bis
       const [a, b] = s.kind === "warmup" ? [h1, h2] : [h2, h1];

@@ -220,3 +220,12 @@ def test_intervals_credentials_from_settings(monkeypatch):
 def test_gpx_with_mixed_time_zones():
     mixed = GPX.replace(b"2026-11-28T08:00:20Z", b"2026-11-28T08:00:20")  # ein Punkt ohne Zeitzone
     assert activity_files.parse_file("lauf.gpx", mixed, SETTINGS)["duration"] > 0
+
+
+def test_file_with_two_points_at_the_same_second():
+    """TCX-Runden wiederholen den Punkt an der Grenze – mal mit, mal ohne Tempo bzw. Watt."""
+    from datetime import datetime, timedelta
+
+    t = datetime(2026, 11, 28, 8)
+    stream = activity_files._stream([(t, 120.0, None, None), (t, 120.0, None, 3.0), (t + timedelta(seconds=1), 121.0, None, 3.0)])
+    assert stream["t"] == [0, 0, 1] and stream["speed"] == [None, 3.0, 3.0]

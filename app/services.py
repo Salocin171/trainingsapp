@@ -671,7 +671,8 @@ def update_notice() -> dict | None:
 def notice_seen(confirm: list[str]) -> dict:
     """Hinweis gelesen; `confirm`: vermutete Standardwerte, die der Nutzer als eigene Werte bestätigt."""
     meta = {k: {"source": "manuell"} for k in confirm if k in zones.THRESHOLD_KEYS}
-    return db.save_settings({"notice_seen": db.NOTICE_VERSION, **({"threshold_meta": meta} if meta else {})})
+    db.save_settings({"notice_seen": db.NOTICE_VERSION, **({"threshold_meta": meta} if meta else {})})
+    return settings_with_hints()
 
 
 def settings_with_hints() -> dict:

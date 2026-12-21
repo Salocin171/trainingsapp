@@ -24,7 +24,7 @@ from .workouts import FLAT_TSS_PER_HOUR, estimate_tss, hard_steps, step_pct, tot
 DURATION_RANGE = {"swim": (0.5, 2.0), "strength": (0.4, 2.0), "mobility": (0.4, 2.0)}
 DEFAULT_DURATION_RANGE = (0.6, 1.6)
 SHORT_REP_SECONDS = 120  # bei kürzeren Wiederholungen reagiert der Puls kaum, also großzügiger prüfen
-MUCH_HARDER_SHARE = 0.15  # lockerer Plan, aber so viel der Zeit in Pulszone 4–5: war ein anderes Training
+MUCH_HARDER_SHARE = 0.15  # lockerer Plan, aber so viel der Zeit hart (Watt/Tempo bzw. Pulszone 4–5): anderes Training
 HR_SPORTS = ("run", "ride", "row")  # Puls zum Prüfen (beim Schwimmen zu ungenau)
 # Allgemeine Wörter sagen nichts darüber, ob es dasselbe Training ist
 NAME_NOISE = {"laufen", "lauf", "radfahren", "rad", "schwimmen", "schwimmbad", "indoor", "locker", "min", "training"}
@@ -91,7 +91,8 @@ def _much_harder(workout: dict, activity: dict) -> str | None:
     if m.get("signal_levels") or (workout.get("sport") == "ride" and m.get("if")):
         easy, hard = zones.activity_level("ride", {"if": m["if"]}) if m.get("if") else (None, False)
         levels = m.get("signal_levels") or {}
-        if hard or levels.get("hard", 0) >= zones.HARD_MIN_SECONDS:
+        # Anteil statt fester 10 min: lange hügelige Ausfahrten sammeln die auch bei ruhigem Schnitt (ungeglättete Watt)
+        if hard or levels.get("hard", 0) >= max(zones.HARD_MIN_SECONDS, MUCH_HARDER_SHARE * sum(levels.values())):
             return "deutlich härter als geplant (nach " + ("Watt)" if workout.get("sport") == "ride" else "Tempo)")
         return None
     hr_zones = zones.five(m.get("hr_zones"))

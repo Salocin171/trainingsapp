@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from . import config, periodization
-from .zones import THRESHOLD_KEYS
+from .zones import THRESHOLD_KEYS, UNCONFIRMED
 
 # Schwellen: null = unbekannt. Standardwerte = Schätzung der Einrichtung für Freizeitsportler (Niveau „Fortgeschritten“,
 # 40 Jahre, ohne Geschlecht, 70 kg; zones.estimate_thresholds) – eher zu locker als zu hart, falls jemand nichts einträgt.
@@ -296,11 +296,17 @@ def save_settings(values: dict, today: date | None = None, source: str = "manuel
         meta, day = dict(current["threshold_meta"]), (today or date.today()).isoformat()
         history = {k: list(v) for k, v in (current.get("threshold_history") or {}).items()}
         for key in changed:
+            old = current["threshold_meta"].get(key) or {}
             if key in given or values[key] != current[key]:
                 meta[key] = {"source": (given.get(key) or {}).get("source") or source, "date": day}
             if key in values and values[key] != current[key]:  # Verlauf: TSS älterer Einheiten mit der alten Schwelle
                 entries = history.get(key) or [{"date": "", "value": current[key]}]
-                history[key] = [e for e in entries if e["date"] != day] + [{"date": day, "value": values[key]}]
+                if current[key] is None or old.get("source", "standard") in UNCONFIRMED or old.get("date") == day:
+                    # nie gemessen (Standard, geschätzt) oder heute schon geändert (Tippfehler): der neue Wert ersetzt den
+                    # alten auch rückwirkend – sonst blieben ältere Einheiten für immer auf einem Wert, der nie stimmte
+                    history[key] = [*entries[:-1], {**entries[-1], "value": values[key]}]
+                else:
+                    history[key] = [*entries, {"date": day, "value": values[key]}]
         values["threshold_meta"], values["threshold_history"] = meta, history
     if "week_hours" in values or "week_hours_history" in values:
         current = get_settings()
@@ -439,12 +445,9 @@ def _own_hr_zones(activities: list[dict]) -> list[dict]:
 
 def get_activity(activity_id: str) -> dict | None:
     with connect() as c:
-        r = c.execute("SELECT a.*, f.data AS feedback FROM activities a LEFT JOIN feedback f ON f.activity_id = a.id "
-                      "WHERE a.id = ?", (activity_id,)).fetchone()
-    if not r:
-        return None
-    return _own_hr_zones([{**dict(r), "metrics": json.loads(r["metrics"] or "{}"),
-                           "feedback": json.loads(r["feedback"] or "{}")}])[0]
+        r = c.execute("SELECT date FROM activities WHERE id = ?", (activity_id,)).fetchone()
+    # über den ganzen Tag: ob ein Lauf ein Koppellauf ist, zeigt erst die Radeinheit davor
+    return next((a for a in list_activities(r["date"], r["date"]) if a["id"] == activity_id), None) if r else None
 
 
 def delete_activity(activity_id: str) -> bool:
@@ -454,7 +457,7 @@ def delete_activity(activity_id: str) -> bool:
         found = c.execute("DELETE FROM activities WHERE id = ?", (activity_id,)).rowcount > 0
         if found:
             c.execute("DELETE FROM feedback WHERE activity_id = ?", (activity_id,))
-            c.execute("DELETE FROM cache WHERE key = ?", (f"laps:{activity_id}",))
+            c.execute("DELETE FROM cache WHERE key IN (?, ?)", (f"laps:{activity_id}", f"stream:{activity_id}"))
             c.execute("INSERT OR IGNORE INTO deleted_activities(id) VALUES (?)", (activity_id,))
     return found
 
