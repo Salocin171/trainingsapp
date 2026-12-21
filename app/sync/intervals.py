@@ -153,7 +153,7 @@ def import_activities(settings: dict, days: int = 120) -> list[dict]:
         r = h.get(f"/athlete/{athlete}/activities", params=params)
         r.raise_for_status()
     sport_map = {"Ride": "ride", "VirtualRide": "ride", "GravelRide": "ride", "MountainBikeRide": "ride",
-                 "EBikeRide": "ride", "Run": "run", "VirtualRun": "run", "TrailRun": "run", "Swim": "swim",
+                 "EBikeRide": "ride", "EMountainBikeRide": "ride", "TrackRide": "ride", "Cyclocross": "ride", "Run": "run", "VirtualRun": "run", "TrailRun": "run", "Swim": "swim",
                  "OpenWaterSwim": "swim", "Rowing": "row", "VirtualRow": "row",
                  "WeightTraining": "strength", "Yoga": "mobility", "Pilates": "mobility"}
     raw = [a for a in r.json() if a.get("start_date_local")]
