@@ -104,7 +104,7 @@ function draw(root) {
   const sy1 = (v) => T + (1 - (v - top.min) / (top.max - top.min)) * (H1 - T - B);
   // unten: Form mit Bereichen in % der Fitness des Tages (immer -35…+45 % sichtbar, damit die Bereiche lesbar bleiben)
   const tsbs = pts.map((p) => p.tsb), share = pts.map((p) => Math.max(p.ctl, fitness.zones_min_ctl) / 100);
-  const bottom = niceScale(Math.min(-35 * Math.max(...share), ...tsbs), Math.max(45 * Math.max(...share), ...tsbs), 4);
+  const bottom = niceScale(Math.min(-35 * Math.max(...share), ...tsbs), Math.max(45 * Math.max(...share), ...tsbs), 6);
   const y2 = H1 + GAP;
   const sy2 = (v) => y2 + 6 + (1 - (v - bottom.min) / (bottom.max - bottom.min)) * (H2 - 6 - B);
 
