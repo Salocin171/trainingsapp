@@ -48,9 +48,11 @@ def compute_series(tss_by_day: dict[str, float], start: date, end: date) -> list
 # „Form as a percentage of fitness“: −10 bis −30 % = optimal). Eine Studie zu den Prozentgrenzen gibt es nicht.
 # Unter CTL 60 gelten die Grenzen von CTL 60 – eigene Festlegung: ein Anstieg von 3 CTL/Woche ist bis CTL 45 risikoarm
 # (periodization.RAMP_RISK) und führt auf Dauer zu TSB −15 (−25 %); er soll keine Warnung auslösen.
+# „Frisch“ reicht bis +40 % statt Friels +25: der wirksamste Taper (2 Wochen, 41–60 % weniger Umfang; Bosquet et al.
+# 2007) führt mit den Zeitkonstanten oben rechnerisch zu +27 bis +42 % – am Renntag soll nicht „Fitness geht zurück“ stehen.
 FORM_MIN_CTL = 60
 FORM_ZONES = [
-    (25, "transition", "Übergang", "Sehr frisch – Fitness geht zurück"),
+    (40, "transition", "Übergang", "Sehr frisch – Fitness geht zurück"),
     (5, "fresh", "Frisch", "Frisch – gut für Wettkämpfe"),
     (-10, "neutral", "Neutral", "Neutral"),
     (-30, "productive", "Produktiv", "Produktives Training"),

@@ -58,7 +58,7 @@ export function fitnessTab(d) {
     <p class="muted small">${plannedNote} Fitness = gewichteter Schnitt des TSS über ca. 6 Wochen, Ermüdung über ca. 1 Woche,
       Form = Fitness − Ermüdung vom Vortag. Die farbigen Bereiche
       richten sich nach deiner Fitness (Form in % der CTL, mindestens CTL ${f.zones_min_ctl}); für einen Wettkampf sind etwa
-      +5 bis +25 % üblich.</p>
+      +5 bis +40 % üblich.</p>
     ${f.races.length ? raceTable(f.races) : ""}`;
 }
 
@@ -102,9 +102,9 @@ function draw(root) {
   // oben: Fitness und Ermüdung (eine Skala)
   const top = niceScale(0, Math.max(10, ...pts.map((p) => Math.max(p.ctl, p.atl))), 4);
   const sy1 = (v) => T + (1 - (v - top.min) / (top.max - top.min)) * (H1 - T - B);
-  // unten: Form mit Bereichen in % der Fitness des Tages (immer -35…+30 % sichtbar, damit die Bereiche lesbar bleiben)
+  // unten: Form mit Bereichen in % der Fitness des Tages (immer -35…+45 % sichtbar, damit die Bereiche lesbar bleiben)
   const tsbs = pts.map((p) => p.tsb), share = pts.map((p) => Math.max(p.ctl, fitness.zones_min_ctl) / 100);
-  const bottom = niceScale(Math.min(-35 * Math.max(...share), ...tsbs), Math.max(30 * Math.max(...share), ...tsbs), 4);
+  const bottom = niceScale(Math.min(-35 * Math.max(...share), ...tsbs), Math.max(45 * Math.max(...share), ...tsbs), 4);
   const y2 = H1 + GAP;
   const sy2 = (v) => y2 + 6 + (1 - (v - bottom.min) / (bottom.max - bottom.min)) * (H2 - 6 - B);
 

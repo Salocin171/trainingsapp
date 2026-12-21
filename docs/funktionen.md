@@ -269,9 +269,11 @@ und Quellen in [`app/nutrition.py`](../app/nutrition.py).
     geplanten (noch nicht erledigten) Workouts, bis zum letzten geplanten Workout bzw. zum nächsten Wettkampf
     (höchstens ein Jahr); Tage ohne Workout zählen als Ruhetag, Vorschläge nicht. Senkrechte Linien markieren A-, B- und
     C-Wettkämpfe; Kacheln und Tabelle zeigen Fitness und Form am Wettkampftag. Die Form steht in Bereichen nach Joe
-    Friel (`load.FORM_ZONES`), gerechnet in **% der Fitness** (TSB ÷ CTL): über +25 % Übergang, +5 bis +25 % frisch, −10
-    bis +5 % neutral, −30 bis −10 % produktiv, darunter Risiko. Bei CTL 100 sind das genau Friels feste TSB-Werte; wer
-    weniger oder mehr trainiert, bekommt passende Grenzen (unter CTL 60 gelten die von CTL 60). **Rampe** = Fitness heute minus vor 7 Tagen, bewertet wie in der Seitenleiste (`periodization.RAMP_RISK`).
+    Friel (`load.FORM_ZONES`), gerechnet in **% der Fitness** (TSB ÷ CTL): über +40 % Übergang, +5 bis +40 % frisch,
+    −10 bis +5 % neutral, −30 bis −10 % produktiv, darunter Risiko. Bei CTL 100 sind das Friels feste TSB-Werte – bis auf
+    die Obergrenze für „frisch“: Der wirksamste Taper (Bosquet et al. 2007) führt rechnerisch zu +27 bis +42 %. Wer
+    weniger oder mehr trainiert, bekommt passende Grenzen (unter CTL 60 gelten die von CTL 60). **Rampe** = Fitness heute
+    minus vor 7 Tagen, bewertet wie in der Seitenleiste (`periodization.RAMP_RISK`).
     Fadenkreuz mit allen Werten des Tages (auch per Tastatur: Diagramm fokussieren, ← →).
   - *Umfang*: Zeit, Strecke oder TSS je Sport als gestapelte Balken für die letzten 12 Wochen, 12 Monate oder alle Jahre,
     darunter als Tabelle. **Jahresvergleich**: kumuliert dieses Jahr gegen das Vorjahr, Tag für Tag, gesamt oder je

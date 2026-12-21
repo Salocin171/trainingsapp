@@ -147,7 +147,9 @@ def test_form_limits_scale_with_fitness():
 
     for ctl, tsb, text in ((100, -31, "Überlastungsrisiko"), (100, -29, "Produktives Training"),   # wie Friels feste Werte
                            (130, -31, "Produktives Training"), (70, -24, "Überlastungsrisiko"),
-                           (20, -15, "Produktives Training"), (0, 0, "Neutral")):                  # wenig Fitness: CTL 60
+                           (20, -15, "Produktives Training"), (0, 0, "Neutral"),                   # wenig Fitness: CTL 60
+                           (86, 29, "Frisch – gut für Wettkämpfe"),   # 2 Wochen mit halbem Umfang ab CTL 100 (Bosquet 2007)
+                           (77, 43, "Sehr frisch – Fitness geht zurück")):
         assert form_label(tsb, ctl) == text, (ctl, tsb)
     today = date(2026, 11, 3)  # Dienstag: Rad hart
     hard = lambda ctl, atl: templates.is_hard(recommend.plan_days(SETTINGS, today, {"ctl": ctl, "atl": atl}, [], [], {}, 1)[0]["kind"])  # noqa: E731
