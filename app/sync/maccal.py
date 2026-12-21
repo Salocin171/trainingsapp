@@ -13,7 +13,7 @@ from datetime import date
 from .. import zones
 from ..workouts import estimate_tss, step_target, total_duration
 
-SPORT_DE = {"swim": "Schwimmen", "ride": "Radfahren", "run": "Laufen", "strength": "Stabi / Kraft",
+SPORT_DE = {"swim": "Schwimmen", "ride": "Radfahren", "run": "Laufen", "row": "Rudern", "strength": "Stabi / Kraft",
             "mobility": "Dehnen / Yoga", "other": "Sonstiges"}
 MAX_TITLE_NAME = 30  # längere Programmnamen stehen nur in der Beschreibung
 KIND_DE = {"warmup": "Einwärmen", "interval": "Intervall", "recovery": "Erholung", "steady": "Konstant",

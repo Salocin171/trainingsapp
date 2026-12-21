@@ -126,6 +126,8 @@ def test_calendar_title_short_program_long_in_description():
 
     def text(sport, name):
         return maccal.event_text({"date": "2026-11-03", "sport": sport, "name": name, "steps": []}, SETTINGS)
+    from app.workouts import SPORTS
+    assert set(maccal.SPORT_DE) >= set(SPORTS) and text("row", "Technik")[0] == "Rudern – Technik"
 
     assert text("run", "Locker 40")[0] == "Laufen – Locker 40"
     title, desc = text("ride", "FTP-Test 20 min (nur bei HRV ok, sonst 75 min Z2)")
