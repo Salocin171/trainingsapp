@@ -15,15 +15,11 @@ import uuid
 from datetime import datetime, timezone
 from xml.etree import ElementTree
 
-from .workouts import FLAT_TSS_PER_HOUR
+from . import zones
 
 MAX_FILE_BYTES = 40 * 1024 * 1024
 SPORT_NAMES = {"swim": "Schwimmen", "ride": "Rad", "run": "Laufen", "row": "Rudern", "strength": "Kraft / Stabi",
                "mobility": "Dehnen / Yoga", "other": "Training"}
-LTHR_KEY = {"ride": "lthr_ride", "run": "lthr_run", "row": "lthr_row", "swim": "lthr_run"}
-FALLBACK_TSS_PER_HOUR = 50  # wie beim Garmin-Import, wenn weder Leistung noch Puls bekannt sind
-# Anstrengung (RPE 0–10) → geschätzter Intensitätsfaktor für von Hand eingetragene Einheiten ohne Puls
-RPE_IF = {0: 0.5, 1: 0.55, 2: 0.6, 3: 0.65, 4: 0.7, 5: 0.75, 6: 0.8, 7: 0.85, 8: 0.9, 9: 0.95, 10: 1.0}
 
 
 class FileError(ValueError):
@@ -34,15 +30,8 @@ class FileError(ValueError):
 
 def estimate_tss(sport: str, seconds: float, settings: dict, np: float | None = None, avg_hr: float | None = None,
                  rpe: float | None = None) -> float:
-    hours = seconds / 3600
-    if sport == "ride" and np and settings.get("ftp"):
-        return round(hours * (np / settings["ftp"]) ** 2 * 100, 1)
-    lthr = settings.get(LTHR_KEY.get(sport, ""))
-    if avg_hr and lthr and sport in LTHR_KEY:
-        return round(hours * (avg_hr / lthr) ** 2 * 100, 1)
-    if rpe is not None and sport not in FLAT_TSS_PER_HOUR:
-        return round(hours * RPE_IF[max(0, min(10, round(rpe)))] ** 2 * 100, 1)
-    return round(hours * FLAT_TSS_PER_HOUR.get(sport, FALLBACK_TSS_PER_HOUR), 1)
+    """TSS ohne Wert aus der Datei – zones.activity_tss (Quelle dort)."""
+    return zones.activity_tss(sport, seconds, settings, np, avg_hr, rpe=rpe)[0]
 
 
 def normalized_power(samples: list[tuple[datetime, float]]) -> float | None:
@@ -90,7 +79,9 @@ def _activity(source_id: str, start: datetime, sport: str, seconds: float, dista
     whole = ("avg_hr", "max_hr", "np", "avg_power", "elevation_gain")  # ganze Zahlen; speed bleibt in m/s
     metrics = {k: (round(v) if k in whole else v) for k, v in metrics.items() if v}
     if tss is None:
-        tss = estimate_tss(sport, seconds, settings, metrics.get("np"), metrics.get("avg_hr"))
+        tss, metrics["tss_source"] = zones.activity_tss(sport, seconds, settings, metrics.get("np"), metrics.get("avg_hr"))
+    else:
+        metrics["tss_source"] = "file"
     return {
         "id": source_id, "date": start.date().isoformat(), "sport": sport,
         "name": f"{SPORT_NAMES[sport]} {start:%H:%M}", "duration": int(round(seconds)), "tss": round(tss, 1),
@@ -330,9 +321,9 @@ def parse_file(filename: str, data: bytes, settings: dict, sport: str = "") -> d
     activity = PARSERS[ext](data, settings, source_id)
     if sport and sport != activity["sport"]:
         m = activity["metrics"]
-        activity = {**activity, "sport": sport,
-                    "name": activity["name"].replace(SPORT_NAMES[activity["sport"]], SPORT_NAMES[sport], 1),
-                    "tss": estimate_tss(sport, activity["duration"], settings, m.get("np"), m.get("avg_hr"))}
+        tss, source = zones.activity_tss(sport, activity["duration"], settings, m.get("np"), m.get("avg_hr"))
+        activity = {**activity, "sport": sport, "metrics": {**m, "tss_source": source},
+                    "name": activity["name"].replace(SPORT_NAMES[activity["sport"]], SPORT_NAMES[sport], 1), "tss": tss}
     return activity
 
 
@@ -345,16 +336,17 @@ def manual(values: dict, settings: dict) -> dict:
     if seconds <= 0:
         raise FileError("Bitte eine Dauer angeben.")
     avg_hr, rpe = values.get("avg_hr") or None, values.get("rpe")
+    tss, source = zones.activity_tss(sport, seconds, settings, avg_hr=avg_hr, rpe=rpe)
     # Startzeit nur, wenn angegeben – eine erfundene (12:00) täuschte sonst Koppelläufe und Doppelte vor
     start = datetime.fromisoformat(f"{values['date']}T{values['time']}") if values.get("time") else None
-    metrics = {"avg_hr": avg_hr, "manual": True}
+    metrics = {"avg_hr": avg_hr, "manual": True, "tss_source": source}
     km = float(values.get("km") or 0)
     if km and seconds:
         metrics["speed"] = round(km * 1000 / seconds, 3)
     return {
         "id": f"manual:{uuid.uuid4().hex[:12]}", "date": values["date"], "sport": sport,
         "name": (values.get("name") or "").strip() or SPORT_NAMES.get(sport, "Training"),
-        "duration": int(round(seconds)), "tss": estimate_tss(sport, seconds, settings, avg_hr=avg_hr, rpe=rpe),
+        "duration": int(round(seconds)), "tss": tss,
         "distance": km * 1000,
         "metrics": {**{k: v for k, v in metrics.items() if v},
                     **({"start_time": start.strftime("%Y-%m-%d %H:%M:%S")} if start else {})},

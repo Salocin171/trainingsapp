@@ -28,7 +28,7 @@ from .zones import LTHR_KEY
 STEP_KINDS = ("warmup", "interval", "recovery", "steady", "cooldown")
 SPORTS = ("swim", "ride", "run", "row", "strength", "mobility", "other")
 # Ohne Intensitätsziel: TSS pauschal pro Stunde
-FLAT_TSS_PER_HOUR = {"strength": 40, "mobility": 10}
+FLAT_TSS_PER_HOUR = zones.FLAT_TSS  # Kraft/Stabi, Dehnen: geplant, Datei, Garmin und von Hand gleich
 TARGETS = ("power", "pace", "hr")
 
 

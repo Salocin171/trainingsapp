@@ -21,6 +21,7 @@ DEFAULT_SETTINGS = {
     "row_pace": 135,             # Rudern: Schwellentempo in Sekunden pro 500 m (2:15)
     "lthr_row": 153,             # Laktatschwellen-Puls Rudern (bpm)
     "threshold_meta": {},        # {Schwelle: {"source": zones.SOURCES, "date": JJJJ-MM-TT}} – fehlt = Standardwert
+    "threshold_history": {},     # {Schwelle: [{"date": "" | JJJJ-MM-TT, "value"}]} – Wert ab Datum, "" = von Anfang an
     "birth_year": 0,             # Einrichtung (optional): Startwerte schätzen – 0 / "" = keine Angabe
     "sex": "",                   # m | f
     "level": "",                 # zones.LEVELS
@@ -289,10 +290,14 @@ def save_settings(values: dict, today: date | None = None, source: str = "manuel
     if changed:
         current = get_settings()
         meta, day = dict(current["threshold_meta"]), (today or date.today()).isoformat()
+        history = {k: list(v) for k, v in (current.get("threshold_history") or {}).items()}
         for key in changed:
             if key in given or values[key] != current[key]:
                 meta[key] = {"source": (given.get(key) or {}).get("source") or source, "date": day}
-        values["threshold_meta"] = meta
+            if key in values and values[key] != current[key]:  # Verlauf: TSS älterer Einheiten mit der alten Schwelle
+                entries = history.get(key) or [{"date": "", "value": current[key]}]
+                history[key] = [e for e in entries if e["date"] != day] + [{"date": day, "value": values[key]}]
+        values["threshold_meta"], values["threshold_history"] = meta, history
     if "week_hours" in values or "week_hours_history" in values:
         current = get_settings()
         with connect() as c:  # noch nie gespeichert (Standardwert) → kein früherer Wert für den Verlauf
@@ -392,8 +397,8 @@ def _own_hr_zones(activities: list[dict]) -> list[dict]:
     Zonen der Uhr bzw. von intervals.icu nur, wenn es keinen Verlauf gibt (zones_source = "device"), auf 5 Zonen gebracht."""
     from .analysis import EF_MAX_TEMP, INDOOR_WORDS, _brick_check
     from .workouts import lthr_for
-    from .zones import (LTHR_KEY, five, hr_zone_seconds, signal_level_seconds, signal_zone_seconds, swim_zone_seconds,
-                        zone_agreement)
+    from .zones import (LTHR_KEY, RECOMPUTED_SOURCES, activity_tss, five, hr_zone_seconds, signal_level_seconds,
+                        signal_zone_seconds, swim_zone_seconds, thresholds_on, zone_agreement)
 
     if not activities:
         return activities
@@ -416,6 +421,9 @@ def _own_hr_zones(activities: list[dict]) -> list[dict]:
             m["signal_levels"] = signal_level_seconds(sport, entry["signal"], settings)
         if entry.get("decoupling") is not None:
             m["decoupling"] = entry["decoupling"]
+        if m.get("tss_source") in RECOMPUTED_SOURCES:  # mit der Schwelle vom Tag der Einheit (threshold_history)
+            on_day = thresholds_on(settings, a["date"])
+            a["tss"] = activity_tss(sport, a.get("duration") or 0, on_day, m.get("np"), m.get("avg_hr"), hist)[0]
         if entry.get("minutes"):
             indoor = bool(m.get("indoor")) or any(w in (a.get("name") or "").lower() for w in INDOOR_WORDS)
             context = {"heat": not indoor and (m.get("temp") or 0) > EF_MAX_TEMP, "indoor": indoor,

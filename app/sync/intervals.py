@@ -12,7 +12,7 @@ from datetime import date, timedelta
 
 import httpx
 
-from .. import config
+from .. import config, zones
 from ..workouts import flatten, fmt_duration, step_target
 
 BASE = "https://intervals.icu/api/v1"
@@ -158,18 +158,27 @@ def import_activities(settings: dict, days: int = 120) -> list[dict]:
                  "WeightTraining": "strength", "Yoga": "mobility", "Pilates": "mobility"}
     raw = [a for a in r.json() if a.get("start_date_local")]
     withheld = [{"withheld": True, "start_time": a["start_date_local"]} for a in raw if a.get("_note") and not a.get("type")]
-    return withheld + [{
-        "id": f"intervals:{a['id']}",
-        "date": a["start_date_local"][:10],
-        "sport": sport_map.get(a.get("type"), "other"),
-        "name": a.get("name") or "Aktivität",
-        "duration": int(a.get("moving_time") or 0),
-        "tss": float(a.get("icu_training_load") or 0),
-        "distance": float(a.get("distance") or 0),
-        "metrics": {k: v for k, v in {
-            "avg_hr": a.get("average_heartrate"), "np": a.get("icu_weighted_avg_watts"),
-            "speed": a.get("average_speed"), "hr_zones": a.get("icu_hr_zone_times"),
-            "avg_power": a.get("icu_average_watts"), "start_time": a.get("start_date_local"),
-            "elevation_gain": a.get("total_elevation_gain"),
-        }.items() if v} | ({"indoor": True} if a.get("type") in ("VirtualRide", "VirtualRun") or a.get("trainer") else {}),
-    } for a in raw if not (a.get("_note") and not a.get("type"))]
+    out = []
+    for a in raw:
+        if a.get("_note") and not a.get("type"):
+            continue
+        sport = sport_map.get(a.get("type"), "other")
+        # ohne Belastung von intervals.icu nicht 0, sondern wie bei Dateien geschätzt (NP, Puls, pauschal)
+        tss, source = (float(a["icu_training_load"]), "intervals") if a.get("icu_training_load") else zones.activity_tss(
+            sport, float(a.get("moving_time") or 0), settings, a.get("icu_weighted_avg_watts"), a.get("average_heartrate"))
+        out.append({
+            "id": f"intervals:{a['id']}",
+            "date": a["start_date_local"][:10],
+            "sport": sport,
+            "name": a.get("name") or "Aktivität",
+            "duration": int(a.get("moving_time") or 0),
+            "tss": tss,
+            "distance": float(a.get("distance") or 0),
+            "metrics": {k: v for k, v in {
+                "avg_hr": a.get("average_heartrate"), "np": a.get("icu_weighted_avg_watts"),
+                "speed": a.get("average_speed"), "hr_zones": a.get("icu_hr_zone_times"),
+                "avg_power": a.get("icu_average_watts"), "start_time": a.get("start_date_local"),
+                "elevation_gain": a.get("total_elevation_gain"), "tss_source": source,
+            }.items() if v} | ({"indoor": True} if a.get("type") in ("VirtualRide", "VirtualRun") or a.get("trainer") else {}),
+        })
+    return withheld + out

@@ -248,18 +248,13 @@ def remove(workout: dict) -> None:
 
 # --- Import erledigter Aktivitäten ----------------------------------------
 
-def activity_tss(a: dict, settings: dict, sport: str = "") -> float:
-    """TSS: Garmin-Wert falls vorhanden, sonst aus Normalized Power bzw. Puls (hrTSS) geschätzt."""
+def activity_tss(a: dict, settings: dict, sport: str = "") -> tuple[float, str]:
+    """(TSS, Quelle): Garmin-Wert falls vorhanden, sonst geschätzt wie überall (zones.activity_tss: NP, Puls, pauschal –
+    Kraft und Dehnen wie geplant statt 50 je Stunde)."""
     if a.get("trainingStressScore"):
-        return float(a["trainingStressScore"])
+        return float(a["trainingStressScore"]), "garmin"
     seconds = float(a.get("movingDuration") or a.get("duration") or 0)
-    hours = seconds / 3600
-    if a.get("normPower") and settings.get("ftp"):
-        return hours * (a["normPower"] / settings["ftp"]) ** 2 * 100
-    lthr = lthr_for(sport, settings)
-    if a.get("averageHR") and lthr and sport in ("ride", "run", "swim", "row"):
-        return hours * (a["averageHR"] / lthr) ** 2 * 100
-    return hours * 50
+    return zones.activity_tss(sport, seconds, settings, a.get("normPower"), a.get("averageHR"))
 
 
 INDOOR_TYPES = {"indoor_cycling", "virtual_ride", "treadmill_running", "indoor_running", "virtual_run"}
@@ -300,15 +295,16 @@ def import_activities(settings: dict, days: int = 120) -> list[dict]:
     out = []
     for a in raw:
         sport = sport_from_text(a.get("activityType", {}).get("typeKey", ""))
+        tss, source = activity_tss(a, settings, sport)
         out.append({
             "id": f"garmin:{a['activityId']}",
             "date": a["startTimeLocal"][:10],
             "sport": sport,
             "name": a.get("activityName") or "Aktivität",
             "duration": int(a.get("movingDuration") or a.get("duration") or 0),
-            "tss": round(activity_tss(a, settings, sport), 1),
+            "tss": round(tss, 1),
             "distance": float(a.get("distance") or 0),
-            "metrics": activity_metrics(a, sport),
+            "metrics": {**activity_metrics(a, sport), "tss_source": source},
         })
     return out
 

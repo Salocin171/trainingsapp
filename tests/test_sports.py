@@ -146,7 +146,8 @@ def test_fit_file_becomes_activity():
     a = activity_files.parse_file("einheit.FIT", data, SETTINGS)
     assert a["sport"] == "row" and a["duration"] == 1800 and a["distance"] == 7000
     assert a["metrics"]["avg_hr"] == 150 and a["metrics"]["indoor"] is True
-    assert a["tss"] == round(0.5 * (150 / SETTINGS["lthr_row"]) ** 2 * 100, 1)
+    # Puls-TSS über die Pulsspalte: 150 von 165 bpm = 91 % LTHR → 85,4 % der Schwellenleistung → 0,5 h × 0,854² × 100
+    assert a["tss"] == 36.5 and a["metrics"]["tss_source"] == "hr"
     assert a["id"] == activity_files.parse_file("kopie.fit", data, SETTINGS)["id"]  # gleiche Datei, gleiche ID
     run = activity_files.parse_file("lauf.fit", _fit(1, 0, start, 3600, 12000, 160), SETTINGS)
     assert run["sport"] == "run" and run["metrics"]["speed"] == round(12000 / 3600, 3)
@@ -198,7 +199,8 @@ def test_upload_and_manual_entry_via_api():
     assert db.get_activity(m["id"])["feedback"] == {"rpe": 4, "note": "locker"}
     with_hr = client.post("/api/activities/manual", json={"date": "2026-11-27", "sport": "ride", "minutes": 60,
                                                           "avg_hr": 132}).json()
-    assert with_hr["tss"] == round((132 / db.get_settings()["lthr_ride"]) ** 2 * 100, 1)
+    # 132 von 153 bpm (Standard-LTHR Rad) = 86 % → Coggan-Pulsspalte ≈ 79 % FTP → 0,79² × 100 (früher (132/153)² = 74)
+    assert with_hr["tss"] == 62.6
     assert client.post("/api/activities/manual", json={"date": "2026-11-27", "sport": "run", "minutes": 0}).status_code == 422
 
 

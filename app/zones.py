@@ -504,6 +504,47 @@ def all_out_pct(seconds: float) -> float:
     return next((pct for limit, pct in ALL_OUT if seconds <= limit), 100)
 
 
+# TSS erledigter Einheiten ohne Wert von Garmin/intervals.icu/Datei (Quelle steht in metrics.tss_source):
+#   np     Rad: Stunden × (NP / FTP)² × 100 (Coggan)
+#   hr     Puls über die Pulsspalte des Zonenmodells in Watt/Tempo-% umgerechnet (wie geplante Pulsziele) – zonenbasiert
+#          wie das hrTSS von TrainingPeaks (dort an TRIMP angelehnt; die genaue Tabelle ist nicht veröffentlicht), mit
+#          Puls-Histogramm je Schlag, sonst aus dem Ø-Puls
+#   rpe    von Hand: Anstrengung 0–10 → IF 0,5–1,0 (RPE_IF)
+#   pauschal  ohne alles: Kraft/Stabi und Dehnen wie geplant (workouts.FLAT_TSS_PER_HOUR), sonst 50 je Stunde
+RPE_IF = {0: 0.5, 1: 0.55, 2: 0.6, 3: 0.65, 4: 0.7, 5: 0.75, 6: 0.8, 7: 0.85, 8: 0.9, 9: 0.95, 10: 1.0}
+FLAT_TSS = {"strength": 40, "mobility": 10}  # wie workouts.FLAT_TSS_PER_HOUR (zones darf workouts nicht laden)
+FALLBACK_TSS_PER_HOUR = 50
+RECOMPUTED_SOURCES = ("np", "hr")  # hängen von den Schwellen ab → mit der Schwelle vom Tag der Einheit neu rechnen
+
+
+def activity_tss(sport: str, seconds: float, s: dict, np: float | None = None, avg_hr: float | None = None,
+                 hr_hist: dict | None = None, rpe: float | None = None) -> tuple[float, str]:
+    """TSS einer erledigten Einheit → (TSS, Quelle)."""
+    hours, r = seconds / 3600, resolve(s)
+    if sport == "ride" and np and r.get("ftp"):
+        return round(hours * (np / r["ftp"]) ** 2 * 100, 1), "np"
+    lthr = r.get(LTHR_KEY.get(sport, "")) if sport in ZONE_MODEL else None
+    if lthr and (hr_hist or avg_hr) and sport not in FLAT_TSS:
+        if hr_hist:
+            total = sum(hr_hist.values())
+            load = sum(sec * intensity(sport, 100 * int(bpm) / lthr, "hr") ** 2 for bpm, sec in hr_hist.items())
+            return round(hours * load / total * 100, 1), "hr"
+        return round(hours * intensity(sport, 100 * avg_hr / lthr, "hr") ** 2 * 100, 1), "hr"
+    if rpe is not None and sport not in FLAT_TSS:
+        return round(hours * RPE_IF[max(0, min(10, round(rpe)))] ** 2 * 100, 1), "rpe"
+    return round(hours * FLAT_TSS.get(sport, FALLBACK_TSS_PER_HOUR), 1), "pauschal"
+
+
+def thresholds_on(s: dict, day: str) -> dict:
+    """Einstellungen mit den Schwellen, die am Tag `day` galten (threshold_history), sonst den aktuellen."""
+    out = dict(s)
+    for key, entries in (s.get("threshold_history") or {}).items():
+        valid = [e for e in sorted(entries, key=lambda e: e["date"]) if e["date"] <= day]
+        if valid:
+            out[key] = valid[-1]["value"]
+    return out
+
+
 def tss_exponent(sport: str) -> int:
     """TSS = Stunden × IF^n × 100: Schwimmen n = 3 (TrainingPeaks „Calculating Swimming TSS Score“: IF³), sonst 2."""
     return 3 if sport == "swim" else 2

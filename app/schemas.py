@@ -289,6 +289,7 @@ class SettingsIn(BaseModel):
     row_pace: Annotated[int | float, _limits("row_pace")] | None = None
     lthr_row: Annotated[int | float, _limits("lthr_row")] | None = None
     threshold_meta: dict[Literal[zones.THRESHOLD_KEYS], ThresholdMetaIn] = None
+    threshold_history: dict = None  # setzt der Server (db.save_settings); Wiederherstellen aus einer Sicherung
     birth_year: Annotated[int, Field(ge=0, le=2100)] = None
     sex: Literal["", "m", "f"] = None
     level: Literal[("", *zones.LEVELS)] = None
