@@ -13,7 +13,7 @@ Jede Anpassung wird als Begründung mitgegeben, damit nachvollziehbar bleibt, wa
 from datetime import date, timedelta
 from functools import cache
 
-from . import periodization, races as race_rules, templates, zones
+from . import nutrition, periodization, races as race_rules, templates, zones
 from .load import form_label, form_pct, step_load
 from .workouts import estimate_tss
 
@@ -67,8 +67,16 @@ RACE_WEEK_HINT = {
             "viel schlafen.",
     "short": "Rennwoche: Material checken, kohlenhydratreich essen, viel schlafen.",
 }
-NUTRITION_NOTE = ("\n\nVerpflegung wie im Rennen üben: 60–90 g Kohlenhydrate pro Stunde, Getränke und Gels "
-                  "aus dem Wettkampf testen.")
+
+
+def _nutrition_note(workout: dict, settings: dict) -> str:
+    """Verpflegung üben – nur vor langen Rennen und mit der Menge, die auch der Reiter Verpflegung nennt."""
+    if workout["sport"] == "swim" or not race_rules.is_long(settings.get("race_type"), settings):
+        return ""
+    c = nutrition.plan(workout, settings)["phases"]["during"]["carbs"]
+    amount = f"{c['low']}–{c['high']}" if c["low"] != c["high"] else f"{c['high']}"
+    return (f"\n\nVerpflegung wie im Rennen üben: {amount} g Kohlenhydrate pro Stunde, Getränke und Gels aus dem "
+            "Wettkampf testen.") if c["high"] else ""
 
 
 def slots_for(settings: dict, day: date) -> list[dict]:
@@ -219,7 +227,7 @@ def analyze(series: list[dict], activities: list[dict], wellness: dict, settings
         hints.append(PEAK_HINT.get(main, PEAK_HINT["triathlon"]))
     if week["race_week"]:
         hints.append(RACE_WEEK_HINT["triathlon" if main == "triathlon" else
-                                    "long" if race_rules.is_long(settings.get("race_type")) else "short"])
+                                    "long" if race_rules.is_long(settings.get("race_type"), settings) else "short"])
 
     return {
         "ctl": current["ctl"], "atl": current["atl"], "tsb": current["tsb"],
@@ -431,7 +439,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
                 reasons.append(f"Hitzetraining {heat_used[info['week_start']]}/{info['heat_sessions']} "
                                f"({info['weeks_to_race']} Wochen vor dem Rennen)")
             if kind in ("long", "race_pace") and block in ("build2", "peak"):
-                workout["description"] += NUTRITION_NOTE
+                workout["description"] += _nutrition_note({**workout, "date": iso}, settings)
             if not reasons:
                 week_label = "Entlastungswoche" if info["recovery"] else (
                     f"Belastungswoche {info['cycle_week']}/{info['cycle_len'] - 1}" if info["cycle_week"] else "")

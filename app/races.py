@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from datetime import date
 from math import ceil
 
+from . import zones
+
 
 @dataclass(frozen=True)
 class Distance:
@@ -25,7 +27,7 @@ class Distance:
     recovery: int    # Tage ohne harte Einheiten danach (inkl. rest)
     no_run: int = 0  # Tage Laufpause danach
     group: str = "other"  # Sportart für die Auswahl: tri | run | ride | row | other
-    long: bool = False    # lange Belastung (> ca. 2,5 h): Darmtraining in der Ernährung ab 16 Wochen vorher
+    long: bool = False    # für alle eine lange Belastung (> 2,5 h); sonst entscheidet die erwartete Dauer (is_long)
 
 
 DISTANCES = {
@@ -67,9 +69,18 @@ def catalog() -> list[dict]:
              "C": profile({"race_type": k, "priority": "C"})} for k, d in DISTANCES.items()]
 
 
-def is_long(race_type: str | None) -> bool:
-    """Lange Wettkampfbelastung (Ironman, 70.3, Marathon, Ultra, Radmarathon) – dafür lohnt sich Darmtraining."""
-    return DISTANCES.get(race_type or "other", DISTANCES["other"]).long
+# Ab hier profitieren Wettkämpfe von bis zu 90 g KH/h statt 30–60 (Jeukendrup 2014, „A step towards personalized sports
+# nutrition“; Burke et al. 2011) – dafür lohnt sich Darmtraining
+LONG_SECONDS = 2.5 * 3600
+
+
+def is_long(race_type: str | None, settings: dict) -> bool:
+    """Lange Wettkampfbelastung nach der erwarteten Dauer mit den eigenen Schwellen (zones.race_seconds): ein
+    Halbmarathon in 2:45 h ist lang, einer in 1:30 h nicht. Ironman, 70.3, Marathon, Ultra und Radmarathon immer.
+    Taper und Erholung richten sich weiter nach der Distanz – für eine Staffelung nach Dauer fehlt eine Quelle."""
+    if DISTANCES.get(race_type or "other", DISTANCES["other"]).long:
+        return True
+    return sum((zones.race_seconds(race_type, settings) or {}).values()) > LONG_SECONDS
 
 
 def effect(day: date, races: list[dict]) -> dict | None:

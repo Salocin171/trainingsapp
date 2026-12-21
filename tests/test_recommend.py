@@ -152,3 +152,12 @@ def test_form_limits_scale_with_fitness():
     today = date(2026, 11, 3)  # Dienstag: Rad hart
     hard = lambda ctl, atl: templates.is_hard(recommend.plan_days(SETTINGS, today, {"ctl": ctl, "atl": atl}, [], [], {}, 1)[0]["kind"])  # noqa: E731
     assert hard(130, 158) and not hard(70, 98)  # beide TSB −28: −22 % gegen −40 % der Fitness
+
+
+def test_fueling_note_only_before_long_races_and_with_the_calculated_amount():
+    monday = date(2027, 3, 1)  # Aufbau 2 vor dem Rennen am 27.6.
+    def notes(**s):
+        days = recommend.plan_days({**SETTINGS, "weight": 75, **s}, monday, {"ctl": 80, "atl": 80}, [], [], {}, 7)
+        return [d["workout"]["description"] for d in days if d.get("kind") in ("long", "race_pace")]
+    assert any("Verpflegung wie im Rennen üben: 90 g" in t for t in notes(race_type="ironman", ftp=300))
+    assert not any("Verpflegung wie im Rennen" in t for t in notes(race_type="run_10k", main_sport="run"))

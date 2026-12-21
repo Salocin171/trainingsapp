@@ -1,21 +1,28 @@
 """Verpflegung vor, während und nach einer Einheit – angepasst an Gewicht, Art der Einheit und Trainingsphase.
 
-Grundlage ist die geprüfte Kohlenhydrat-Logik aus dem Skill "tri-ernaehrung":
+Grundlage ist die geprüfte Kohlenhydrat-Logik aus dem Skill "tri-ernaehrung", gedeckelt nach Dauer und Energieverbrauch:
 
     Einheit                                   während (g/h)
     Lockere Radeinheit                        40–60 (unter 60 min: 0)
     … vor harter Folgeeinheit                 60–90
     Intervalle (VO2max/Schwelle) bis 75 min   0–30
     Sweet Spot / Schwelle 75–120 min          45–60
-    Lange Radeinheit / Renntempo              90 (Grundlage) → 90–100 → 100–120 (letzte 12 Wochen)
+    Lange Radeinheit / Renntempo ab 90 min    90 (Grundlage) → 90–100 → 100–120 (letzte 12 Wochen)
+    … ohne langes Rennen                      30–60 bis 2,5 h, darüber 60–90
     Koppellauf                                60–90
     Langer Lauf                               45–60 → 75–90 (letzte 12 Wochen)
     Lockerer Lauf                             0
     Schwimmen ab 75 min                       0–30
     Rudern ab 90 min bzw. intensiv ab 75 min  30–60
 
-    Die Stufen "letzte 12 Wochen" gelten nur vor langen Wettkämpfen (races.is_long: Ironman, 70.3, Marathon,
-    Ultra, Radmarathon) – vor einem 10-km-Lauf braucht es kein Darmtraining.
+    90 g/h und die Stufen "letzte 12 Wochen" gelten nur vor langen Wettkämpfen (races.is_long: erwartete Dauer über
+    2,5 h) – vor einem 10-km-Lauf braucht es kein Darmtraining. Sonst die Leitlinie: 30–60 g/h bis etwa 2,5 h, darüber
+    bis 90 g/h (Jeukendrup 2014; Burke et al. 2011).
+
+    Obergrenze: höchstens CARB_ENERGY_SHARE des geschätzten Energieverbrauchs. Jeukendrup (2014) rät, die Mengen bei
+    niedriger absoluter Intensität zu senken, weil dann auch weniger Kohlenhydrate verbrannt werden – eine Zahl nennt er
+    nicht. 60 % sind eine eigene Ableitung: in der Grundlage kommt ein großer Teil der Energie aus Fett, mehr
+    Kohlenhydrate liegen nur im Magen. Beispiel: 75 W ≈ 310 kcal/h → 45 g/h, 240 W ≈ 980 kcal/h → 145 g/h (kein Deckel).
 
     Vorher:  1–1,5 g/kg (locker), 1–2 g/kg (Intervalle), 2–3 g/kg (lange Radeinheit), 2–3 h vorher.
              Frühe Einheiten (Start vor 9 Uhr): 0,5–1 g/kg 60–90 min vorher, Vorabend KH-betont.
@@ -38,13 +45,20 @@ Startzeiten kommen aus dem Namen ("08:00 · Rad …").
 import re
 from datetime import date, timedelta
 
-from .races import is_long
-from .workouts import intensity_seconds, total_duration
+from . import zones
+from .races import LONG_SECONDS, is_long
+from .workouts import flatten, intensity_seconds, step_pct, total_duration
 
 DEFAULT_WEIGHT = 75.0
 ENDURANCE = ("ride", "run", "swim", "row")
 # Intensive Einheit: so viel Zeit hart (ab Sweet Spot) bzw. mittel (Tempo) – Einordnung über das Zonenmodell
 QUALITY_HARD_SECONDS, QUALITY_TEMPO_SECONDS = 6 * 60, 20 * 60
+
+GUT_TRAINING_MINUTES = 90  # Renndosis erst ab hier üben – so kurz ist die kürzeste Renntempo-Einheit Rad (templates)
+CARB_ENERGY_SHARE = 0.6
+KCAL_PER_G = 4             # Kohlenhydrate
+# Wirkungsgrad auf dem Rad 18–23 % (Moseley et al. 2004), Rudern gleich angenommen
+EFFICIENCY = 0.21
 
 KIND_LABEL = {
     "race_pace": "Renntempo", "long": "Lange Einheit", "quality": "Intensive Einheit", "easy": "Lockere Einheit",
@@ -125,22 +139,82 @@ def weeks_to_race(day: date, settings: dict) -> float | None:
     return days / 7 if days >= 0 else None
 
 
-def _gut_training_rate(weeks: float | None) -> tuple[int, int, str]:
-    """Darmtraining für lange Radeinheiten: Zielmenge steigt Richtung Rennen."""
-    if weeks is not None and weeks <= 12:
+def kcal_per_hour(sport: str, share: float, settings: dict, kg: float) -> float | None:
+    """Geschätzter Energieverbrauch bei `share` der Schwelle (Rad, Rudern: Leistung, Laufen: Tempo). None = unbekannt.
+    Laufen ≈ 1 kcal je kg und km (Margaria et al. 1963); Rudern: Watt = 2,8 · v³ (Concept2)."""
+    base = zones.signal_base(sport, zones.resolve(settings))
+    if not base or sport not in ("ride", "run", "row"):
+        return None
+    if sport == "run":
+        return kg * share * base * 3.6
+    return share * (base if sport == "ride" else 2.8 * base ** 3) / EFFICIENCY * 3.6 / 4.184
+
+
+def carb_cap(sport: str, share: float, settings: dict, kg: float) -> int | None:
+    """Höchstens so viele g KH/h sind bei diesem Energieverbrauch sinnvoll (auf 5 g abgerundet)."""
+    kcal = kcal_per_hour(sport, share, settings, kg)
+    return int(kcal * CARB_ENERGY_SHARE / KCAL_PER_G // 5) * 5 if kcal else None
+
+
+# Wechselzeiten Triathlon (min) – eigene Annahme
+TRANSITIONS = {"tri_sprint": (3, 2), "tri_olympic": (4, 2), "half": (5, 3), "ironman": (6, 4)}
+
+
+def race_preset(settings: dict) -> dict:
+    """Vorbelegung der Renntag-Planung (static/js/raceday.js) aus Wettkampfart, Schwellen und Gewicht: Strecken und
+    Wettkampftempo aus dem Zonenmodell, Kohlenhydrate nach erwarteter Dauer und Energieverbrauch. {} = Strecke unbekannt."""
+    race_type = settings.get("race_type")
+    meters = zones.RACE_METERS.get(race_type, {})
+    if not meters or "row" in meters:
+        return {}
+    share = {sport: sum(zones.race_range(sport, race_type, settings)) / 200 for sport in meters}
+    out = {"swim_km": meters.get("swim", 0) / 1000, "bike_km": meters.get("ride", 0) / 1000,
+           "run_km": round(meters.get("run", 0) / 1000, 1),
+           **dict(zip(("t1", "t2"), TRANSITIONS.get(race_type, (0, 0))))}
+    css = zones.resolve(settings).get("css")
+    if "swim" in share and css:
+        out["swim_offset"] = round(css * (1 / share["swim"] - 1))
+    if "ride" in share:
+        out["bike_if"] = round(share["ride"], 2)
+    if "run" in share:
+        out["run_pct"] = round(share["run"] * 100)
+    seconds = sum((zones.race_seconds(race_type, settings) or {}).values())
+    if seconds:  # Leitlinie wie oben: kurz fast nichts, bis 2,5 h 60, darüber 90 g/h auf dem Rad; im Laufen 60 (Magen)
+        for sport, key, top in (("ride", "carbs_bike", 90), ("run", "carbs_run", 60)):
+            rate = 30 if seconds <= 75 * 60 else 60 if seconds <= LONG_SECONDS else top
+            if sport in share:
+                cap = carb_cap(sport, share[sport], settings, float(settings.get("weight") or DEFAULT_WEIGHT))
+                out[key] = min(rate, cap or rate)
+    return out
+
+
+def _mean_intensity(workout: dict) -> float:
+    """Mittlerer Anteil der Schwelle über alle Schritte (zeitgewichtet)."""
+    steps = list(flatten(workout.get("steps", [])))
+    seconds = sum(s.get("duration", 0) for s in steps)
+    return sum(s.get("duration", 0) * zones.intensity(workout["sport"], *step_pct(workout, s)) for s in steps) / seconds if seconds else 0
+
+
+def _gut_training_rate(weeks: float | None, minutes: float) -> tuple[int, int, str]:
+    """Lange Radeinheiten: Darmtraining, dessen Zielmenge Richtung Rennen steigt. weeks None = kein langes Rennen → Leitlinie."""
+    if weeks is None:
+        if minutes * 60 <= LONG_SECONDS:
+            return 30, 60, "Bis 2,5 h: 30–60 g/h."
+        return 60, 90, "Über 2,5 h: 60–90 g/h, Verträglichkeit testen."
+    if weeks <= 12:
         return 100, 120, "Darmtraining Rennphase: 100 → 120 g/h üben, Rennprodukte nutzen."
-    if weeks is not None and weeks <= 16:
+    if weeks <= 16:
         return 90, 100, "Darmtraining: 90–100 g/h."
     return 90, 90, "Darmtraining: 90 g/h, Verträglichkeit notieren."
 
 
 def during_rate(workout: dict, kind: str, weeks: float | None, key_session_follows: bool) -> tuple[int, int, str]:
-    """(g/h von, bis, Begründung)."""
+    """(g/h von, bis, Begründung). weeks: Wochen bis zu einem langen Rennen, None = kein langes Rennen."""
     sport, minutes = workout.get("sport"), total_duration(workout.get("steps", [])) / 60
     if sport == "ride":
-        if kind in ("long", "race_pace"):
-            return _gut_training_rate(weeks)
-        if kind == "quality":
+        if kind == "long" or (kind == "race_pace" and minutes >= GUT_TRAINING_MINUTES):
+            return _gut_training_rate(weeks, minutes)
+        if kind in ("quality", "race_pace"):
             if minutes <= 75:
                 return 0, 30, "Kurz und intensiv: Speicher reichen, Mundspülung oder etwas Iso genügt."
             if minutes <= 120:
@@ -251,7 +325,7 @@ def plan(workout: dict, settings: dict, day_workouts: list[dict] | None = None,
     hours = seconds / 3600
     day = date.fromisoformat(workout["date"]) if workout.get("date") else date.today()
     weeks = weeks_to_race(day, settings)
-    race_weeks = weeks if is_long(settings.get("race_type")) else None  # Rennphase-Stufen nur vor langen Rennen
+    race_weeks = weeks if is_long(settings.get("race_type"), settings) else None  # Rennphase-Stufen nur vor langen Rennen
     start = start_time(workout)
     start_min = _minutes_of_day(start)
     later = _later_same_day(workout, day_workouts)
@@ -291,6 +365,11 @@ def plan(workout: dict, settings: dict, day_workouts: list[dict] | None = None,
 
     # --- während
     lo, hi, why = during_rate(workout, kind, race_weeks, key_follows)
+    cap = carb_cap(sport, _mean_intensity(workout), settings, kg) if hi else None
+    capped = cap is not None and cap < hi
+    if capped:
+        lo, hi = min(lo, cap), cap
+        why = f"Höchstens {cap} g/h: mehr verbrennst du bei dieser Intensität kaum (geschätzt aus Schwelle, Tempo und Gewicht)."
     during: dict = {"carbs": _q(lo, hi, "g/h") if endurance else None, "fluid": None, "protein": None,
                     "timing": "", "hint": why, "total": None}
     if endurance and hi:
@@ -359,8 +438,8 @@ def plan(workout: dict, settings: dict, day_workouts: list[dict] | None = None,
         notes.append("Ab 90 g/h Glukose und Fruktose etwa im Verhältnis 1 : 0,8 kombinieren.")
     elif rate >= 60:
         notes.append("Ab 60 g/h Glukose und Fruktose kombinieren (Mehrfach-Kohlenhydrat-Produkte).")
-    if sport == "ride" and kind in ("long", "race_pace") and phases["during"]["source"] == "calc":
-        notes.append(_gut_training_rate(race_weeks)[2])
+    if sport == "ride" and race_weeks is not None and hi >= 90 and phases["during"]["source"] == "calc" and not capped:
+        notes.append(why)
     if endurance and hours >= 2:
         notes.append("Natrium: Bedarf ist sehr individuell – ein Schweißtest sagt mehr als Pauschalwerte.")
     if endurance and hours >= 1 and not sweat:

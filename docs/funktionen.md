@@ -233,7 +233,9 @@ eine Runde = jede Übung einmal), Pause nach jeder Runde, Übungen (eine pro Zei
 Kohlenhydrate, Flüssigkeit, Eiweiß, Zeitpunkt und Tagesziel je Einheit. Gerechnet mit Gewicht und Schweißrate aus den
 Einstellungen, Art der Einheit, Wochen bis zum Wettkampf (Darmtraining) und den anderen Einheiten am Tag (Koppellauf,
 Qualität in < 8 h → schnell auffüllen). Steht in der Beschreibung ein Block „KH (… kg): – Vorher: … – Während: … –
-Danach: …“, gelten dessen Zahlen. Regeln in [`app/nutrition.py`](../app/nutrition.py).
+Danach: …“, gelten dessen Zahlen. Während der Einheit gibt es höchstens so viele Kohlenhydrate, wie 60 % des geschätzten
+Energieverbrauchs entsprechen (aus Watt bzw. Tempo und Gewicht) – wer langsamer oder leichter ist, bekommt weniger. Regeln
+und Quellen in [`app/nutrition.py`](../app/nutrition.py).
 
 ## Auswertung
 
@@ -294,8 +296,11 @@ Danach: …“, gelten dessen Zahlen. Regeln in [`app/nutrition.py`](../app/nutr
   - *TSS erledigter Einheiten*: Wert von Garmin, intervals.icu oder aus der Datei, sonst aus NP (Rad), dem Puls (über
     die Pulsspalte des Zonenmodells), der Anstrengung oder pauschal (Kraft und Dehnen wie geplant). TSS aus NP und Puls
     rechnet die App mit der Schwelle vom Tag der Einheit neu, wenn sich Schwellen ändern (`threshold_history`).
-  - *Renntag*: Zielwerte, Zeiten und Verpflegung je Disziplin (Annahmen in `RACE_DEFAULTS`,
-    [`app/static/js/raceday.js`](../app/static/js/raceday.js)).
+  - *Renntag*: Zielwerte, Zeiten und Verpflegung je Disziplin. Strecken, Rad-IF, Lauf-%, Schwimmzuschlag, Wechselzeiten
+    und Kohlenhydrate sind passend zur Wettkampfart, zu den Schwellen und zum Gewicht vorbelegt (`nutrition.race_preset`),
+    alles ist änderbar und wird gespeichert; nach einem Wechsel der Wettkampfart gelten die neuen Vorgaben. Trinkmenge aus
+    der eigenen Schweißrate (Verlust 1–2 % des Gewichts), sonst grob nach Temperatur. Übrige Annahmen in `RACE_DEFAULTS`
+    ([`app/static/js/raceday.js`](../app/static/js/raceday.js)).
 
 Alle Analysen nutzen die Zusammenfassungen der Aktivitäten (Dauer, Strecke, TSS, Puls, NP, Zonen, Bestleistungen) –
 Sekundendaten werden nicht geladen. Fitness, Umfang und Rekorde funktionieren mit jeder Quelle (Garmin, intervals.icu,
@@ -345,8 +350,10 @@ Als **Saisonziel** (A-Rennen) bestimmt die Wettkampfart auch die Blocklängen (`
 Taper + wettkampfspezifisch + Aufbau 2 + Aufbau 1, davor Grundlage: 5 km, 10 km und Sprint 1 + 4 + 4 + 4; Halbmarathon,
 Olympisch, Radrennen, Rudern und „Anderer Wettkampf“ 2 + 4 + 5 + 5; Marathon und Ultra 3 + 6 + 6 + 6; Radmarathon und
 70.3 2 + 6 + 6 + 6; Ironman 3 + 8 + 8 + 8.
-Darmtraining-Stufen in der Ernährung (bis 120 g/h) gibt es nur vor langen Wettkämpfen (Ironman, 70.3, Marathon,
-Ultra, Radmarathon).
+Darmtraining-Stufen in der Ernährung (90 bis 120 g/h) gibt es nur vor langen Wettkämpfen: Ironman, 70.3, Marathon, Ultra
+und Radmarathon immer, alle anderen, wenn die erwartete Dauer mit den eigenen Schwellen über 2,5 h liegt (`races.is_long`,
+z. B. ein Halbmarathon in 2:45 h). Sonst gilt die Leitlinie: 30–60 g/h bis 2,5 h, darüber bis 90 g/h. Taper und Erholung
+richten sich weiter nach der Distanz.
 
 In der Laufpause schlägt die App lockeres Rad statt Laufen vor; nach der Regenerationsphase steigt der Umfang von 70 %
 auf 90 %, harte Einheiten erst nach Ende der Erholung.
@@ -383,7 +390,8 @@ Bewusst regelbasiert und nachvollziehbar, jeder Vorschlag hat eine Begründung. 
    - Entlastungswoche: Intensität raus
    - keine Intensität bei einer Form unter −25 % der Fitness (TSB ÷ CTL), nur Regeneration unter −35 %
    - heute lockerer bei niedriger Trainingsbereitschaft oder schlechter HRV (Garmin)
-   - Koppellauf nach dem langen Rad ab Aufbau 2 (nur Triathlon); Verpflegungshinweis (60–90 g KH/h) bei langen Einheiten ab Aufbau 2
+   - Koppellauf nach dem langen Rad ab Aufbau 2 (nur Triathlon); vor langen Rennen Verpflegungshinweis mit der
+     berechneten Menge bei langen Einheiten ab Aufbau 2
    - Rennwoche: kein Stabi in den letzten 10 Tagen, Aktivierung 3 Tage und 1 Tag vorher, Ruhetag 2 Tage vorher
 5. **Warnungen**: zu schnelle Rampe (> 8 CTL/Woche), kein Ruhetag in 7 Tagen, mehr als 25 % intensive Ausdauerzeit.
 
