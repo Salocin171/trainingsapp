@@ -39,7 +39,9 @@ def test_run_personal_curve_and_inconsistent_results():
     # Marathon schneller als 5 km pro km → keine plausible Kurve, Median statt Ausreißer-Extrapolation
     odd = zones.run([{"meters": 5000, "seconds": 30 * 60}, {"meters": 42195, "seconds": 3 * 3600}], SETTINGS)
     assert odd["basis"].startswith("Median") and odd["riegel"] is None
-    assert zones.run([{"meters": 400, "seconds": 70}], SETTINGS) is None  # außerhalb der Formeln (< 3,5 min)
+    # außerhalb der Formeln (< 3,5 min): nicht mitgerechnet, aber mit Grund gezeigt statt still weggelassen
+    short = zones.run([{"meters": 400, "seconds": 70}], SETTINGS)
+    assert short["vdot"] is None and short["dropped"][0]["reason"] == "kürzer als 3,5 min"
 
 
 def test_ride_candidates_and_coggan():

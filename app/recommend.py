@@ -26,9 +26,15 @@ TYPE_DE = {"recovery": "Regeneration", "easy": "locker", "hard": "hart", "long":
 # Anteil einer Einheit an den Wochenstunden: Typ × Sportart
 TYPE_WEIGHT = {"recovery": 0.5, "easy": 1.0, "hard": 1.1, "long": 2.2}
 SPORT_WEIGHT = {"swim": 0.7, "ride": 1.3, "run": 0.8, "row": 1.0}
-# Feste Dauer (Minuten) für Stabi/Kraft je Block und für Dehnen/Yoga
+# Dauer (Minuten) für Stabi/Kraft je Block und für Dehnen/Yoga – voll ab FULL_FIXED_HOURS Wochenstunden, darunter
+# anteilig, aber nicht unter die Mindestdauer der Vorlage (eigene Regel: bei 3 h/Woche keine 45 min Stabi)
 STRENGTH_MINUTES = {"base": 45, "build1": 40, "build2": 35, "peak": 30, "taper": 20, "transition": 30}
 MOBILITY_MINUTES = 25
+FULL_FIXED_HOURS = 8
+# Wenig Stunden: Einheiten, die unter die Mindestdauer ihrer Vorlage fielen, fallen weg – zuerst Regeneration und
+# lockere Einheiten (die kürzesten zuerst), harte höchstens jede dritte der übrigen, die langen zuletzt
+DROP_RANK = {"recovery": 0, "easy": 1, "hard": 2, "long": 3}
+SLOT_TEMPLATE = {"recovery": "recovery", "easy": "endurance", "long": "long", "hard": "tempo"}
 HARD_ROTATION = {
     "base": ["sweetspot", "tempo"],
     "build1": ["threshold", "sweetspot"],
@@ -83,12 +89,36 @@ def _open_slots(slots: list[dict], taken_sports: list[str]) -> list[dict]:
     return out
 
 
-def _fixed_minutes(slot: dict, block: str) -> int | None:
+def _fixed_minutes(slot: dict, block: str, hours: float | None = None) -> int | None:
+    share = min(1.0, hours / FULL_FIXED_HOURS) if hours else 1.0
     if slot["sport"] == "strength":
-        return STRENGTH_MINUTES[block]
+        return max(templates.limits("stabi", "strength")[0], round(STRENGTH_MINUTES[block] * share))
     if slot["sport"] == "mobility":
-        return MOBILITY_MINUTES
+        return max(templates.limits("mobility", "mobility")[0], round(MOBILITY_MINUTES * share))
     return None
+
+
+def _min_minutes(slot: dict) -> int:
+    """Kürzeste sinnvolle Dauer der Vorlage, die diese Einheit bekäme."""
+    return templates.limits(SLOT_TEMPLATE.get(slot["type"], "endurance"), slot["sport"])[0]
+
+
+def _fit_pattern(slots: list[dict], minutes: float) -> set[int]:
+    """Indizes der Ausdauereinheiten, die bei diesem Budget wegfallen, damit jede übrige ihre Mindestdauer bekommt –
+    das Wochenmuster wird bei wenig Stunden kleiner, statt die Woche über das Soll zu füllen."""
+    active = [i for i, s in enumerate(slots) if s["sport"] in ENDURANCE]
+    dropped: set[int] = set()
+    while len(active) > 1:
+        per = minutes / sum(_weight(slots[i]) for i in active)
+        if all(per * _weight(slots[i]) >= _min_minutes(slots[i]) for i in active):
+            break
+        hard = [i for i in active if slots[i]["type"] == "hard"]
+        pool = hard if len(hard) > max(1, (len(active) - 1) // 3) else \
+            [i for i in active if slots[i]["type"] in ("recovery", "easy")] or active
+        victim = min(pool, key=lambda i: (DROP_RANK.get(slots[i]["type"], 1), _weight(slots[i]), -i))
+        active.remove(victim)
+        dropped.add(victim)
+    return dropped
 
 
 def _weight(slot: dict) -> float:
@@ -210,11 +240,14 @@ def _week_budgets(settings: dict, today: date, last_day: date) -> dict:
     week = periodization.monday(today)
     while week <= last_day:
         info = periodization.week_info(settings, week)
-        slots = [slot for i in range(7) for slot in slots_for(settings, week + timedelta(days=i))]
-        weight = sum(_weight(slot) for slot in slots if slot["sport"] in ENDURANCE)
-        fixed = sum(_fixed_minutes(slot, info["block"]) or 0 for slot in slots if slot["sport"] not in ENDURANCE)
-        endurance_minutes = max(info["target_hours"] * 60 - fixed, 0)
-        budgets[week.isoformat()] = {"info": info, "per_weight": endurance_minutes / weight if weight else 0.0}
+        slots = [(i, n, slot) for i in range(7) for n, slot in enumerate(slots_for(settings, week + timedelta(days=i)))]
+        hours = info["target_hours"]
+        fixed = sum(_fixed_minutes(s, info["block"], hours) or 0 for _, _, s in slots if s["sport"] not in ENDURANCE)
+        endurance_minutes = max(hours * 60 - fixed, 0)
+        dropped = _fit_pattern([s for _, _, s in slots], endurance_minutes)
+        weight = sum(_weight(s) for k, (_, _, s) in enumerate(slots) if s["sport"] in ENDURANCE and k not in dropped)
+        budgets[week.isoformat()] = {"info": info, "per_weight": endurance_minutes / weight if weight else 0.0,
+                                     "dropped": {(slots[k][0], slots[k][1]) for k in dropped}}
         week += timedelta(weeks=1)
     return budgets
 
@@ -290,7 +323,8 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
 
         hard_today = {sport for (d, sport) in hard_planned if d == iso}
         race_week_opener_done = False
-        for slot in open_slots:
+        skip = [slots[n] for i, n in week["dropped"] if i == day.weekday()]  # wenig Stunden: kleineres Wochenmuster
+        for slot in [s for s in open_slots if not any(s is x for x in skip)]:
             sport, slot_type = slot["sport"], slot["type"]
             reasons = []
             if effect and effect["type"] == "after" and sport == "run" and effect["days"] <= effect["no_run"]:
@@ -298,7 +332,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
                     continue  # Laufpause: Rad ist an dem Tag ohnehin geplant bzw. wird nie gefahren
                 sport, slot_type = "ride", "recovery"
                 reasons.append(f"Laufpause nach {race_name} (Tag {effect['days']}/{effect['no_run']}) – Rad statt Laufen")
-            minutes = _fixed_minutes(slot, block) if sport == slot["sport"] else None
+            minutes = _fixed_minutes(slot, block, info["target_hours"]) if sport == slot["sport"] else None
 
             if sport == "mobility":
                 kind = "mobility"

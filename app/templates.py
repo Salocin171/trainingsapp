@@ -7,7 +7,7 @@ Eigene Vorlagen: Funktion schreiben und in TEMPLATES eintragen.
 from typing import Callable, NamedTuple
 
 from . import exercises, zones
-from .workouts import estimate_tss, intensity_seconds, repeat, step
+from .workouts import SHORT_FOR_HR, estimate_tss, intensity_seconds, repeat, step
 
 ENDURANCE_SPORTS = ("swim", "ride", "run", "row")
 
@@ -46,13 +46,22 @@ def _warm_cool(sport: str) -> tuple[int, int]:
     return (10, 5) if sport in ("swim", "row") else (15, 10)
 
 
+MIN_WARM_COOL = {"swim": (5, 5), "row": (5, 5)}  # kürzer nicht (Rad, Laufen: 10 + 5 min)
+
+
 def _with_intervals(kind: str, zone: str):
-    """Einwärmen, n × (Belastung/Pause), Rest locker auffüllen, Ausfahren."""
+    """Einwärmen, n × (Belastung/Pause), Rest locker auffüllen, Ausfahren. Reicht die Zeit nicht für die üblichen
+    Wiederholungen, werden erst Ein- und Ausfahren kürzer, dann die Wiederholungen weniger – die Einheit bleibt so lang
+    wie geplant (wichtig bei wenigen Wochenstunden)."""
     def build(sport: str, minutes: int) -> list[dict]:
         on, off, n_min, n_max = INTERVALS[kind][sport if sport in ENDURANCE_SPORTS else "ride"]
         warm, cool = _warm_cool(sport)
+        need = warm + cool + n_min * (on + off)
+        if minutes < need:
+            low_warm, low_cool = MIN_WARM_COOL.get(sport, (10, 5))
+            warm, cool = max(low_warm, round(warm * minutes / need)), max(low_cool, round(cool * minutes / need))
         budget = minutes - warm - cool
-        n = max(n_min, min(n_max, int(budget // (on + off))))
+        n = max(1, min(n_max, int(budget // (on + off))))
         fill = max(0, budget - n * (on + off))
         steps = [step("warmup", warm, _z(sport, "rec")[0], _z(sport, "endu")[1]),
                  repeat(n, step("interval", on, *_z(sport, zone)), step("recovery", off, *_z(sport, "off")))]
@@ -197,8 +206,8 @@ DESCRIPTIONS = {
     "ftp_ramp": "Jede Minute etwas mehr Watt, bis es nicht mehr geht – dann ausfahren. FTP = 75 % der besten Minute.",
     "ftp_cp": "Einfahren, 3 min so hart wie möglich, 30 min ganz locker, dann 12 min so hart wie möglich. FTP aus "
               "Critical Power (beide Ausbelastungen).",
-    "ftp_12": "10 min locker einfahren, 1 min Vollgas, 20 min sehr locker (unter Grundlage, etwa 100 W – nur Laktat "
-              "abbauen), dann 12 min so hart wie möglich. FTP = Ø 12 min − 5 % der Sprint-Minute.",
+    "ftp_12": "10 min locker einfahren, 1 min Vollgas, 20 min sehr locker (unter Grundlage, etwa 35–45 % deiner FTP – "
+              "nur Laktat abbauen), dann 12 min so hart wie möglich. FTP = Ø 12 min − 5 % der Sprint-Minute.",
 }
 SWIM_HINT = " Pausen am Beckenrand. Ziel in % der CSS-Geschwindigkeit."
 ROW_HINT = " Ziel in % der Schwellengeschwindigkeit (Split pro 500 m)."
@@ -228,6 +237,9 @@ def build(kind: str, sport: str, minutes: int, settings: dict | None = None) -> 
     if race:  # Schritte im Standard-Wettkampftempo auf das der Wettkampfart setzen
         default = _z(sport, "race")
         steps = [*map(lambda s: _with_range(s, default, race), steps)]
+    slow = sport == "run" and settings and _slow_steps_to_hr(steps, settings)
+    if slow:
+        description += SLOW_RUN_HINT
     workout = {
         "sport": sport,
         "name": t.name,
@@ -239,6 +251,33 @@ def build(kind: str, sport: str, minutes: int, settings: dict | None = None) -> 
     if kind == "stabi":
         workout["circuit"] = stabi_circuit(workout["steps"])
     return workout
+
+
+# Langsamer als Gehen: Ziele unter ≈ 2 m/s (7,2 km/h; bevorzugter Übergang Gehen/Laufen, Hreljac 1995/Studie 2005,
+# zusammengefasst bei Wikipedia „Transition from walking to running“) gehen nach Puls statt nach Tempo – bei einer
+# Schwelle von 7:30/km lägen Regeneration und Pausen sonst bei 10–11 min/km.
+WALK_RUN_SPEED = 2.0
+SLOW_RUN_HINT = " Langsame Abschnitte nach Puls: so locker, dass Gehpausen erlaubt sind."
+
+
+def _slow_steps_to_hr(steps: list[dict], settings: dict) -> bool:
+    """Lauf-Schritte, deren Tempo-Ziel unter Gehtempo läge, auf Puls umstellen (in place). → True, wenn umgestellt."""
+    r = zones.resolve(settings)
+    speed, lthr = (1000 / r["threshold_pace"] if r.get("threshold_pace") else None), r.get("lthr_run")
+    if not speed or not lthr:
+        return False
+    changed = False
+    for s in steps:
+        if s.get("kind") == "repeat":
+            changed |= _slow_steps_to_hr(s["steps"], settings)
+        elif s.get("low") and speed * s["high"] / 100 < WALK_RUN_SPEED:
+            if s.get("duration", 0) < SHORT_FOR_HR:  # kurze Pause: der Puls kommt nicht hinterher → ohne Ziel, gehen
+                s.update(low=0, high=0)
+            else:
+                s.update(target="hr", low=round(zones.convert("run", s["low"], "pace", "hr")),
+                         high=round(zones.convert("run", s["high"], "pace", "hr")))
+            changed = True
+    return changed
 
 
 def _with_range(s: dict, old: tuple, new: tuple) -> dict:

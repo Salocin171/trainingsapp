@@ -490,7 +490,9 @@ def _load_stream_stats(activity: dict) -> dict:
     stats = cached[1] if cached and _stats_current(cached[1], activity["sport"]) else None
     if stats is None:
         stream = TARGETS["garmin"].import_stream(activity["id"].partition(":")[2])
-        stats = {**zones.stream_stats(stream, activity["sport"]), "decoupling": analysis.decoupling(stream, activity["sport"])}
+        speed = zones.signal_base("run", db.get_settings()) if activity["sport"] == "run" else None
+        stats = {**zones.stream_stats(stream, activity["sport"]),
+                 "decoupling": analysis.decoupling(stream, activity["sport"], speed)}
         if cached and "swim" in cached[1]:
             stats["swim"] = cached[1]["swim"]
     if activity["sport"] == "swim" and "swim" not in stats:
@@ -555,7 +557,7 @@ def ftp_test_pending() -> dict | None:
                 stats = _load_stream_stats(a)
             except Exception:  # noqa: BLE001 – beim nächsten Mal
                 continue
-        ftp = zones.ftp_from_test(kind, stats.get("power") or {})
+        ftp = zones.ftp_from_test(kind, stats.get("power") or {}, settings.get("weight") or None)
         if ftp and ftp != settings["ftp"]:
             return {"activity_id": a["id"], "date": a["date"], "name": a["name"], "test": zones.FTP_TESTS[kind][0],
                     "ftp": ftp, "current": settings["ftp"]}
@@ -588,7 +590,8 @@ def import_file(filename: str, data: bytes, sport: str = "") -> dict:
     if stream:  # Datei wird nicht gespeichert: Verlauf gleich zusammenfassen (eigene Zonen, Abgleich, Drift)
         db.set_cache(f"stream:{activity['id']}", datetime.now().isoformat(timespec="minutes"),
                      {**zones.stream_stats(stream, activity["sport"]),
-                      "decoupling": analysis.decoupling(stream, activity["sport"])})
+                      "decoupling": analysis.decoupling(stream, activity["sport"], zones.signal_base("run", db.get_settings())
+                                                        if activity["sport"] == "run" else None)})
     return activity
 
 
@@ -902,13 +905,16 @@ def analysis_data(refresh: bool) -> dict:
     activities = [a for a in all_activities if a["date"] >= (today - timedelta(days=365)).isoformat()]
     garmin_metrics, garmin_error, fetched_at = _garmin_metrics(today, refresh)
     settings = db.get_settings()
-    ftp = settings["ftp"]
+    ftp = settings["ftp"] or 0
     # FTP am Tag der Einheit (Garmin-Verlauf), heute = Einstellung
     ftp_history = [{"date": e["date"], "watts": e["value"]} for e in (garmin_metrics or {}).get("ftp_series") or []]
     ftp_history.append({"date": today.isoformat(), "watts": ftp})
+    # nicht gemessene FTP (Standardwert, geschätzt) filtert nicht nach NP/FTP – Garmin-Verlauf zählt als gemessen
+    confirmed = len(ftp_history) > 1 or (settings["threshold_meta"].get("ftp") or {}).get("source", "standard") \
+        not in zones.UNCONFIRMED
     return {
         "efficiency": analysis.ef_series(activities, today, ftp_history if len(ftp_history) > 1 else ftp,
-                                         settings.get("threshold_pace") or 0, _drifts(activities)),
+                                         settings.get("threshold_pace") or 0, _drifts(activities), confirmed),
         "zones": analysis.zone_weeks(activities, today, volume.hard_ids(
             activities, db.list_workouts("0000-01-01", today.isoformat()), today, settings)),
         "power_curve": analysis.power_curve(activities, today, ftp),

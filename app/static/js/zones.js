@@ -316,8 +316,12 @@ function confidence(c) {
 
 const empty = (text) => `<div class="zc-empty"><p>${text}</p></div>`;
 
+// Zeiten außerhalb der Formeln (unter 3,5 min, über 5 h) nennen statt still weglassen
+const droppedHint = (r) => (r?.dropped?.length ? `<p class="hint">Nicht mitgerechnet: ${r.dropped.map((d) =>
+  `${fmtNum(d.meters / 1000)} km in ${fmtClock(d.seconds)} (${escapeHtml(d.reason)})`).join(", ")} – außerhalb der Daniels-Formeln.</p>` : "");
+
 function renderRun(r) {
-  if (!r) return empty("Trag mindestens eine Zeit ein – zum Beispiel deinen letzten 10-km-Lauf.");
+  if (!r || !r.vdot) return empty("Trag mindestens eine Zeit ein – zum Beispiel deinen letzten 10-km-Lauf.") + droppedHint(r);
   const pace = (s) => `${secToPace(s)}`;
   const models = r.models.map((m) => ({ name: m.name, detail: m.detail, lo: m.fast, hi: m.slow }));
   const KM = { "5k": 5, "10k": 10, half: 21.0975, marathon: 42.195 };
@@ -332,6 +336,7 @@ function renderRun(r) {
     + rangeChart(models, { lo: r.zone2.fast, hi: r.zone2.slow }, pace, true)
     + applyRow("run", r.threshold_pace, `${pace(r.threshold_pace)} /km`, r.current, `${pace(r.current || 0)} /km`)
     + confidence(r.confidence)
+    + droppedHint(r) + (r.note ? `<p class="hint">${escapeHtml(r.note)}</p>` : "")
     + (r.riegel ? `<p class="hint">Ausdauerprofil: Exponent ${fmtNum(r.riegel.exponent)} (üblich ${fmtNum(r.riegel.usual)}) – ${escapeHtml(r.riegel.text)}.</p>` : "")
     + details("run", `<details class="zc-more"><summary>VDOT ${fmtNum(r.vdot)}: Prognosen und Trainingstempi</summary>
         <p class="muted small">Grundlage: ${escapeHtml(r.basis)}</p>

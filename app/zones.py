@@ -26,8 +26,8 @@ Puls
     eigene Ableitung), Rudern wie Rad; ohne LTHR die Garmin-Standardzonen in % des Maximalpulses: Z2 60–70 %. Zonen
     ohne Lücken: jede beginnt bei ihrer Prozentgrenze (kaufmännisch gerundet) und endet 1 bpm vor der nächsten – so
     gehört jeder Pulswert zu genau einer Zone.
-Schwimmen: CSS nur aus Strecken bis 1500 m (kritische Geschwindigkeit gilt für Belastungen von wenigen bis ca.
-    30 Minuten); längere Strecken zeigt der Rechner nur zum Vergleich.
+Schwimmen: CSS nur aus Belastungen bis 30 min (kritische Geschwindigkeit gilt für Belastungen von wenigen bis ca.
+    30 Minuten); längere zeigt der Rechner nur zum Vergleich.
 VO2max (ml/kg/min), je Sportart mehrere Schätzungen; Vorschlag = Bereich, in dem sich die meisten überlappen
     Laufen: Daniels-VDOT (aus den Laufzeiten; „effektive“ VO2max inkl. Laufökonomie), Cooper-Test
     (Cooper 1968: VO2max = (Strecke in 12 min − 504,9) / 44,73), Herzfrequenz-Verhältnis (Uth et al. 2004:
@@ -59,6 +59,7 @@ DANIELS = {  # Trainingsbereiche in % des VDOT
 RACES = {"5k": 5000, "10k": 10000, "half": 21097.5, "marathon": 42195}
 RACE_LABEL = {"5k": "5 km", "10k": "10 km", "half": "Halbmarathon", "marathon": "Marathon"}
 VDOT_MINUTES = (3.5, 300)  # Gültigkeitsbereich der Formeln (Renndauer)
+VDOT_TABLE_MIN = 30        # Daniels' Tabellen beginnen bei VDOT 30 – darunter rechnet die Formel weiter (Schätzung)
 RIEGEL_EXPONENT = 1.06
 RIEGEL_RANGE = (1.0, 1.25)  # plausible persönliche Exponenten; außerhalb passen die Ergebnisse nicht zusammen
 FRIEL_PACE = [("Z1", 1.29, None), ("Z2", 1.14, 1.29), ("Z3", 1.06, 1.13), ("Z4", 0.99, 1.05), ("Z5", None, 0.99)]
@@ -141,10 +142,13 @@ def _confidence(n: int, spread: float | None, tight: float, loose: float) -> dic
 
 def run(results: list[dict], settings: dict) -> dict | None:
     """results: [{"meters", "seconds", "label"?}] → Schwellentempo, VDOT, Prognosen, Zonen."""
-    valid = [r for r in results if not r.get("off") and (r.get("meters") or 0) > 0
-             and VDOT_MINUTES[0] * 60 <= (r.get("seconds") or 0) <= VDOT_MINUTES[1] * 60]
+    entered = [r for r in results if not r.get("off") and (r.get("meters") or 0) > 0 and (r.get("seconds") or 0) > 0]
+    valid = [r for r in entered if VDOT_MINUTES[0] * 60 <= r["seconds"] <= VDOT_MINUTES[1] * 60]
+    dropped = [{"meters": r["meters"], "seconds": r["seconds"],
+                "reason": "kürzer als 3,5 min" if r["seconds"] < VDOT_MINUTES[0] * 60 else "länger als 5 h"}
+               for r in entered if r not in valid]  # außerhalb der Daniels-Formeln: zeigen statt still weglassen
     if not valid:
-        return None
+        return {"dropped": dropped, "vdot": None} if dropped else None
     for r in valid:
         r["vdot"] = round(vdot(r["meters"], r["seconds"]), 1)
     fit = _fit_loglog([(r["meters"], r["seconds"]) for r in valid])
@@ -193,6 +197,9 @@ def run(results: list[dict], settings: dict) -> dict | None:
         "riegel": riegel,
         "confidence": _confidence(len(valid), spread, 1.5, 3.0),
         "current": settings.get("threshold_pace"),
+        "dropped": dropped,
+        **({"note": f"VDOT unter {VDOT_TABLE_MIN} liegt unter Daniels' Tabellen – die Formel rechnet weiter, die Werte "
+                    "sind eine Schätzung."} if value < VDOT_TABLE_MIN else {}),
     }
 
 
@@ -252,13 +259,14 @@ def ride(inputs: dict, settings: dict, own_estimates: list[dict] | None = None) 
 
 # --- Schwimmen --------------------------------------------------------------------------------------------------------
 
-CSS_MAX_METERS = 1500  # längere Strecken bestimmen die Regression sonst fast allein (Tempo ≈ 1 h statt ≈ 30 min)
+CSS_MAX_SECONDS = 30 * 60  # kritische Geschwindigkeit gilt für Belastungen bis ≈ 30 min (Swim Smooth: CSS ≈ 1500-m-Tempo);
+# nach Dauer statt Strecke: für langsamere Schwimmer dauern 1500 m 40 min und mehr
 
 
 def critical_speed(results: list[dict]) -> float | None:
     """m/s aus mindestens zwei Strecken: Steigung der Geraden Strecke = CS·Zeit + D′ (Regression)."""
-    pts = [(r["seconds"], r["meters"]) for r in results if 0 < (r.get("meters") or 0) <= CSS_MAX_METERS
-           and (r.get("seconds") or 0) > 0 and not r.get("off")]
+    pts = [(r["seconds"], r["meters"]) for r in results if (r.get("meters") or 0) > 0
+           and 0 < (r.get("seconds") or 0) <= CSS_MAX_SECONDS and not r.get("off")]
     if len({t for t, _ in pts}) < 2:
         return None
     mt, md = sum(t for t, _ in pts) / len(pts), sum(d for _, d in pts) / len(pts)
@@ -279,7 +287,7 @@ def _pace_zones(threshold: float, sport: str, unit: float) -> list[dict]:
 
 def swim(results: list[dict], settings: dict) -> dict | None:
     results = [r for r in results if not r.get("off") and (r.get("meters") or 0) > 0 and (r.get("seconds") or 0) > 0]
-    used = [r for r in results if r["meters"] <= CSS_MAX_METERS]
+    used = [r for r in results if r["seconds"] <= CSS_MAX_SECONDS]
     cs = critical_speed(used)
     if not cs:
         return None
@@ -288,7 +296,7 @@ def swim(results: list[dict], settings: dict) -> dict | None:
     zone2 = {"fast": round(css / (high / 100)), "slow": round(css / (low / 100)),
              "method": f"Zonenmodell der App: Coquelin {low:g}–{high:g} % der CSS-Geschwindigkeit"}
     long = [{"meters": r["meters"], "seconds": r["seconds"], "pace": round(r["seconds"] / r["meters"] * 100)}
-            for r in results if r["meters"] > CSS_MAX_METERS]
+            for r in results if r["seconds"] > CSS_MAX_SECONDS]
     return {"css": round(css), "basis": "kritische Geschwindigkeit aus " + " und ".join(f"{r['meters']:g} m" for r in used),
             "zones": _pace_zones(css, "swim", 100), "zone2": zone2, "current": settings.get("css"), "long": long,
             "confidence": {"level": "high", "text": "Gerade durch alle Strecken."} if len(used) > 2 else
@@ -793,10 +801,11 @@ def resolve(s: dict, year: int | None = None) -> dict:
     fill("lthr_ride", run_lthr and run_lthr - BIKE_LTHR_OFFSET)
     fill("lthr_run", ride_lthr and ride_lthr + BIKE_LTHR_OFFSET)
     fill("lthr_row", run_lthr and run_lthr - BIKE_LTHR_OFFSET or ride_lthr)
-    if s.get("birth_year") or s.get("level") or s.get("sex"):
+    if s.get("birth_year") or s.get("level") or s.get("sex") or s.get("weight"):
         guess = estimate_thresholds(s.get("birth_year") or None, s.get("sex") or "", s.get("level") or "",
                                     s.get("weight") or None, year or date.today().year)
-        for key in THRESHOLD_KEYS:
+        # nur mit Gewicht: FTP über W/kg (FTP-Test, Rampe); alles andere braucht Alter, Geschlecht oder Niveau
+        for key in THRESHOLD_KEYS if (s.get("birth_year") or s.get("level") or s.get("sex")) else ("ftp",):
             fill(key, guess[key])
     return {**out, "estimated": estimated}
 
@@ -1093,7 +1102,8 @@ FTP_TESTS = {
     "ftp_cp": ("Critical-Power-Test 3 + 12 min", lambda p: critical_power(p["180"], 180, p["720"], 720)),
     "ftp_12": ("12-min-Test mit Sprint", lambda p: p["720"] - 0.05 * p["60"]),
 }
-FTP_RANGE = (50, 600)  # W – außerhalb war es kein echter Test (z. B. abgebrochen)
+FTP_RANGE = (30, 700)    # W ohne Gewicht (wie THRESHOLD_LIMITS)
+FTP_WKG_RANGE = (1.0, 7.0)  # W/kg – darunter abgebrochen, darüber kein Mensch (eigene Grenzen um Coggans Tabelle)
 
 
 def ftp_test_kind(name: str) -> str | None:
@@ -1108,12 +1118,14 @@ def ftp_test_kind(name: str) -> str | None:
     return "ftp_12" if re.search(r"\b12\b", t) else "ftp_20"
 
 
-def ftp_from_test(kind: str, power: dict) -> int | None:
+def ftp_from_test(kind: str, power: dict, weight: float | None = None) -> int | None:
+    """FTP aus einem Test; None, wenn das Ergebnis kein echter Test war (abgebrochen) – mit Gewicht relativ geprüft."""
     try:
         ftp = FTP_TESTS[kind][1](power)
     except (KeyError, ZeroDivisionError):
         return None
-    return round(ftp) if FTP_RANGE[0] <= ftp <= FTP_RANGE[1] else None
+    lo, hi = (FTP_WKG_RANGE[0] * weight, FTP_WKG_RANGE[1] * weight) if weight else FTP_RANGE
+    return round(ftp) if lo <= ftp <= hi else None
 
 
 # --- VO2max -----------------------------------------------------------------------------------------------------------
@@ -1176,7 +1188,7 @@ def vo2max(inputs: dict, run_result: dict | None, ride_inputs: dict, row_results
     sports = {"run": [], "ride": [], "row": []}
     missing = {"run": [], "ride": [], "row": []}
 
-    if run_result:
+    if run_result and run_result.get("vdot"):
         sports["run"].append(_estimate("daniels", "Daniels-VDOT", "aus deinen Laufzeiten", run_result["vdot"],
                                        "„Effektive“ VO2max – gute Laufökonomie hebt sie, schlechte senkt sie."))
     else:

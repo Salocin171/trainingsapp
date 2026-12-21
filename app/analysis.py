@@ -20,6 +20,7 @@ Optionale Felder (werden genutzt, wenn der Import sie liefert, sonst wird die Re
 from datetime import date, datetime, timedelta
 from statistics import median
 
+from .db import DEFAULT_SETTINGS
 from .periodization import monday
 from .templates import ENDURANCE_SPORTS
 from .zones import five
@@ -45,7 +46,9 @@ EF_MAX_HR_OFFSET = 15           # bpm: so weit darf der Ø-Puls vom Referenzpuls
 # für jedes Leistungsniveau passen: 110 bpm pro FTP = 0,29 bpm/W bei FTP 385, aber 0,55 bpm/W bei FTP 200.
 EF_SLOPE_DEFAULT = {"ride": 110, "run": 150}   # falls zu wenig eigene Daten
 EF_SLOPE_RANGE = {"ride": (40, 230), "run": (50, 300)}
-EF_SCALE_FALLBACK = {"ride": 250, "run": 250}  # W bzw. m/min (4:00/km), wenn FTP/Schwellentempo fehlen
+# wenn FTP/Schwellentempo fehlen: die Standardwerte der App (W bzw. m/min)
+EF_SCALE_FALLBACK = {"ride": DEFAULT_SETTINGS["ftp"], "run": 60000 / DEFAULT_SETTINGS["threshold_pace"]}
+RUN_MOVING_SHARE = 0.5  # Laufen zählt als Bewegung ab der Hälfte der Schwellengeschwindigkeit (sonst 1,5 m/s)
 EF_SLOPE_PAIR_DAYS = 42         # Steigung nur aus Paaren innerhalb von 6 Wochen (gleiche Form)
 EF_SLOPE_MIN_PAIRS = 15
 EF_TREND_DAYS = 28
@@ -112,12 +115,13 @@ def _days_between(d1: str, d2: str) -> int:
     return abs((date.fromisoformat(d1[:10]) - date.fromisoformat(d2[:10])).days)
 
 
-def decoupling(stream: dict | None, sport: str) -> float | None:
+def decoupling(stream: dict | None, sport: str, threshold_speed: float | None = None) -> float | None:
     """Puls-Drift in %: um wie viel die Effizienz (Leistung bzw. steigungsbereinigtes Tempo pro Puls) in der zweiten
     Hälfte unter der ersten liegt (Pa:HR-Entkopplung). Positiv = Puls ist bei gleicher Leistung gestiegen.
 
     stream: Verlauf aus sync/garmin.parse_stream (t, hr, power bzw. gap/speed). Ohne die ersten 10 min und ohne
-    Stehen/Gehen (Laufen unter 1,5 m/s) bzw. Stopps (Rad unter 0,5 m/s). None, wenn Kanäle fehlen oder zu wenig übrig ist.
+    Stehen/Gehen (Laufen unter der Hälfte der Schwellengeschwindigkeit, ohne Schwelle 1,5 m/s) bzw. Stopps (Rad unter
+    0,5 m/s). None, wenn Kanäle fehlen oder zu wenig übrig ist.
     """
     if not stream:
         return None
@@ -131,7 +135,7 @@ def decoupling(stream: dict | None, sport: str) -> float | None:
         if not 0 < dt <= 30 or t[i] < EF_DRIFT_SKIP or not hr[i] or out[i] is None:
             continue
         if sport == "run":
-            moving = out[i] >= 1.5
+            moving = out[i] >= (RUN_MOVING_SHARE * threshold_speed if threshold_speed else 1.5)
         else:
             moving = not speed or speed[i] is None or speed[i] >= 0.5
         if moving:
@@ -303,13 +307,15 @@ def _length_or_brick(a: dict, sport: str, brick: bool, drift: float | None) -> t
 
 
 def ef_series(activities: list[dict], today: date, ftp=0, threshold_pace: float = 0,
-              drift: dict | None = None) -> dict:
+              drift: dict | None = None, ftp_confirmed: bool = True) -> dict:
     """Pro Sport: vergleichbare Punkte, nicht gezählte Einheiten mit Grund und Trend.
 
     Punkte: {date, name, ef (roh), at_ref (W bzw. m/min beim Referenzpuls), ef_adj (at_ref / Referenzpuls), note?}.
     ftp: aktuelle FTP oder FTP-Verlauf (Liste {date, watts}) – dann zählt die FTP am Tag der Einheit.
     threshold_pace: Schwellentempo Laufen in s/km – skaliert wie die FTP die Grenzen der Puls-Steigung.
     drift: Puls-Drift in % je Aktivitäts-id (siehe decoupling) für lange Einheiten und Koppelläufe.
+    ftp_confirmed: False = FTP nicht gemessen (Standardwert, geschätzt) – dann kein Filter nach NP/FTP, sonst fielen bei
+    einer zu hohen Standard-FTP alle Fahrten als „zu locker“ heraus; skaliert wird trotzdem.
 
     Lange Einheiten zählen, wenn der Drift höchstens 5 % beträgt. Koppelläufe (und lange Einheiten ohne Verlauf)
     zählen, wenn sie nicht schlechter sind als die normalen Einheiten ±3 Wochen – sonst hat der Puls vom Rad bzw.
@@ -328,7 +334,7 @@ def ef_series(activities: list[dict], today: date, ftp=0, threshold_pace: float 
                 continue
             p = {"date": a["date"], "ef": round(ef, 3), "name": a["name"]}
             brick = sport == "run" and after_ride(a)
-            reason = _not_comparable(a, ftp_on(a["date"], ftp))
+            reason = _not_comparable(a, ftp_on(a["date"], ftp) if ftp_confirmed else 0)
             status, note = ("out", reason) if reason else _length_or_brick(a, sport, brick, drift.get(a.get("id")))
             if status == "out":
                 excluded.append({**p, "reason": note})
@@ -378,7 +384,7 @@ def ef_series(activities: list[dict], today: date, ftp=0, threshold_pace: float 
                       "unit": "W/bpm" if sport == "ride" else "m/min/bpm",
                       "at_ref_unit": "W" if sport == "ride" else "m/min"}
     current_ftp = ftp_on(today.isoformat(), ftp)
-    out["ride"]["np_range"] = [round(current_ftp * f) for f in EF_IF_RANGE] if current_ftp else None
+    out["ride"]["np_range"] = [round(current_ftp * f) for f in EF_IF_RANGE] if current_ftp and ftp_confirmed else None
     return out
 
 
