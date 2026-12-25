@@ -1,6 +1,6 @@
 // Eigene Ziele (Stunden oder Kilometer pro Woche/Monat/Jahr bzw. Zeitraum): Liste in der Seitenleiste und Dialog.
 import { $, api, dataChanged, state, toast, withBusy } from "./core.js";
-import { escapeHtml, fmtDate, todayIso } from "./format.js";
+import { escapeHtml, fmtDate, fmtNum, todayIso } from "./format.js";
 import { SPORT_LABEL } from "./labels.js";
 
 const goalDialog = $("#goal-dialog");
@@ -14,14 +14,14 @@ export function renderGoals(goals) {
     const unit = g.metric === "km" ? "km" : "h";
     const title = g.name || `${g.sport === "all" ? "Gesamt" : SPORT_LABEL[g.sport]} ${unit === "km" ? "Kilometer" : "Stunden"}`;
     const when = periodLabel[g.period] || `${fmtDate(g.start)} – ${fmtDate(g.end)}`;
-    const planned = g.planned ? ` (+ ${g.planned} geplant)` : "";
+    const planned = g.planned ? `, ${fmtNum(g.planned)} geplant` : "";
     const behind = g.pct + 5 < g.expected;
-    return `<li data-goal="${i}" title="Bearbeiten">
-      <div class="row-between"><b>${escapeHtml(title)}</b><span class="muted small">${when}</span></div>
-      <div class="bar"><span class="done" style="width:${Math.min(100, g.pct)}%"></span><i style="left:${g.expected}%"></i></div>
-      <div class="small ${behind ? "behind" : "muted"}">${String(g.value).replace(".", ",")} / ${g.target} ${unit}${planned} · ${g.pct}%${behind ? " – hinter Plan" : ""}</div>
-    </li>`;
-  }).join("") : `<li class="muted small">Noch keine Ziele. Mit „+ Ziel“ z.B. 300 km Rad pro Monat anlegen.</li>`;
+    return `<li><button class="goal" data-goal="${i}" title="Ziel bearbeiten">
+      <span class="row-between"><b>${escapeHtml(title)}</b><span class="muted small">${when}</span></span>
+      <span class="bar" title="Strich: So weit wärst du bei gleichmäßigem Training"><span class="done" style="width:${Math.min(100, g.pct)}%"></span><i style="left:${g.expected}%"></i></span>
+      <span class="small ${behind ? "behind" : "muted"}">${fmtNum(g.value)} von ${fmtNum(g.target)} ${unit}${planned}${behind ? ", hinter Plan" : ""}</span>
+    </button></li>`;
+  }).join("") : `<li class="muted small">Noch keine Ziele. Leg zum Beispiel 300 km Rad pro Monat an.</li>`;
 }
 
 function openGoal(goal) {

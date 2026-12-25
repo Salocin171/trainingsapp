@@ -4,8 +4,9 @@ import { openDetail } from "./detail.js";
 import { openEditor } from "./editor.js";
 import { openFeedback } from "./feedback.js";
 import { copyByDrag } from "./planning.js";
-import { fmtMin, todayIso } from "./format.js";
-import { COMPLIANCE_LABEL } from "./labels.js";
+import { escapeHtml, fmtMin, todayIso } from "./format.js";
+import { icon } from "./icons.js";
+import { COMPLIANCE_LABEL, SPORT_LABEL } from "./labels.js";
 import { hideWeekSummary, showWeekSummary } from "./week-summary.js";
 import { drawProfile, isFlat } from "./workout.js";
 
@@ -19,7 +20,7 @@ const calendarHeight = (view) => (STACKED.matches || isWeekView(view) ? "auto" :
 const weekView = () => (NARROW.matches ? "listWeek" : "dayGridWeek");
 const blockView = () => (NARROW.matches ? "listBlock" : "dayGridBlock");
 const isBlockView = (view) => view === "dayGridBlock" || view === "listBlock";
-const calendarToolbar = () => ({ left: "prev,next today", center: "title",
+const calendarToolbar = () => ({ left: "title prev,next today", center: "",
   right: `dayGridMonth,${blockView()},${weekView()},listMonth` });
 
 export const refetchEvents = () => calendar.refetchEvents();
@@ -68,17 +69,17 @@ function scrollList() {
   scroller.scrollTop += day.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 }
 
+// „07:00 · Rad locker“ → Uhrzeit klein vorweg, damit der Name mehr Platz hat
+const START = /^(\d{1,2}:\d{2})\s*·\s*/;
+
 function eventCard(arg) {
-  const p = arg.event.extendedProps;
+  const p = arg.event.extendedProps, name = p.name || arg.event.title, time = START.exec(name)?.[1];
   const card = document.createElement("div");
   card.className = "ev";
-  for (const [cls, text] of [["ev-name", p.name || arg.event.title], ["ev-meta", p.meta], ["ev-note", p.note]]) {
-    if (!text) continue;
-    const el = document.createElement("div");
-    el.className = cls;
-    el.textContent = text;
-    card.append(el);
-  }
+  card.innerHTML = `<div class="ev-head">${icon(p.icon, SPORT_LABEL[p.icon] || "Wettkampf")}
+      <span class="ev-name">${time ? `<span class="ev-time">${time}</span> ` : ""}${escapeHtml(name.replace(START, ""))}</span>
+      ${p.mark ? icon(p.mark).replace('class="ico"', 'class="ico mark"') : ""}</div>
+    ${p.meta ? `<div class="ev-meta">${escapeHtml(p.meta)}</div>` : ""}${p.note ? `<div class="ev-note">${escapeHtml(p.note)}</div>` : ""}`;
   const plan = p.workout || p.plan || p.suggestion?.workout;
   if (arg.view.type === "dayGridWeek" && plan?.steps?.length && !isFlat(plan.sport)) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -162,19 +163,20 @@ function paintBlocks() {
 
 function workoutEvent(w) {
   const c = w.compliance, clash = w.conflict;
-  const synced = Object.keys(w.sync || {}).length ? " ⇄" : "";
+  const synced = Object.keys(w.sync || {}).length ? " · gesendet" : "";
   const tips = [
     c?.reason ? `Anders als geplant: ${c.reason}` : c ? `Compliance: ${COMPLIANCE_LABEL[c.color]}${c.basis ? ` – ${c.pct} % (${c.basis})` : ""}` : "",
     c?.hr_note ? `Puls: ${c.hr_note}` : "",  // eigener Hinweis – nicht der Grund für die Bewertung
-    clash ? `⚠ ${clash.race.name}: ${clash.problem} (Vorschlag in der Seitenleiste)` : "",
+    clash ? `${clash.race.name}: ${clash.problem} (Vorschlag in der Seitenleiste)` : "",
   ].filter(Boolean);
   return {
-    title: `${clash ? "⚠ " : ""}${w.status === "done" ? "✓ " : ""}${w.name} · ${fmtMin(w.duration)} · ${Math.round(w.tss)} TSS${synced}`,
+    title: `${w.name} · ${fmtMin(w.duration)} · ${Math.round(w.tss)} TSS${synced}`,
     start: w.date, allDay: true,
     classNames: ["planned", `sport-${w.sport || "other"}`, ...(w.status === "done" ? ["done"] : []),
       ...(c ? [`c-${c.color}`] : []), ...(clash ? ["conflict"] : [])],
-    extendedProps: { workout: w, tip: tips.join("\n"), name: `${clash ? "⚠ " : ""}${w.name}`,
-      meta: `${fmtMin(w.duration)} · ${Math.round(w.tss)} TSS${synced}`, note: c?.reason ? `≠ anders als geplant (${c.reason})` : "" },
+    extendedProps: { workout: w, tip: tips.join("\n"), name: w.name, icon: w.sport || "other",
+      mark: clash ? "warn" : c?.color === "red" ? "close" : w.status === "done" ? "check" : "",
+      meta: `${fmtMin(w.duration)} · ${Math.round(w.tss)} TSS${synced}`, note: c?.reason ? `anders als geplant: ${c.reason}` : "" },
   };
 }
 
@@ -192,10 +194,19 @@ function activityEvent(a, workouts, workoutById) {
   return {
     title: `${same?.name || a.name}${km} · ${Math.round(a.tss)} TSS${rpe}`, start: a.date, allDay: true, editable: false,
     classNames: ["activity", `sport-${a.sport || "other"}`, ...(a.unplanned ? ["unplanned"] : []), ...(c ? [`c-${c.color}`] : [])],
-    extendedProps: { activity: a, plan: same, dayWorkouts: workouts.filter((w) => w.date === a.date),
+    extendedProps: { activity: a, plan: same, dayWorkouts: workouts.filter((w) => w.date === a.date), icon: a.sport || "other", mark: "check",
       tip: [tip, pulse, "Klick für Details und Feedback"].filter(Boolean).join("\n"),
       name: same?.name || a.name, meta: `${fmtMin(a.duration)}${km} · ${Math.round(a.tss)} TSS${rpe}` },
   };
+}
+
+// Aktivität öffnen, ohne dass der Kalender ihren Tag zeigt (Analyse → Bestwerte)
+export async function openActivity(id, date) {
+  const { workouts, activities } = await api(`/api/calendar?start=${date}&end=${date}`);
+  const a = activities.find((x) => x.id === id);
+  if (!a) return toast("Diese Einheit gibt es nicht mehr.");
+  const p = activityEvent(a, workouts, Object.fromEntries(workouts.map((w) => [w.id, w]))).extendedProps;
+  openFeedback(p.activity, p.plan, p.dayWorkouts);
 }
 
 async function loadEvents(info, success, failure) {
@@ -207,12 +218,12 @@ async function loadEvents(info, success, failure) {
       // erkannte Workouts erscheinen als eine Karte zusammen mit der Aktivität
       ...data.workouts.filter((w) => w.compliance?.match !== "same").map(workoutEvent),
       ...data.activities.map((a) => activityEvent(a, data.workouts, workoutById)),
-      ...(data.races || []).map((r) => ({ title: `🏁 ${r.name} (${r.priority})`, start: r.date, allDay: true, editable: false,
-        classNames: ["race", `race-${r.priority}`], extendedProps: { tip: `${r.priority}-Wettkampf` }, order: -1 })),
+      ...(data.races || []).map((r) => ({ title: r.name, start: r.date, allDay: true, editable: false,
+        classNames: ["race", `race-${r.priority}`], extendedProps: { tip: `${r.priority}-Wettkampf`, icon: "flag" }, order: -1 })),
       ...state.suggestions.filter((s) => s.workout).map((s) => ({
         title: `Vorschlag: ${s.workout.name} · ${Math.round(s.tss)} TSS`, start: s.date, allDay: true,
         editable: false, classNames: ["suggestion", `sport-${s.workout.sport || "other"}`],
-        extendedProps: { suggestion: s, name: `Vorschlag: ${s.workout.name}`, meta: `${Math.round(s.tss)} TSS` },
+        extendedProps: { suggestion: s, name: `Vorschlag: ${s.workout.name}`, meta: `${Math.round(s.tss)} TSS`, icon: s.workout.sport || "other" },
       })),
     ];
     success(events);

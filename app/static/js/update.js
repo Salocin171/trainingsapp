@@ -1,5 +1,6 @@
-// Updates von GitHub: Button „⬆ Update“ zeigen und auf Klick die neue Version holen.
+// Updates von GitHub: Knopf „Update“ zeigen und auf Klick die neue Version holen.
 import { $, api, meta, toast, withBusy } from "./core.js";
+import { icon } from "./icons.js";
 
 const UPDATE_CHECK_MS = 30 * 60 * 1000;  // der Server fragt GitHub höchstens so oft
 
@@ -8,7 +9,7 @@ async function checkForUpdate() {
   const btn = $("#btn-update");
   btn.hidden = !u.available;
   if (!u.available) return;
-  btn.textContent = `⬆ Update${u.behind > 1 ? ` (${u.behind})` : ""}`;
+  btn.innerHTML = `${icon("update")}Update${u.behind > 1 ? ` (${u.behind})` : ""}`;
   btn.title = `Neu:\n${u.commits.map((c) => `• ${c}`).join("\n")}`;
 }
 

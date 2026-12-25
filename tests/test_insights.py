@@ -323,3 +323,5 @@ def test_season_endpoint_runs_to_race_day():
     assert s["end"] == race.isoformat() and len(s["points"]) == 151 and s["blocks"][-1]["key"] == "taper"
     assert s["races"][-1]["name"] == "Lauf in Kuckuckshausen"
     assert s["points"][-20][0] > s["points"][60][0]  # ohne geplante Workouts zählt die Saisonplanung, keine Ruhetage
+    fitness = client.get("/api/insights").json()["fitness"]  # Kopf und Fitness-Verlauf zeigen am Wettkampftag dasselbe
+    assert [fitness["races"][-1][k] for k in ("ctl", "atl")] == s["points"][-1]

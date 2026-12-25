@@ -921,13 +921,25 @@ REPORT_MONTHS = 12
 REPORT_MAX_YEARS = 10
 
 
+def _season_tss(settings: dict, after: str, until: str) -> dict[str, float]:
+    """Angenommener TSS je Tag nach dem letzten geplanten Workout: Soll-Stunden der Saisonplanung."""
+    out, day = {}, date.fromisoformat(after) + timedelta(days=1)
+    while day.isoformat() <= until:
+        out[day.isoformat()] = periodization.week_info(settings, day)["target_hours"] * periodization.TSS_PER_HOUR / 7
+        day += timedelta(days=1)
+    return out
+
+
 def _fitness(today: date, settings: dict, activities: list[dict], past_workouts: list[dict]) -> dict:
-    """Fitness-Verlauf mit Prognose aus geplanten Workouts ab heute; schon per Aktivität erledigte zählen nicht doppelt."""
+    """Fitness-Verlauf mit Prognose bis zum letzten Wettkampf: erst die geplanten Workouts (schon per Aktivität erledigte
+    zählen nicht doppelt), danach die Saisonplanung."""
     horizon = (today + timedelta(days=reports.FORECAST_MAX_DAYS)).isoformat()
     upcoming = compliance.mark_matched(db.list_workouts(today.isoformat(), horizon),
                                        [a for a in activities if a["date"] == today.isoformat()], today, settings)
-    return reports.fitness_chart(daily_tss(activities, past_workouts), reports.planned_tss(upcoming, today),
-                                 conflicts.race_list(settings, db.list_races()), today)
+    planned, races = reports.planned_tss(upcoming, today), conflicts.race_list(settings, db.list_races())
+    last_race = max((r["date"] for r in races if r["date"] <= horizon), default="")
+    return reports.fitness_chart(daily_tss(activities, past_workouts), planned, races, today,
+                                 _season_tss(settings, max(planned, default=today.isoformat()), last_race))
 
 
 def long_term(today: date, settings: dict, activities: list[dict]) -> dict:
@@ -1009,14 +1021,9 @@ def season() -> dict:
     planned = reports.planned_tss(compliance.mark_matched(db.list_workouts(today.isoformat(), end.isoformat()), activities, today,
                                                           settings), today)
     planned_until = max(planned, default=today.isoformat())
-    days, day = dict(tss), today
-    while day <= end:
-        iso = day.isoformat()
-        if iso <= planned_until:
-            days[iso] = days.get(iso, 0.0) + planned.get(iso, 0.0)
-        else:
-            days[iso] = periodization.week_info(settings, day)["target_hours"] * periodization.TSS_PER_HOUR / 7
-        day += timedelta(days=1)
+    days = {**tss, **_season_tss(settings, planned_until, end.isoformat())}
+    for iso, value in planned.items():
+        days[iso] = days.get(iso, 0.0) + value
     blocks: list[dict] = []
     for week in periodization.calendar_weeks(settings, start, end):
         if not blocks or blocks[-1]["key"] != week["block"]:

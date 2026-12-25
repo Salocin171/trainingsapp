@@ -6,77 +6,98 @@
   <title>Trainingsapp</title>
   <link rel="icon" type="image/png" href="/static/favicon.png">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <meta name="theme-color" content="#0f2540">
+  <link rel="preload" href="/static/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/vendor/fullcalendar.min.js"></script>
   <script src="/static/vendor/fullcalendar-de.min.js"></script>
 </head>
 <body>
   <header>
-    <button id="btn-sidebar" class="icon" title="Übersicht ein-/ausblenden" aria-label="Übersicht ein-/ausblenden">☰</button>
-    <img class="logo" src="/static/logo.png" alt="">
-    <h1>Trainingsapp</h1>
-    <div class="pills" id="status"></div>
-    <div class="actions">
-      <button id="btn-update" class="update" hidden>⬆ Update</button>
-      <button id="btn-new" class="primary">+ Workout</button>
-      <button id="btn-timer" title="Intervall-Timer für Kraft/Stabi">⏱ Timer</button>
-      <button id="btn-analysis">Analyse</button>
-      <button id="btn-zones" title="Schwellen und Zonen aus Wettkampf- und Testzeiten">Zonen</button>
-      <button id="btn-plan">Plan importieren</button>
-      <button id="btn-import" title="Laden, Datei hochladen oder von Hand eintragen">Aktivitäten</button>
-      <button id="btn-settings">Einstellungen</button>
-      <button id="btn-logout" class="online-only">Abmelden</button>
-      <button id="btn-help" class="icon" title="Hilfe und erste Schritte" aria-label="Hilfe und erste Schritte">?</button>
+    <div class="topbar">
+      <button id="btn-sidebar" class="icon" title="Übersicht ein-/ausblenden" aria-label="Übersicht ein-/ausblenden"><svg class="ico"><use href="/static/icons.svg#sidebar"/></svg></button>
+      <a class="brand" href="#kalender"><img class="logo" src="/static/logo.png" alt=""><span>Trainingsapp</span></a>
+      <nav class="main-nav" aria-label="Bereiche">
+        <a href="#kalender" data-nav="kalender"><svg class="ico"><use href="/static/icons.svg#calendar"/></svg>Kalender</a>
+        <a href="#analyse" data-nav="analyse"><svg class="ico"><use href="/static/icons.svg#analysis"/></svg>Analyse</a>
+        <button id="btn-zones" class="wide-only" title="Schwellen und Zonen aus Wettkampf- und Testzeiten"><svg class="ico"><use href="/static/icons.svg#zones"/></svg>Zonen</button>
+        <button class="bar-only new" data-click="btn-new" aria-label="Neues Workout"><svg class="ico"><use href="/static/icons.svg#plus"/></svg></button>
+        <button id="btn-timer" title="Intervall-Timer für Kraft/Stabi"><svg class="ico"><use href="/static/icons.svg#timer"/></svg>Timer</button>
+        <button class="bar-only" popovertarget="more-menu"><svg class="ico"><use href="/static/icons.svg#dots"/></svg>Mehr</button>
+      </nav>
+      <div class="pills" id="status"></div>
+      <button id="btn-update" class="update" hidden></button>
+      <button id="btn-new" class="primary wide-only"><svg class="ico"><use href="/static/icons.svg#plus"/></svg>Workout</button>
+      <button class="icon wide-only" popovertarget="more-menu" title="Mehr" aria-label="Mehr"><svg class="ico"><use href="/static/icons.svg#dots"/></svg></button>
     </div>
+    <section id="season" aria-label="Deine Saison">
+      <div class="season-map" id="season-map"></div>
+      <div class="season-head">
+        <h1 id="season-title">Trainingsapp</h1>
+        <p id="season-sub"></p>
+      </div>
+    </section>
+    <section class="an-head" aria-label="Analyse">
+      <h1 class="sr-only">Analyse</h1>
+      <nav id="an-tabs" class="an-tabs" aria-label="Bereiche der Analyse"></nav>
+      <div id="an-chips" class="an-chips"></div>
+    </section>
   </header>
+  <div id="more-menu" class="menu" popover>
+    <button id="btn-import"><svg class="ico"><use href="/static/icons.svg#refresh"/></svg><span>Aktivitäten<small>Laden, Datei hochladen, von Hand eintragen</small></span></button>
+    <button id="btn-plan"><svg class="ico"><use href="/static/icons.svg#import"/></svg><span>Plan importieren<small>Ganze Blöcke auf einmal, auch von einer KI</small></span></button>
+    <button class="bar-only" data-click="btn-zones"><svg class="ico"><use href="/static/icons.svg#zones"/></svg><span>Zonen<small>Schwellen aus Wettkampf- und Testzeiten</small></span></button>
+    <button id="btn-background"><svg class="ico"><use href="/static/icons.svg#photo"/></svg><span>Hintergrund<small>Himmel oder Foto über der Saison</small></span></button>
+    <button id="btn-settings"><svg class="ico"><use href="/static/icons.svg#settings"/></svg><span>Einstellungen</span></button>
+    <button id="btn-help"><svg class="ico"><use href="/static/icons.svg#help"/></svg><span>Hilfe und erste Schritte</span></button>
+    <button id="btn-logout" class="online-only"><svg class="ico"><use href="/static/icons.svg#logout"/></svg><span>Abmelden</span></button>
+  </div>
 
-  <main>
-    <aside>
-      <section class="card" id="block-card">
-        <div class="row-between wrap">
-          <h2 id="block-title">Block</h2>
-          <span id="race-countdown" class="badge"></span>
-        </div>
-        <div id="block-timeline" class="timeline"></div>
-        <div id="cycle" class="cycle"></div>
-        <p id="block-week" class="muted"></p>
-        <p id="block-focus" class="muted small"></p>
-        <p id="ctl-plan" class="small"></p>
-      </section>
-
+  <main id="page-kalender">
+    <aside aria-label="Übersicht">
       <section class="card conflicts" id="conflicts-card" hidden>
         <div class="row-between">
-          <h2>⚠︎ Passt nicht zu Wettkämpfen</h2>
+          <h2><svg class="ico"><use href="/static/icons.svg#warn"/></svg>Passt nicht zu Wettkämpfen</h2>
           <button id="btn-fix-all" class="small">Alle anpassen</button>
         </div>
         <ul id="conflicts"></ul>
       </section>
 
-      <section class="card">
-        <h2>Wochenstunden <span class="label" id="weeks-label">erledigt + geplant / Soll</span></h2>
-        <div id="weeks" class="weeks"></div>
+      <section class="card" id="weeks-card">
+        <h2>Diese Woche</h2>
+        <div id="week-now" class="week-now"></div>
         <div id="week-sports" class="week-sports"></div>
+        <div id="weeks" class="weeks"></div>
       </section>
 
-      <section class="card">
-        <div class="row-between">
-          <h2>Ziele</h2>
-          <button id="btn-add-goal" class="small">+ Ziel</button>
+      <section class="card" id="block-card">
+        <div class="row-between wrap">
+          <h2 id="block-title">Block</h2>
+          <div id="cycle" class="cycle"></div>
         </div>
-        <ul id="goals"></ul>
+        <p id="block-week"></p>
+        <p id="block-focus" class="muted small"></p>
+        <p id="ctl-plan" class="small"></p>
       </section>
 
       <section class="card" id="form-card">
         <h2>Form</h2>
         <div class="metrics">
-          <div><span class="label">Fitness (CTL)</span><b id="m-ctl">–</b></div>
-          <div><span class="label">Ermüdung (ATL)</span><b id="m-atl">–</b></div>
-          <div><span class="label">Form (TSB)</span><b id="m-tsb">–</b></div>
+          <div><b id="m-ctl">–</b><span class="label ctl">Fitness</span></div>
+          <div><b id="m-atl">–</b><span class="label atl">Ermüdung</span></div>
+          <div><b id="m-tsb">–</b><span class="label tsb">Form</span></div>
         </div>
-        <p id="m-form" class="muted"></p>
-        <svg id="load-chart" viewBox="0 0 320 110" preserveAspectRatio="none"></svg>
-        <div class="legend"><span class="ctl">CTL</span><span class="atl">ATL</span><span class="tsb">TSB</span></div>
+        <svg id="load-chart" viewBox="0 0 320 90" preserveAspectRatio="none" role="img" aria-label="Fitness, Ermüdung und Form der letzten 90 Tage"></svg>
+        <p id="m-form"></p>
         <ul id="warnings" class="notes"></ul>
+      </section>
+
+      <section class="card">
+        <div class="row-between">
+          <h2>Ziele</h2>
+          <button id="btn-add-goal" class="small">Ziel anlegen</button>
+        </div>
+        <ul id="goals"></ul>
       </section>
 
       <section class="card" id="suggestions-card">
@@ -92,6 +113,15 @@
       <section id="calendar"></section>
       <section id="week-summary" aria-label="Wochenübersicht" hidden></section>
     </div>
+  </main>
+  <main id="page-analyse" hidden>
+    <div id="an-body" class="an-body"></div>
+    <div id="an-save" class="save-bar" role="status" hidden>
+      <span>Filter nicht gespeichert</span>
+      <button id="btn-filter-reset" class="ghost">Zurücksetzen</button>
+      <button id="btn-filter-save" class="primary">Speichern</button>
+    </div>
+    <button id="btn-top" class="icon" title="Nach oben" aria-label="Nach oben" hidden><svg class="ico"><use href="/static/icons.svg#update"/></svg></button>
   </main>
 
   <!-- Workout-Editor -->
@@ -500,30 +530,6 @@
         <button type="button" id="btn-delete-goal" class="danger">Löschen</button>
         <button type="button" id="btn-save-goal" class="primary">Speichern</button>
       </div>
-    </form>
-  </dialog>
-
-  <!-- Analyse -->
-  <dialog id="analysis-dialog" class="wide">
-    <form method="dialog">
-      <div class="row-between">
-        <h2>Analyse</h2>
-        <div class="row">
-          <button type="button" id="btn-analysis-refresh" class="small" title="Garmin-Kennzahlen neu laden">↻ Garmin</button>
-          <button value="cancel" class="ghost" aria-label="Schließen">✕</button>
-        </div>
-      </div>
-      <div class="tabs">
-        <button type="button" data-tab="fitness">Fitness</button>
-        <button type="button" data-tab="volume">Umfang</button>
-        <button type="button" data-tab="records">Rekorde</button>
-        <button type="button" data-tab="metrics">Kennzahlen</button>
-        <button type="button" data-tab="power">Leistungskurve</button>
-        <button type="button" data-tab="ef">Effizienz</button>
-        <button type="button" data-tab="zones">Zonen</button>
-        <button type="button" data-tab="race">Renntag</button>
-      </div>
-      <div id="analysis-body"></div>
     </form>
   </dialog>
 
@@ -1132,6 +1138,29 @@
       <p id="ex-count" class="muted small"></p>
       <ul id="ex-results" class="ex-results"></ul>
       <button type="button" id="ex-own" class="ex-own" hidden></button>
+    </form>
+  </dialog>
+
+  <!-- Kleines Blatt: Auswahl oder Erklärung (openSheet in js/sheet.js) -->
+  <dialog id="small-sheet" aria-labelledby="small-sheet-title">
+    <form method="dialog">
+      <div class="row-between">
+        <h2 id="small-sheet-title"></h2>
+        <button value="cancel" class="ghost" aria-label="Schließen">✕</button>
+      </div>
+      <div id="small-sheet-body"></div>
+    </form>
+  </dialog>
+
+  <!-- Hintergrund über der Saison (js/season.js) -->
+  <dialog id="background-dialog" class="confirm" aria-labelledby="background-title">
+    <form method="dialog">
+      <div class="row-between">
+        <h2 id="background-title">Hintergrund</h2>
+        <button value="cancel" class="ghost" aria-label="Schließen">✕</button>
+      </div>
+      <p class="lead">Steht oben hinter deiner Saison. Davor bleiben Fitness und Ermüdung als Bergkette zu sehen.</p>
+      <div id="background-choices" class="backgrounds" role="radiogroup" aria-labelledby="background-title"></div>
     </form>
   </dialog>
 

@@ -8,6 +8,11 @@ export const sportColor = (sport) => getComputedStyle(document.documentElement).
 // Reines Datum mittags lesen: "2026-11-03" allein gilt als UTC und zeigt westlich davon den Vortag
 export const fmtDate = (iso, opts = { day: "2-digit", month: "2-digit" }) =>
   new Date(/^\d{4}-\d\d-\d\d$/.test(iso) ? `${iso}T12:00` : iso).toLocaleDateString("de-DE", opts);
+// Zeitraum: „26.9. – 25.12.2026“
+export const fmtSpan = (a, b) => {
+  const short = { day: "numeric", month: "numeric" }, full = { ...short, year: "numeric" };
+  return a === b ? fmtDate(a, full) : `${fmtDate(a, a.slice(0, 4) === b.slice(0, 4) ? short : full)} – ${fmtDate(b, full)}`;
+};
 export const fmtNum = (n) => String(n).replace(".", ",");
 export const fmtHours = (h) => `${fmtNum(Math.round(h * 10) / 10)} h`;
 
@@ -19,8 +24,8 @@ export const isoWeek = (iso) => {
 
 // Dauer als „1:05 h“ bzw. „45 min“
 export const fmtMin = (sec) => {
-  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
-  return h ? `${h}:${String(m).padStart(2, "0")} h` : `${m} min`;
+  const min = Math.round(sec / 60), h = Math.floor(min / 60);  // erst runden, sonst entsteht z. B. „1:60 h“
+  return h ? `${h}:${String(min % 60).padStart(2, "0")} h` : `${min} min`;
 };
 
 // Uhr: „1:02:03“ bzw. „4:05“

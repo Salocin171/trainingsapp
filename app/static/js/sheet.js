@@ -1,6 +1,15 @@
 // Große Dialoge mit Bereichen (Einstellungen, Einrichtung): Bereich wechseln, und beim Schließen mit
-// ungespeicherten Änderungen nachfragen („Änderungen verwerfen?“).
+// ungespeicherten Änderungen nachfragen („Änderungen verwerfen?“). Dazu das kleine Blatt für eine Auswahl oder Erklärung.
 import { $ } from "./core.js";
+
+// Auf dem Handy von unten, sonst in der Mitte. bind(Inhalt, schließen) verdrahtet die Bedienelemente darin.
+export function openSheet(title, html, bind) {
+  const dialog = $("#small-sheet"), body = $("#small-sheet-body");
+  $("#small-sheet-title").textContent = title;
+  body.innerHTML = html;
+  bind?.(body, () => dialog.close());
+  if (!dialog.open) dialog.showModal();
+}
 
 const discardDialog = $("#discard-dialog");
 

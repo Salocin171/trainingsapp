@@ -63,17 +63,20 @@ def planned_tss(workouts: list[dict], today: date) -> dict[str, float]:
     return out
 
 
-def fitness_chart(tss: dict[str, float], planned: dict[str, float], races: list[dict], today: date) -> dict:
+def fitness_chart(tss: dict[str, float], planned: dict[str, float], races: list[dict], today: date,
+                  season: dict[str, float] | None = None) -> dict:
     """CTL/ATL/TSB von der ersten Einheit bis zum letzten geplanten Workout bzw. Wettkampf (höchstens 1 Jahr voraus).
 
     tss: tatsächlicher TSS je Tag (load.daily_tss), planned: geschätzter TSS geplanter Workouts ab heute,
-    races: [{name, date, priority}] (A/B/C). Punkte nach heute haben forecast=True."""
+    races: [{name, date, priority}] (A/B/C), season: angenommener TSS je Tag nach dem letzten geplanten Workout (sonst
+    Ruhetage). Punkte nach heute haben forecast=True."""
     today_iso = today.isoformat()
     limit = (today + timedelta(days=FORECAST_MAX_DAYS)).isoformat()
     days = dict(tss)
     planned = {d: v for d, v in planned.items() if today_iso <= d <= limit and v > 0}
     for d, v in planned.items():
         days[d] = days.get(d, 0.0) + v
+    days.update({d: v for d, v in (season or {}).items() if d > max(planned, default=today_iso)})
     future_races = [r["date"] for r in races if today_iso < r["date"] <= limit]
     end = max([today_iso, *planned, *future_races])
     first = min([today_iso, *(d for d in tss if tss[d])]) if tss else today_iso

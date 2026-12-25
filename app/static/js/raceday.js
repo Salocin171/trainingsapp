@@ -1,4 +1,4 @@
-// Renntag-Planung (Reiter in der Analyse): Zielwerte, Zeiten und Verpflegung je Disziplin.
+// Analyse → Renntag: Zielwerte, Zeiten und Verpflegung je Disziplin.
 import { $, api, state } from "./core.js";
 import { escapeHtml, fmtDate, fmtTime, secToPace } from "./format.js";
 
@@ -84,13 +84,13 @@ function racePlan(p, settings) {
   return { legs, total: legs.reduce((a, l) => a + l.sec, 0), weight, fluid, bySweat };
 }
 
-export function raceTab() {
+export function raceTab(root) {
   const st = state.settings;
   const p = planInputs(st);
   const field = (key, label, attrs = 'step="any"') =>
     `<label>${label} <input type="number" name="${key}" value="${p[key]}" ${attrs}></label>`;
-  return `
-    <p class="muted small">Planung für ${escapeHtml(st.goal_name || "den Wettkampf")}${st.goal_date ? ` am ${fmtDate(st.goal_date, { day: "2-digit", month: "2-digit", year: "numeric" })}` : ""}.
+  root.innerHTML = `<section class="card full"><h2>Renntag planen</h2>
+    <p class="muted">Planung für ${escapeHtml(st.goal_name || "den Wettkampf")}${st.goal_date ? ` am ${fmtDate(st.goal_date, { day: "2-digit", month: "2-digit", year: "numeric" })}` : ""}.
       Basis: deine Schwellen (FTP ${st.ftp ? `${st.ftp} W` : "unbekannt"}, Schwelle ${st.threshold_pace ? `${secToPace(st.threshold_pace)}/km` : "unbekannt"},
       CSS ${st.css ? `${secToPace(st.css)}/100 m` : "unbekannt"})${st.weight ? `, Gewicht ${st.weight} kg` : ""}.
       Alle Werte sind Schätzungen – im Training testen und anpassen.</p>
@@ -105,7 +105,15 @@ export function raceTab() {
       ${field("carbs_bike", "KH Rad (g/h)", 'step="5"')}${field("carbs_run", "KH Laufen (g/h)", 'step="5"')}
       ${field("sodium", "Natrium (mg/l)", 'step="50"')}
     </div>
-    <div id="race-result"></div>`;
+    <div id="race-result"></div></section>`;
+  renderRaceResult();
+  $("#race-form").oninput = () => {
+    const values = renderRaceResult();
+    clearTimeout(saveTimer);  // Eingaben gesammelt speichern
+    saveTimer = setTimeout(async () => {
+      state.settings = await api("/api/settings", { method: "PUT", body: { race_plan: values } });
+    }, 800);
+  };
 }
 
 function renderRaceResult() {
@@ -114,7 +122,7 @@ function renderRaceResult() {
   const r = racePlan(p, state.settings);
   const sum = (k) => r.legs.reduce((a, l) => a + l[k], 0);
   $("#race-result").innerHTML = `
-    <table class="race-table">
+    <div class="table-scroll"><table class="race-table">
       <tr><th>Abschnitt</th><th>Ziel</th><th>Zeit</th><th>Kohlenhydrate</th><th>Flüssigkeit</th><th>Natrium</th></tr>
       ${r.legs.map((l) => `<tr><td><b>${l.name}</b><div class="muted small">${l.detail}</div></td><td>${l.target}</td>
         <td>${l.sec ? fmtTime(l.sec) : "–"}</td><td>${l.carbs ? `${l.carbs} g/h · ${l.carbsTotal} g` : ""}</td>
@@ -122,7 +130,7 @@ function renderRaceResult() {
         <td>${l.sodiumTotal ? `${l.sodiumTotal} mg` : ""}</td></tr>`).join("")}
       <tr class="total"><td>Gesamt</td><td></td><td>${fmtTime(r.total)}</td><td>${sum("carbsTotal")} g</td>
         <td>${(sum("fluidTotal") / 1000).toFixed(1)} l</td><td>${sum("sodiumTotal")} mg</td></tr>
-    </table>
+    </table></div>
     <h3>Vorbereitung</h3>
     <ul class="notes">
       ${r.total > 90 * 60 ? `<li><b>Carbo-Loading</b> die 2 Tage vor dem Rennen: ${Math.round(r.weight * 8)}–${Math.round(r.weight * 10)} g Kohlenhydrate pro Tag (8–10 g/kg), ballaststoffarm.</li>` : ""}
@@ -134,15 +142,4 @@ function renderRaceResult() {
       ${p.bike_km > 0 ? "<li>Die Radzeit ist eine Flachstrecken-Schätzung plus Kletterarbeit. Für deinen Wettkampf die Höhenmeter laut Veranstalter eintragen.</li>" : ""}
     </ul>`;
   return p;
-}
-
-export function bindRaceTab() {
-  renderRaceResult();
-  $("#race-form").oninput = () => {
-    const p = renderRaceResult();
-    clearTimeout(saveTimer);  // Eingaben gesammelt speichern
-    saveTimer = setTimeout(async () => {
-      state.settings = await api("/api/settings", { method: "PUT", body: { race_plan: p } });
-    }, 800);
-  };
 }

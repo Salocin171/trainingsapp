@@ -1,9 +1,11 @@
-// Seitenleiste: Form (CTL/ATL/TSB), aktueller Block, Wochenstunden, Ziele, Konflikte und Vorschläge.
+// Seitenleiste: laufende Woche, aktueller Block, Form (CTL/ATL/TSB), Ziele, Konflikte und Vorschläge. Dazu der Kopf (season.js).
 import { $, api, dataChanged, reportSync, state, toast, withBusy } from "./core.js";
 import { refetchEvents, setBlockColor, setCycleStart, updateCalendarSize } from "./calendar.js";
-import { escapeHtml, fmtDate, fmtHours, fmtMin, isoWeek, sportColor, todayIso } from "./format.js";
+import { escapeHtml, fmtDate, fmtHours, fmtMin, fmtNum, isoWeek } from "./format.js";
 import { renderGoals } from "./goals.js";
-import { MAIN_SPORT_SPORTS, SPORT_LABEL, SUGGESTION_LABEL } from "./labels.js";
+import { icon } from "./icons.js";
+import { SPORT_LABEL, SUGGESTION_LABEL } from "./labels.js";
+import { renderSeason } from "./season.js";
 import { workoutStats } from "./workout.js";
 
 export function initSidebarToggle() {
@@ -21,16 +23,17 @@ export function initSidebarToggle() {
 }
 
 export async function refreshSidebar() {
-  const [rec, series, weeks, goals, clashes] = await Promise.all([
-    api("/api/recommendations"), api("/api/load?days=90"), api("/api/weeks"), api("/api/goals"), api("/api/conflicts"),
+  const [rec, series, weeks, goals, clashes, season] = await Promise.all([
+    api("/api/recommendations"), api("/api/load?days=90"), api("/api/weeks"), api("/api/goals"), api("/api/conflicts"), api("/api/season"),
   ]);
   renderConflicts(clashes);
   const st = rec.status;
+  renderSeason(season, st);
   $("#m-ctl").textContent = Math.round(st.ctl);
   $("#m-atl").textContent = Math.round(st.atl);
   $("#m-tsb").textContent = Math.round(st.tsb);
-  $("#m-form").textContent = `${st.form} · Rampe ${st.ramp > 0 ? "+" : ""}${st.ramp} CTL/Woche`;
-  $("#warnings").innerHTML = st.warnings.map((w) => `<li class="warn">⚠︎ ${escapeHtml(w)}</li>`).join("")
+  $("#m-form").innerHTML = `<b>${escapeHtml(st.form)}</b><br>Fitness ${st.ramp > 0 ? "+" : ""}${fmtNum(st.ramp)} in den letzten 7 Tagen`;
+  $("#warnings").innerHTML = st.warnings.map((w) => `<li class="warn">${icon("warn")}${escapeHtml(w)}</li>`).join("")
     + st.hints.map((h) => `<li>${escapeHtml(h)}</li>`).join("");
   drawLoadChart(series);
   renderBlock(st);
@@ -42,26 +45,13 @@ export async function refreshSidebar() {
   refetchEvents();
 }
 
-// Aktueller Block, Zeitleiste bis zum Wettkampf, Position im Belastungszyklus
+// Aktueller Block und Position im Belastungszyklus
 function renderBlock(st) {
   const w = st.week;
   const start = w.cycle_week ? new Date(`${w.week_start}T00:00`) : null;
   start?.setDate(start.getDate() - (w.cycle_week - 1) * 7);
   setCycleStart(start?.toLocaleDateString("sv-SE") || null);
-  $("#block-title").textContent = w.block_week ? `${w.block_name} · Woche ${w.block_week}/${w.block_weeks}` : w.block_name;
-  $("#race-countdown").textContent = st.days_to_goal != null
-    ? `${st.goal_name || "Wettkampf"} in ${w.weeks_to_race} Wo (${st.days_to_goal} Tage)` : "";
-
-  const today = todayIso();
-  const days = (a, b) => (new Date(b) - new Date(a)) / 86400000 + 1;
-  const total = st.timeline.reduce((sum, b) => sum + days(b.start, b.end), 0);
-  $("#block-timeline").innerHTML = st.timeline.map((b) => {
-    const share = (days(b.start, b.end) / total) * 100;
-    const active = b.start <= today && today <= b.end;
-    const marker = active ? `<i style="left:${(days(b.start, today) / days(b.start, b.end)) * 100}%"></i>` : "";
-    return `<div class="seg ${b.key} ${active ? "active" : ""}" style="flex-basis:${share}%"
-      title="${escapeHtml(b.name)}: ${fmtDate(b.start)} – ${fmtDate(b.end)}"><span>${escapeHtml(b.name)}</span>${marker}</div>`;
-  }).join("");
+  $("#block-title").textContent = w.block_week ? `${w.block_name}, Woche ${w.block_week} von ${w.block_weeks}` : w.block_name;
 
   let cycle = "";
   if (w.cycle_len && w.cycle_week) {
@@ -75,15 +65,14 @@ function renderBlock(st) {
   $("#cycle").innerHTML = cycle;
   setBlockColor($("#cycle"), { ...w, prelude: Boolean(w.cycle_starts) });
 
-  let info = w.recovery ? "Entlastungswoche – Umfang runter, Intensität raus"
-    : w.cycle_week === w.cycle_len ? `Belastungswoche ${w.cycle_week} – letzte vor dem Tapering`
+  let info = w.recovery ? "Entlastungswoche: Umfang runter, Intensität raus"
+    : w.cycle_week === w.cycle_len ? `Belastungswoche ${w.cycle_week}, die letzte vor dem Tapering`
     : w.cycle_week ? `Belastungswoche ${w.cycle_week} von ${w.cycle_len - 1}` : "";
-  if (w.block === "taper") info = w.race_week ? "Rennwoche" : `Tapering – noch ${w.weeks_to_race} Wochen`;
-  if (w.cycle_starts) info = `Vorlauf – Belastungsrhythmus startet am ${fmtDate(w.cycle_starts)}`;
-  if (st.next_recovery && !w.recovery) info += ` · nächste Entlastung ab ${fmtDate(st.next_recovery)}`;
-  info += ` · Soll ${fmtHours(w.target_hours)}`;
-  if (w.heat) info += ` · 🔥 Hitzetraining (${w.heat_sessions}×)`;
-  $("#block-week").textContent = info;
+  if (w.block === "taper") info = w.race_week ? "Rennwoche" : `Tapering, noch ${w.weeks_to_race} Wochen`;
+  if (w.cycle_starts) info = `Vorlauf, der Belastungsrhythmus startet am ${fmtDate(w.cycle_starts)}`;
+  const more = [st.next_recovery && !w.recovery ? `nächste Entlastung ab ${fmtDate(st.next_recovery)}` : "",
+    w.heat ? `${w.heat_sessions}× Hitzetraining` : ""].filter(Boolean).join(", ");
+  $("#block-week").textContent = [info, more].filter(Boolean).join(", ");
   $("#block-focus").textContent = `Fokus: ${w.focus}`;
   const p = st.ctl_plan;
   const riskLabel = { low: "niedriges Risiko", medium: "mittleres Risiko", high: "hohes Risiko" };
@@ -94,32 +83,29 @@ function renderBlock(st) {
     : `Ziel-CTL ${p.target}: Tapering hat begonnen.`;
 }
 
+// Laufende Woche groß, darunter die letzten Wochen als kleine Säulen: gefüllt = erledigt, hell = geplant, Strich = Soll
 function renderWeeks(weeks) {
-  const sports = MAIN_SPORT_SPORTS[state.settings.main_sport] || MAIN_SPORT_SPORTS.triathlon;
-  $("#weeks-label").textContent = "erledigt + geplant / Soll";
   const max = Math.max(1, ...weeks.map((w) => Math.max(w.target_hours, w.done_hours + w.planned_hours)));
+  const pct = (h) => (h / max) * 100;
   $("#weeks").innerHTML = weeks.map((w, i) => {
-    const pct = (h) => (h / max) * 100;
-    const starts = i > 0 && w.cycle_week === 1;  // neuer Belastungszyklus: Trennlinie
-    return `<div class="week ${w.current ? "current" : ""} ${starts ? "cycle-start" : ""}" data-blk="${w.block}"
-      data-wk="${w.recovery ? "rec" : "load"}" ${w.cycle_color != null ? `data-cyc="${w.cycle_color}"` : ""}
-      title="${w.cycle_no ? `Block ${w.cycle_no} · ` : ""}${escapeHtml(w.block_name)}${w.recovery ? " · Entlastung" : ""}">
-      <span class="wk">KW ${isoWeek(w.week_start)}${w.recovery ? " E" : ""}</span>
-      <div class="bar">
-        <span class="done" style="width:${pct(w.done_hours)}%"></span>
-        <span class="planned" style="width:${pct(w.planned_hours)}%"></span>
-        <i style="left:${pct(w.target_hours)}%" title="Soll ${fmtHours(w.target_hours)}"></i>
-      </div>
-      <span class="hrs">${fmtHours(w.done_hours + w.planned_hours)} / ${fmtHours(w.target_hours)}</span>
-    </div>`;
+    const text = `KW ${isoWeek(w.week_start)}: ${fmtHours(w.done_hours)} erledigt${w.planned_hours ? `, ${fmtHours(w.planned_hours)} geplant` : ""}, Soll ${fmtHours(w.target_hours)}`
+      + ` (${w.cycle_no ? `Block ${w.cycle_no}, ` : ""}${w.block_name}${w.recovery ? ", Entlastung" : ""})`;
+    return `<div class="week ${w.current ? "current" : ""} ${i > 0 && w.cycle_week === 1 ? "cycle-start" : ""}" data-blk="${w.block}"
+      data-wk="${w.recovery ? "rec" : "load"}" ${w.cycle_color != null ? `data-cyc="${w.cycle_color}"` : ""} role="img" aria-label="${escapeHtml(text)}" title="${escapeHtml(text)}">
+      <div class="col"><span class="planned" style="height:${pct(w.planned_hours)}%"></span><span class="done" style="height:${pct(w.done_hours)}%"></span><i style="bottom:${pct(w.target_hours)}%"></i></div>
+      <span class="wk">${isoWeek(w.week_start)}</span></div>`;
   }).join("");
   const current = weeks.find((w) => w.current);
+  if (!current) return;
+  const total = current.done_hours + current.planned_hours, goal = Math.max(current.target_hours, total, 0.1);
+  $("#week-now").innerHTML = `<p><b>${fmtNum(Math.round(total * 10) / 10)}</b> von ${fmtHours(current.target_hours)}</p>
+    <div class="bar"><span class="done" style="width:${(current.done_hours / goal) * 100}%"></span><span class="planned" style="width:${(current.planned_hours / goal) * 100}%"></span></div>
+    <p class="muted small">${fmtHours(current.done_hours)} erledigt${current.planned_hours ? `, ${fmtHours(current.planned_hours)} geplant` : ""}</p>`;
   const order = Object.keys(SPORT_LABEL);
-  $("#week-sports").innerHTML = current ? Object.entries(current.by_sport)
+  $("#week-sports").innerHTML = Object.entries(current.by_sport)
     .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
-    .map(([sport, v]) => `<span><span class="dot" style="background:${sportColor(sport)}"></span>${SPORT_LABEL[sport] || escapeHtml(sport)}
-      ${fmtHours(v.done)}${v.planned ? ` <span class="muted">+ ${fmtHours(v.planned)} geplant</span>` : ""}</span>`)
-    .join("") : "";
+    .map(([sport, v]) => `<span class="sport-${sport}" title="${SPORT_LABEL[sport] || escapeHtml(sport)}">${icon(sport, SPORT_LABEL[sport] || escapeHtml(sport))}${fmtHours(v.done + v.planned)}</span>`)
+    .join("");
 }
 
 // Geplante Workouts, die nicht zu Taper/Erholung eines Wettkampfs passen
@@ -133,7 +119,7 @@ function renderConflicts(list) {
     const change = c.action === "delete" ? "entfernen"
       : `→ ${p.sport !== c.sport ? `${SPORT_LABEL[p.sport]}: ` : ""}${escapeHtml(p.name.replace(/ \(statt .*\)$/, ""))} ${fmtMin(p.duration)}`;
     return `<li>
-      <div><div class="sname"><span class="dot" style="background:${sportColor(c.sport)}"></span>${day(c.date)} · ${escapeHtml(c.name)} (${c.minutes} min)</div>
+      <div><div class="sname sport-${c.sport}">${icon(c.sport)}${day(c.date)} · ${escapeHtml(c.name)} (${c.minutes} min)</div>
         <div class="sreason">${c.race.priority}-Wettkampf ${escapeHtml(c.race.name)} · ${escapeHtml(c.phase)}: ${escapeHtml(c.problem)}<br><b>Vorschlag: ${change}</b></div></div>
       <button class="small" data-fix="${c.workout_id}">Anpassen</button>
     </li>`;
@@ -155,14 +141,14 @@ function renderSuggestions(days) {
         const w = s.workout;
         const title = w ? w.name : SUGGESTION_LABEL[s.kind] || s.kind;
         const meta = w ? `${SPORT_LABEL[w.sport]} · ${fmtMin(workoutStats(w).duration)} · ${Math.round(s.tss)} TSS` : "";
-        const dot = w ? `<span class="dot" style="background:${sportColor(w.sport)}"></span>` : "";
+        const mark = icon(w ? w.sport : s.kind === "race" ? "flag" : "rest");
         const first = s.date !== lastDate;
         lastDate = s.date;
         return `<li class="${first ? "first" : ""}">
           <span class="sday">${first ? s.weekday : ""}</span>
-          <div><div class="sname">${dot}${escapeHtml(title)}</div>
+          <div><div class="sname sport-${w?.sport || "other"}">${mark}${escapeHtml(title)}</div>
             <div class="sreason">${meta}${meta ? "<br>" : ""}${s.reasons.map(escapeHtml).join(" · ")}</div></div>
-          ${w ? `<button class="small" data-accept="${i}">+</button>` : ""}
+          ${w ? `<button class="small icon" data-accept="${i}" title="In den Kalender übernehmen" aria-label="${escapeHtml(title)} übernehmen">${icon("plus")}</button>` : ""}
         </li>`;
       }).join("")
     : `<li class="muted">Die nächsten 7 Tage sind bereits verplant.</li>`;
@@ -171,7 +157,7 @@ function renderSuggestions(days) {
 function drawLoadChart(series) {
   const svg = $("#load-chart");
   if (!series.length) return (svg.innerHTML = "");
-  const W = 320, H = 110;
+  const W = 320, H = 90;
   const values = series.flatMap((d) => [d.ctl, d.atl, d.tsb]);
   const max = Math.max(10, ...values), min = Math.min(-10, ...values);
   const y = (v) => H - ((v - min) / (max - min)) * H;
@@ -189,8 +175,8 @@ export async function acceptSuggestion(s) {
 
 export function bindSidebar() {
   $("#suggestions").onclick = (e) => {
-    const i = e.target.dataset.accept;
-    if (i !== undefined) withBusy(e.target, () => acceptSuggestion(state.suggestions[i]))();
+    const b = e.target.closest("[data-accept]");
+    if (b) withBusy(b, () => acceptSuggestion(state.suggestions[b.dataset.accept]))();
   };
   $("#btn-accept-all").onclick = withBusy($("#btn-accept-all"), async () => {
     try {

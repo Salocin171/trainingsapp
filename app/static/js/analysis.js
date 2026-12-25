@@ -1,178 +1,209 @@
-// Analyse-Dialog: Fitness-Verlauf, Umfang, Rekorde, Garmin-Kennzahlen, Leistungskurve, Effizienz, Pulszonen und Renntag.
-import { $, api, state } from "./core.js";
-import { chart, tile } from "./charts.js";
-import { escapeHtml, fmtDate, fmtDuration, fmtMin, fmtTime, isoWeek, secToPace } from "./format.js";
-import { ZONE_COLORS } from "./labels.js";
-import { bindRaceTab, raceTab } from "./raceday.js";
-import { bindFitnessTab, fitnessTab } from "./analysis-fitness.js";
-import { bindRecordsTab, bindVolumeTab, recordsTab, volumeTab } from "./analysis-reports.js";
+// Analyse-Seite: ein Filter (Zeitraum, Auflösung, Sportarten, Vorbelastung) gilt für alle Bereiche. Die Bereiche zeichnen
+// analysis-overview.js, -performance.js, -intensity.js, -bests.js, -body.js und raceday.js.
+// Daten: /api/insights je Filter; /api/analysis (Effizienz, Leistungskurve, Garmin-Kennzahlen) einmal im Hintergrund.
+import { $, api, onDataChanged, state, toast, withBusy } from "./core.js";
+import { bestsTab, preloadLabel, preloadSheet } from "./analysis-bests.js";
+import { bodySheet, bodyTab } from "./analysis-body.js";
+import { intensityTab } from "./analysis-intensity.js";
+import { overviewTab } from "./analysis-overview.js";
+import { performanceTab } from "./analysis-performance.js";
+import { segmented } from "./charts.js";
+import { escapeHtml, fmtDate, fmtSpan, todayIso } from "./format.js";
+import { icon } from "./icons.js";
+import { SPORT_LABEL } from "./labels.js";
+import { onPage } from "./nav.js";
+import { raceTab } from "./raceday.js";
+import { openSheet } from "./sheet.js";
 
-const analysisDialog = $("#analysis-dialog");
-let data = null;          // letzte Antwort von /api/analysis
-let tab = "fitness";      // zuletzt gewählter Reiter
+const TABS = {
+  uebersicht: ["Übersicht", overviewTab], leistung: ["Leistung", performanceTab], intensitaet: ["Intensität", intensityTab],
+  bestwerte: ["Bestwerte", bestsTab], koerper: ["Körper", bodyTab], renntag: ["Renntag", raceTab],
+};
+const PERIODS = { "1w": "Letzte Woche", "4w": "Letzte 4 Wochen", "3m": "Letzte 3 Monate", "6m": "Letzte 6 Monate", year: "Dieses Jahr", "12m": "Letzte 12 Monate" };
+const UNITS = { day: "Tag", week: "Woche", month: "Monat", quarter: "Quartal" };
+// hidden: ausgeblendete Körperwerte; fresh: Bestwerte mit Vorbelastung neben denen ohne
+const DEFAULT = { period: "3m", first: "", last: "", unit: "week", sports: [], preload: 0, fresh: false, hidden: [] };
 
-async function openAnalysis(refresh = false) {
-  // Renntag-Planung rechnet Schwimmen, Rad und Laufen – nur beim Triathlon
-  const raceTabButton = analysisDialog.querySelector('[data-tab="race"]');
-  raceTabButton.hidden = (state.settings.main_sport || "triathlon") !== "triathlon";
-  if (tab === "race" && raceTabButton.hidden) tab = "fitness";
-  analysisDialog.showModal();
-  $("#analysis-body").innerHTML = `<p class="muted">Lade Daten …</p>`;
+const body = $("#an-body");
+let filter = null;   // null = beim nächsten Öffnen aus den Einstellungen
+let year = null;     // Jahr der Trainingstage, null = das des Zeitraums
+let data = null;     // Antwort von /api/insights
+let extra = null;    // Antwort von /api/analysis, {error} wenn sie nicht zu laden war
+let tab = "uebersicht";
+let stale = true;    // Daten haben sich geändert, seit zuletzt geladen wurde
+let request = 0;
+
+const saved = () => ({ ...DEFAULT, ...state.settings.analysis_filter });
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Was die Bereiche brauchen: Daten, Filter und Wege, beides zu ändern
+const context = () => ({
+  data, filter, extra, set, refreshGarmin: () => loadExtra(true),
+  setYear: (y) => { year = y; load(); },
+});
+
+function set(changes) {
+  filter = { ...filter, ...changes };
+  load();
+}
+
+async function load() {
+  const mine = ++request;
+  renderHead();
+  body.setAttribute("aria-busy", "true");
+  if (!data) body.innerHTML = `<p class="an-wait muted">Lade deine Einheiten …</p>`;
+  const { period, first, last, unit, sports, preload } = filter;
+  const query = new URLSearchParams({ period, first, last, unit, sports: sports.join(","), preload, ...(year ? { year } : {}) });
   try {
-    data = await api(`/api/analysis${refresh ? "?refresh=1" : ""}`);
-    showTab(tab);
+    const answer = await api(`/api/insights?${query}`);
+    if (mine !== request) return;
+    data = answer;
+    stale = false;
+    render();
   } catch (e) {
-    $("#analysis-body").innerHTML = `<p class="warn">⚠︎ ${escapeHtml(e.message)}</p>`;
+    if (mine !== request) return;
+    body.innerHTML = `<div class="card empty-note"><b>Die Auswertung ließ sich nicht laden.</b><p>${escapeHtml(e.message)}</p>
+      <button id="btn-an-retry">Mit dem Standardfilter neu laden</button></div>`;
+    $("#btn-an-retry").onclick = () => { year = null; set(DEFAULT); };
   }
+  body.removeAttribute("aria-busy");
 }
 
-function showTab(name) {
-  tab = name;
-  analysisDialog.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
-  const body = $("#analysis-body");
-  body.innerHTML = { fitness: fitnessTab, volume: volumeTab, records: recordsTab, metrics: metricsTab, power: powerTab,
-    ef: efTab, zones: zonesTab, race: raceTab }[name](data);
-  if (name === "race") bindRaceTab();
-  if (name === "fitness") bindFitnessTab(body);
-  if (name === "volume") bindVolumeTab(body);
-  if (name === "records") bindRecordsTab(body);
+async function loadExtra(refresh = false) {
+  if (refresh) extra = null;
+  try { extra = await api(`/api/analysis${refresh ? "?refresh=1" : ""}`); } catch (e) { extra = { error: e.message }; }
+  if (data && ["leistung", "bestwerte"].includes(tab) && document.body.dataset.page === "analyse") render();
 }
 
-function metricsTab(d) {
-  const g = d.garmin;
-  if (!g) return `<p class="muted">Garmin-Kennzahlen nicht verfügbar${d.garmin_error ? `: ${escapeHtml(d.garmin_error)}` : " (Garmin nicht verbunden)"}.</p>`;
-  const st = g.training_status, s = state.settings, pred = g.race_predictions || {};
-  const cssNote = g.css ? `Garmin ${secToPace(g.css.css)} (${fmtDate(g.css.at.slice(0, 10), { day: "2-digit", month: "2-digit", year: "2-digit" })}) · eingestellt ${secToPace(s.css)}` : "";
-  return `
-    <div class="tiles">
-      ${tile("Trainingsstatus", st ? escapeHtml(st.label) : null, st ? `Akut ${st.acute_load} / chronisch ${st.chronic_load} · Verhältnis ${st.ratio}` : "")}
-      ${tile("VO2max Laufen", g.vo2max?.run?.toFixed(1))}
-      ${tile("VO2max Rad", g.vo2max?.ride?.toFixed(1))}
-      ${tile("Endurance Score", g.endurance?.current)}
-      ${tile("Hitzeanpassung", g.heat_acclimation != null ? `${g.heat_acclimation} %` : null, "steigt mit Hitzetraining")}
-      ${tile("CSS Schwimmen", g.css ? `${secToPace(g.css.css)} /100 m` : null, cssNote)}
-    </div>
-    <h3>Renn-Prognosen Laufen (Garmin)</h3>
-    <div class="tiles">${["5K", "10K", "HalfMarathon", "Marathon"].map((k) =>
-      tile({ HalfMarathon: "Halbmarathon" }[k] || k, pred[k] ? fmtTime(pred[k]) : null)).join("")}</div>
-    <h3>Endurance Score</h3>
-    ${chart({ series: [{ name: "Endurance Score", color: "var(--accent)", dots: true,
-      points: (g.endurance?.series || []).map((p) => ({ x: p.date, y: p.value, tip: `Woche ab ${fmtDate(p.date)}: ${p.value}` })) }] })}
-    <h3>FTP-Verlauf Rad (Garmin) <span class="label">Garmin-Einträge aus Tests, automatischer Erkennung und Änderungen</span></h3>
-    ${chart({ series: [{ name: "FTP", color: "var(--ride)", dots: true, line: false,
-      points: g.ftp_series.map((p) => ({ x: p.date, y: p.value, tip: `${fmtDate(p.date)}: ${p.value} W` })) }],
-      refs: [{ y: s.ftp, label: `eingestellt ${s.ftp} W` }] })}
-    <h3>VO2max (90 Tage)</h3>
-    ${chart({ series: [
-      { name: "Laufen", color: "var(--run)", points: g.vo2max_series.filter((p) => p.run).map((p) => ({ x: p.date, y: p.run, tip: `Laufen ${fmtDate(p.date)}: ${p.run}` })) },
-      { name: "Rad", color: "var(--ride)", points: g.vo2max_series.filter((p) => p.ride).map((p) => ({ x: p.date, y: p.ride, tip: `Rad ${fmtDate(p.date)}: ${p.ride}` })) },
-    ], yFormat: (v) => v.toFixed(0) })}
-    <p class="muted small">Stand: ${d.garmin_at ? new Date(d.garmin_at).toLocaleString("de-DE") : "–"} · Garmin-Werte werden 6 h zwischengespeichert.</p>`;
+function render() {
+  renderHead();
+  body.className = `an-body tab-${tab}`;
+  body.replaceChildren();
+  TABS[tab][1](body, context());
 }
 
-function powerTab(d) {
-  const pc = d.power_curve;
-  const pts = (list, label) => list.map((p) => ({ x: p.duration, y: p.watts,
-    tip: `${label} ${fmtDuration(p.duration)}: ${p.watts} W (${fmtDate(p.date)}, ${escapeHtml(p.name)})` }));
-  return `
-    <div class="tiles">
-      ${tile("FTP eingestellt", `${pc.ftp} W`)}
-      ${pc.estimates.map((e) => tile(e.method, `${e.watts} W`, `${e.watts >= pc.ftp ? "+" : ""}${e.watts - pc.ftp} W zur Einstellung`)).join("")}
-    </div>
-    ${chart({ x: "log", height: 260, series: [
-      { name: "Letzte 365 Tage", color: "var(--muted)", dots: true, points: pts(pc.year, "365 Tage") },
-      { name: "Letzte 90 Tage", color: "var(--accent)", dots: true, points: pts(pc.recent, "90 Tage") },
-    ], refs: [{ y: pc.ftp, label: `FTP ${pc.ftp} W` }] })}
-    <p class="muted small">Beste Durchschnittsleistung je Dauer aus allen Radeinheiten (Garmin-Zusammenfassung).
-      Die Schätzungen nutzen nur die letzten 90 Tage – ohne echte Maximaltests fallen sie eher zu niedrig aus.</p>`;
+// --- Kopf: Reiter und Filter
+
+const periodLabel = () => PERIODS[filter.period] || (data ? fmtSpan(data.window.start, data.window.end) : "Zeitraum");
+const sportsLabel = () => {
+  const { available = [], selected = [] } = data?.sports || {};
+  const chosen = filter.sports.length ? selected : available;
+  return chosen.length === 1 ? SPORT_LABEL[chosen[0]] : `${chosen.length}/${available.length} Sportarten`;
+};
+
+function renderHead() {
+  const triathlon = (state.settings.main_sport || "triathlon") === "triathlon";  // Renntag rechnet Schwimmen, Rad und Laufen
+  if (tab === "renntag" && !triathlon) tab = "uebersicht";
+  $("#an-tabs").innerHTML = Object.entries(TABS).filter(([key]) => key !== "renntag" || triathlon)
+    .map(([key, [label]]) => `<a href="#analyse/${key}" ${key === tab ? 'aria-current="page"' : ""}>${label}</a>`).join("");
+  $("#an-tabs [aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
+  const chip = (key, symbol, label) => `<button data-chip="${key}">${icon(symbol)}${label}${icon("down")}</button>`;
+  $("#an-chips").innerHTML = tab === "renntag" ? "" : [
+    chip("period", "calendar", periodLabel()),
+    ["uebersicht", "intensitaet", "koerper"].includes(tab) ? chip("unit", "unit", UNITS[data?.window.unit || filter.unit]) : "",
+    tab === "koerper" ? (data && Object.keys(data.body).length ? chip("body", "sliders", "Anpassen") : "") : chip("sports", "sports", sportsLabel()),
+    tab === "bestwerte" ? chip("preload", "sliders", preloadLabel(filter.preload)) : "",
+  ].join("");
+  $("#an-save").hidden = same(filter, saved());
 }
 
-function efTab(d) {
-  const median = (v) => { const a = [...v].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
-  const DAY = 864e5;
-  // Laufen: m/min → Tempo min:ss/km
-  const pace = (mpm) => { const sec = 60000 / mpm; return `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`; };
-  const block = (sport, label, color) => {
-    const e = d.efficiency[sport];
-    const isRun = sport === "run";
-    const fmt = isRun ? (v) => `${pace(v)}/km` : (v) => `${Math.round(v)} W`;
-    const what = isRun ? `Tempo bei ${e.ref_hr} bpm` : `Watt bei ${e.ref_hr} bpm`;
-    const points = e.points.map((p) => ({ x: p.date, y: p.at_ref,
-      tip: `${fmtDate(p.date)} ${escapeHtml(p.name)}: ${fmt(p.at_ref)} bei ${e.ref_hr} bpm (EF roh ${p.ef.toFixed(2)})${p.note ? ` – ${escapeHtml(p.note)}` : ""}` }));
-    // gleitender 28-Tage-Median, nur wo mindestens 3 Einheiten im Fenster liegen – sonst Lücke statt Linie
-    let gap = false;
-    const trend = [];
-    for (const p of points) {
-      const t = new Date(p.x).getTime();
-      const win = points.filter((q) => { const u = new Date(q.x).getTime(); return u <= t && u > t - 28 * DAY; });
-      if (win.length < 3) { gap = true; continue; }
-      const y = median(win.map((q) => q.y));
-      trend.push({ x: p.x, y, gap, tip: `28-Tage-Median (${win.length} Einheiten): ${fmt(y)}` });
-      gap = false;
-    }
-    const trendText = e.trend == null
-      ? `zu wenig Daten (${e.n_recent} bzw. ${e.n_before} Einheiten, nötig je 3)`
-      : `${e.trend > 0 ? "+" : ""}${e.trend} %`;
-    const excluded = (e.excluded || []).slice().reverse();
-    return `<h3>${label} <span class="label">${what}</span></h3>
-      <div class="tiles">${tile("Trend", trendText, e.trend == null ? "" : `Median 28 Tage (${e.n_recent}) vs. davor (${e.n_before})`)}
-        ${tile("Einheiten", e.points.length, "vergleichbar")}${tile("Nicht gezählt", excluded.length, "siehe Liste unten")}
-        ${tile("Referenzpuls", `${e.ref_hr} bpm`, isRun ? `+1 bpm ≈ ${(1 / e.slope).toFixed(1)} m/min` : `+1 bpm ≈ ${(1 / e.slope).toFixed(1)} W`)}</div>
-      ${chart({ yFormat: isRun ? pace : (v) => Math.round(v), series: [
-        { name: "Einzelne Einheiten", color, dots: true, line: false, points },
-        { name: "28-Tage-Median", color: "var(--text)", points: trend },
-      ] })}
-      ${excluded.length ? `<details class="small"><summary class="muted">Nicht gezählte Einheiten (${excluded.length})</summary>
-        <table class="small">${excluded.map((x) => `<tr><td>${fmtDate(x.date)}</td><td>${escapeHtml(x.name)}</td>
-          <td>EF ${x.ef.toFixed(2)}</td><td class="muted">${escapeHtml(x.reason)}</td></tr>`).join("")}</table></details>` : ""}`;
+const option = (value, label, checked, symbol = "calendar", note = "", disabled = false) =>
+  `<button type="button" class="option" data-value="${value}" ${checked ? 'aria-pressed="true"' : 'aria-pressed="false"'} ${disabled ? "disabled" : ""}>
+    ${icon(symbol)}<span>${label}${note ? `<small>${note}</small>` : ""}</span>${checked ? icon("check") : ""}</button>`;
+
+let mode = "relativ";
+function periodSheet() {
+  const months = [];
+  const now = new Date(), oldest = Math.min(...(data?.consistency.years || [now.getFullYear()]));
+  for (let d = new Date(now.getFullYear(), now.getMonth(), 1); d.getFullYear() >= oldest; d.setMonth(d.getMonth() - 1)) {
+    const iso = d.toLocaleDateString("sv-SE").slice(0, 7);
+    months.push([iso, fmtDate(`${iso}-01`, { month: "long", year: "numeric" })]);
+  }
+  const { start, end } = data?.window || { start: todayIso(), end: todayIso() };
+  const list = (name, value) => `<select name="${name}">${months.map(([v, l]) => `<option value="${v}" ${v === value ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  const panels = {
+    relativ: `<div class="options">${Object.entries(PERIODS).map(([k, l]) => option(k, l, filter.period === k)).join("")}</div>`,
+    monate: `<div class="row range"><label>Von ${list("first", start.slice(0, 7))}</label><label>Bis ${list("last", end.slice(0, 7))}</label></div>
+      <button type="button" class="primary apply">Anwenden</button>`,
+    tage: `<div class="row range"><label>Von <input type="date" name="first" value="${start}" max="${todayIso()}"></label>
+      <label>Bis <input type="date" name="last" value="${end}" max="${todayIso()}"></label></div><button type="button" class="primary apply">Anwenden</button>`,
   };
-  const { ride, run } = d.efficiency;
-  const np = ride.np_range ? `NP ${ride.np_range[0]}–${ride.np_range[1]} W (45–80 % FTP)` : "NP 45–80 % FTP";
-  return `<p class="muted small"><b>Watt bzw. Tempo bei gleichem Puls.</b> Steigt der Wert, wächst die Grundlage.
-      Punkte = einzelne Einheiten, Linie = Median über 28 Tage.</p>
-    <details class="small ef-rules"><summary>Wie wird gerechnet, welche Einheiten zählen?</summary>
-      <ul>
-        <li><b>Umrechnung:</b> Jede Einheit wird auf deinen Referenzpuls umgerechnet (Rad ${ride.ref_hr ?? "–"} bpm,
-          Laufen ${run.ref_hr ?? "–"} bpm = Median deiner Einheiten). So misst der Wert die Form, nicht die Intensität.</li>
-        <li><b>Rad:</b> 45 min–3 h · ${np} · gleichmäßig (NP höchstens 5 % auf der Rolle bzw. 12 % draußen über Ø-Leistung)</li>
-        <li><b>Laufen:</b> 30–90 min · draußen · kein Koppellauf</li>
-        <li><b>Beides:</b> höchstens 10 % in Zone 4–5 · Puls gleichmäßig · keine Intervalle (anaerober Trainingseffekt unter 1,5)
-          · kein Wettkampf · nicht über 28 °C</li>
-      </ul>
-    </details>
-    ${block("ride", "Rad", "var(--ride)")}${block("run", "Laufen", "var(--run)")}`;
+  openSheet("Zeitraum", `${segmented("period-mode", [["relativ", "Relativ"], ["monate", "Monate"], ["tage", "Tage"]], mode, "Art des Zeitraums")}
+    ${panels[mode]}<p class="hint">Höchstens 2 Jahre auf einmal.</p>`, (root, close) => {
+    root.querySelectorAll('[name="period-mode"]').forEach((r) => (r.onchange = () => { mode = r.value; periodSheet(); }));
+    root.querySelectorAll(".option").forEach((b) => (b.onclick = () => { close(); year = null; set({ period: b.dataset.value, first: "", last: "" }); }));
+    const apply = root.querySelector(".apply");
+    if (apply) apply.onclick = () => {
+      const [first, last] = ["first", "last"].map((n) => root.querySelector(`[name="${n}"]`).value);
+      if (!first || !last) return toast("Bitte beide Daten angeben.");
+      if (first > last) return toast("Der Zeitraum endet, bevor er beginnt.");
+      if (new Date(last) - new Date(first) > 731 * 864e5) return toast("Höchstens 2 Jahre auf einmal.");
+      close();
+      year = null;
+      set({ period: "", first, last });
+    };
+  });
 }
 
-function zonesTab(d) {
-  const max = Math.max(1, ...d.zones.map((w) => w.zones.reduce((a, b) => a + b, 0)));
-  const bars = d.zones.map((w) => {
-    const total = w.zones.reduce((a, b) => a + b, 0);
-    return `<div class="zweek">
-      <div class="zstack" style="height:${(total / max) * 100}%">${w.zones.map((z, i) => z ? `<span style="flex:${z};background:${ZONE_COLORS[i]}"
-        title="KW ${isoWeek(w.week_start)} · Zone ${i + 1}: ${fmtMin(z)}"></span>` : "").reverse().join("")}</div>
-      <b class="small" title="Zeit locker (Zone 1–2) nach Puls">${w.low_pct != null ? `${w.low_pct} %` : "–"}</b>
-      <span class="small" title="Zeit locker (Zone 1–2) nach Watt bzw. Tempo">${w.signal_low_pct != null ? `${w.signal_low_pct} %` : "–"}</span>
-      <span class="small" title="Harte von allen Einheiten">${w.sessions ? `${w.hard}/${w.sessions}` : "–"}</span>
-      <span class="small ${w.mismatch ? "warn" : "muted"}" title="Einheiten, in denen der Puls nicht zu Watt/Tempo passte (von geprüften)">${w.checked ? `${w.mismatch}/${w.checked}` : ""}</span>
-      <span class="muted small">KW ${isoWeek(w.week_start)}</span></div>`;
-  }).join("");
-  const last = d.zones.slice(-4), sum = (key) => last.reduce((s, w) => s + w[key], 0);
-  const share = sum("sessions") ? `<p><b>Letzte 4 Wochen: ${sum("hard")} von ${sum("sessions")} Einheiten hart
-      (${Math.round((sum("hard") / sum("sessions")) * 100)} %)</b> – Richtwert etwa 20 %.</p>` : "";
-  return `${share}<div class="chart-legend">${ZONE_COLORS.map((c, i) => `<span><i style="background:${c}"></i>Zone ${i + 1}</span>`).join("")}</div>
-    <div class="zchart">${bars}</div>
-    <p class="muted small">Unter jedem Balken: Zeit locker (Zone 1–2) nach Puls, dieselbe nach Watt/Tempo, harte / alle
-      Einheiten und – falls geprüft – wie oft der Puls nicht zu Watt/Tempo passte.</p>
-    <details class="muted small"><summary>Wie wird gerechnet?</summary><p>Ein Zonenmodell je Sportart: Zone 2 nach Watt bzw.
-      Tempo ist Zone 2 nach Puls (Rad und Rudern nach Coggan, Laufen nach Friel). Rad, Laufen und Rudern nach Puls und
-      deiner LTHR, Schwimmen nach Tempo und CSS; ohne geladenen Verlauf nach den Zonen der Uhr. Liegen Puls und Watt/Tempo
-      dauerhaft auseinander, stimmt vermutlich eine Schwelle nicht – das steht dann bei den Hinweisen. Hart ist eine
-      Einheit, wenn sie so geplant und ausgeführt war, sonst nach der Messung. Der Zeitanteil fällt lockerer aus als der
-      Anteil der Einheiten, weil Einfahren und Pausen mitzählen.</p></details>`;
+function unitSheet() {
+  const possible = data?.window.units || Object.keys(UNITS);
+  openSheet("Auflösung", `<div class="options">${Object.entries(UNITS).map(([k, l]) =>
+    option(k, l, (data?.window.unit || filter.unit) === k, "unit", possible.includes(k) ? "" : "nur bis 100 Tage", !possible.includes(k))).join("")}</div>`,
+  (root, close) => root.querySelectorAll(".option").forEach((b) => (b.onclick = () => { close(); set({ unit: b.dataset.value }); })));
+}
+
+function sportsSheet() {
+  const { available } = data.sports, on = new Set(filter.sports.length ? data.sports.selected : available);
+  openSheet("Sportarten", `<div class="options">${available.map((s) => `<label class="option sport-${s}"><input type="checkbox" value="${s}" ${on.has(s) ? "checked" : ""}>
+      ${icon(s)}<span>${SPORT_LABEL[s]}</span></label>`).join("")}</div>
+    <div class="row-between"><button type="button" class="all">Alle</button><button type="button" class="primary apply">Anwenden</button></div>`, (root, close) => {
+    const boxes = [...root.querySelectorAll("input")];
+    root.querySelector(".all").onclick = () => boxes.forEach((b) => (b.checked = true));
+    root.querySelector(".apply").onclick = () => {
+      const chosen = boxes.filter((b) => b.checked).map((b) => b.value);
+      if (!chosen.length) return toast("Mindestens eine Sportart auswählen.");
+      close();
+      set({ sports: chosen.length === available.length ? [] : chosen });
+    };
+  });
 }
 
 export function bindAnalysis() {
-  $("#btn-analysis").onclick = () => openAnalysis();
-  $("#btn-analysis-refresh").onclick = () => openAnalysis(true);
-  analysisDialog.querySelector(".tabs").onclick = (e) => e.target.dataset.tab && showTab(e.target.dataset.tab);
+  onPage("analyse", (part, changed) => {
+    tab = part in TABS ? part : "uebersicht";
+    filter ??= saved();
+    if (stale || !data) load();
+    else render();
+    if (!extra) loadExtra();
+    if (!changed) $("#page-analyse").scrollTo(0, 0);
+  });
+  onDataChanged(() => {
+    stale = true;
+    extra = null;
+    if (document.body.dataset.page === "analyse") { load(); loadExtra(); }
+  });
+  const sheets = { period: periodSheet, unit: unitSheet, sports: sportsSheet, preload: () => preloadSheet(context()), body: () => bodySheet(context()) };
+  $("#an-chips").onclick = (e) => data && sheets[e.target.closest("[data-chip]")?.dataset.chip]?.();
+  $("#btn-filter-reset").onclick = () => { year = null; set(saved()); };
+  $("#btn-filter-save").onclick = withBusy($("#btn-filter-save"), async () => {
+    state.settings = await api("/api/settings", { method: "PUT", body: { analysis_filter: filter } });
+    renderHead();
+    toast("Filter gespeichert");
+  });
+
+  // Breite geändert (Fenster, Drehen): Diagramme sind in Pixeln gezeichnet, also neu zeichnen
+  let width = 0, timer;
+  new ResizeObserver(([entry]) => {
+    const now = Math.round(entry.contentRect.width);
+    if (!now || now === width) return;
+    const first = !width;
+    width = now;
+    clearTimeout(timer);
+    if (!first && data && tab !== "renntag") timer = setTimeout(render, 120);
+  }).observe(body);
+  const page = $("#page-analyse"), top = $("#btn-top");
+  const scrolled = () => (top.hidden = Math.max(page.scrollTop, scrollY) < 500);
+  page.addEventListener("scroll", scrolled, { passive: true });
+  addEventListener("scroll", scrolled, { passive: true });
+  top.onclick = () => { page.scrollTo({ top: 0, behavior: "smooth" }); scrollTo({ top: 0, behavior: "smooth" }); };
 }

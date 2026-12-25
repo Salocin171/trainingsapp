@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from .. import autostart, config, db, exercises, periodization, plan_import, services, updater, zones
+from .. import autostart, config, db, exercises, insights, periodization, plan_import, services, updater, zones
 from ..schemas import (FtpTestDecisionIn, GarminLoginIn, IntervalsSetupIn, ManualActivityIn, NoticeSeenIn, SettingsIn,
                        SetupEstimateIn, ZonesIn)
 from ..sync import TARGETS
@@ -50,6 +50,7 @@ def meta():
         "levels": zones.LEVELS,
         "lthr_keys": zones.LTHR_KEY,
         "zone_model": zones.zone_table(),
+        "distributions": insights.DISTRIBUTIONS,
     }
 
 

@@ -6,12 +6,14 @@ import { $, api, dataChanged, meta, onDataChanged, state, toast, withBusy } from
 import { bindActivities, importActivities } from "./activities.js";
 import { bindAnalysis } from "./analysis.js";
 import { bindBackup } from "./backup.js";
-import { initCalendar } from "./calendar.js";
+import { initCalendar, updateCalendarSize } from "./calendar.js";
 import { bindAccess } from "./access.js";
 import { bindEditor } from "./editor.js";
 import { bindFeedback } from "./feedback.js";
 import { bindGoals } from "./goals.js";
+import { initNav, onPage } from "./nav.js";
 import { bindPlanImport } from "./plan-import.js";
+import { applyBackground, bindSeason } from "./season.js";
 import { bindSettings, openSettings, refreshFromGarmin, refreshStatus } from "./settings.js";
 import { bindSetup, openSetup } from "./setup.js";
 import { bindSidebar, initSidebarToggle, refreshSidebar } from "./sidebar.js";
@@ -28,11 +30,13 @@ async function main() {
   Object.assign(meta, serverMeta);
   document.body.classList.add(`platform-${meta.platform}`);  // blendet .mac-only / .win-only passend aus
   onDataChanged(() => refreshSidebar().catch((e) => toast(e.message)));
+  applyBackground();
 
   initCalendar();
   initSidebarToggle();
   // Erst alle Knöpfe und Dialoge verdrahten – die Einrichtung kann gleich danach aufgehen
   bindSidebar();
+  bindSeason();
   bindEditor();
   bindTimer();
   bindFeedback();
@@ -45,6 +49,8 @@ async function main() {
   bindZones();
   bindBackup();
   bindAccess();
+  onPage("kalender", (_, changed) => changed && updateCalendarSize());
+  initNav();
   $("#btn-logout").onclick = withBusy($("#btn-logout"), async () => {
     await api("/api/logout", { method: "POST" });
     location.href = "/login";

@@ -4,6 +4,7 @@ export const SPORT_LABEL = {
   swim: "Schwimmen", ride: "Rad", run: "Laufen", row: "Rudern", strength: "Stabi / Kraft", mobility: "Dehnen / Yoga",
   other: "Sonstiges",
 };
+export const sportVar = (sport) => `var(--${sport})`;
 // Schwerpunkt (Einstellung main_sport) → Ausdauersportarten, die die App plant und deren Schwellen sie braucht
 export const MAIN_SPORT_SPORTS = { triathlon: ["swim", "ride", "run"], run: ["run"], ride: ["ride"], row: ["row"] };
 // Wettkampfarten je Schwerpunkt (Gruppen aus races.DISTANCES)
@@ -40,5 +41,6 @@ export const RPE_LABEL = ["Ruhe", "sehr, sehr leicht", "leicht", "moderat", "etw
 export const FEEL_LABEL = { 1: "😫 sehr schlecht", 2: "🙁 schlecht", 3: "😐 normal", 4: "🙂 gut", 5: "💪 sehr gut" };
 export const COMPLIANCE_LABEL = { green: "im Plan", yellow: "etwas daneben", orange: "deutlich daneben", red: "verpasst" };
 
-export const ZONE_COLORS = ["#94a3b8", "#3b82f6", "#22c55e", "#f97316", "#ef4444"];  // Pulszone 1–5
+export const ZONE_COLORS = [1, 2, 3, 4, 5].map((z) => `var(--z${z})`);  // Pulszone 1–5
+export const LEVELS = [["easy", "locker"], ["moderate", "mittel"], ["hard", "hart"]];  // Farbe: var(--easy) usw.
 export const TIMER_SPORTS = ["strength", "mobility", "other"];  // Sportarten mit Zirkel-Timer

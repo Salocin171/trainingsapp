@@ -1,15 +1,13 @@
-// Analyse → Fitness: Verlauf von Fitness (CTL), Ermüdung (ATL) und Form (TSB) über die ganze Historie,
-// fortgeschrieben mit den geplanten Workouts bis zum Wettkampf (wie das Performance Management Chart von TrainingPeaks).
-// Daten: /api/analysis → fitness (app/reports.fitness_chart).
-import { tile } from "./charts.js";
+// Analyse → Übersicht → Fitness-Verlauf: Fitness (CTL), Ermüdung (ATL) und Form (TSB) im gewählten Zeitraum, auf Wunsch
+// fortgeschrieben bis zum Wettkampf (wie das Performance Management Chart von TrainingPeaks).
+// Daten: /api/insights → fitness (app/reports.fitness_chart).
+import { crosshair, dateTicks, legend, niceScale, segmented, tile } from "./charts.js";
 import { escapeHtml, fmtDate, fmtNum } from "./format.js";
-import { crosshair, monthTicks, niceScale } from "./analysis-svg.js";
 
-const RANGES = [["90", "3 Monate"], ["182", "6 Monate"], ["365", "1 Jahr"], ["all", "Alles"]];
 const RISK = { low: ["unkritisch", "risk-low"], medium: ["zügig", "risk-medium"], high: ["zu steil", "risk-high"] };
-const L = 40, R = 12;
-let range = "182";
-let fitness = null;
+const L = 44, R = 14;
+let ahead = true;  // Prognose bis zum Wettkampf zeigen
+let fitness = null, span = null;
 
 // Vorzeichen immer zeigen (Form, Rampe); digits = Nachkommastellen
 const signed = (v, digits = 0) => {
@@ -18,83 +16,65 @@ const signed = (v, digits = 0) => {
 };
 const long = (iso) => fmtDate(iso, { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
 
-export function fitnessTab(d) {
-  fitness = d.fitness;
+export function fitnessCard(ctx) {
+  fitness = ctx.data.fitness;
+  span = ctx.data.window;
   const f = fitness, c = f.current;
-  if (!f.series.some((p) => p.ctl > 0)) {
-    return `<div class="empty-note"><b>Noch keine Belastung erfasst.</b>
-      <p>Der Verlauf entsteht aus dem TSS deiner Einheiten. Lade Aktivitäten (Knopf <i>Aktivitäten</i> oben) oder trag
-      eine Einheit von Hand ein – nach zwei, drei Wochen wird die Kurve aussagekräftig.</p></div>`;
-  }
-  const next = f.races.find((r) => r.forecast);
-  const risk = RISK[f.ramp_risk];
+  if (!f.series.some((p) => p.ctl > 0)) return "";
+  const next = f.races.find((r) => r.forecast), risk = RISK[f.ramp_risk], running = span.end === f.today && f.series.at(-1).forecast;
   const tiles = [
-    tile("Fitness (CTL)", Math.round(c.ctl), f.peak ? `Höchstwert ${Math.round(f.peak.ctl)} am ${fmtDate(f.peak.date)}` : ""),
-    tile("Ermüdung (ATL)", Math.round(c.atl)),
-    tile("Form (TSB)", signed(c.tsb), `${escapeHtml(c.form)} · ${signed(c.form_pct)} % der Fitness`),
-    tile("Rampe", f.ramp == null ? null : `${signed(f.ramp, 1)} / Woche`,
-      risk ? `<span class="${risk[1]}">${risk[0]}</span> · Fitness-Änderung in 7 Tagen` : ""),
+    tile("Fitness heute", Math.round(c.ctl), f.peak ? `Höchstwert ${Math.round(f.peak.ctl)} am ${fmtDate(f.peak.date)}` : ""),
+    tile("Ermüdung heute", Math.round(c.atl)),
+    tile("Form heute", signed(c.tsb), escapeHtml(c.form)),
+    tile("Anstieg pro Woche", f.ramp == null ? null : signed(f.ramp, 1), risk ? `<span class="${risk[1]}">${risk[0]}</span>` : ""),
+    ...(next ? [tile(`Form am ${fmtDate(next.date)}`, signed(next.tsb), `${escapeHtml(next.name)}, Fitness ${Math.round(next.ctl)}`)] : []),
   ];
-  if (next) {
-    tiles.push(tile(`Form am ${escapeHtml(next.name)}`, signed(next.tsb),
-      `${fmtDate(next.date)} · ${escapeHtml(next.form)} · Fitness ${Math.round(next.ctl)}`));
-  }
-  const plannedNote = f.planned_until
-    ? `Gestrichelt: Prognose aus den geplanten Workouts (zusammen ${Math.round(f.planned_tss)} TSS) bis ${long(f.planned_until)}.`
-      + (f.series.at(-1).date > f.planned_until ? " Danach rechnet sie mit Ruhetagen." : "")
-    : f.series.at(-1).forecast ? "Gestrichelt: ohne geplante Workouts rechnet die Prognose bis zum Wettkampf mit Ruhetagen." : "";
-  return `
+  const last = f.series.at(-1).date;
+  const note = !running || !ahead ? "" : f.planned_until
+    ? `Gestrichelt: Prognose aus den geplanten Workouts bis ${long(f.planned_until)}${last > f.planned_until ? ", danach aus den Stunden der Saisonplanung" : ""}.`
+    : "Gestrichelt: Prognose aus den Stunden der Saisonplanung.";
+  return `<section class="card full" id="card-fitness">
+    <div class="card-head"><h2>Fitness-Verlauf</h2></div>
     <div class="tiles">${tiles.join("")}</div>
-    <div class="an-controls">
-      <div class="segmented" role="radiogroup" aria-label="Zeitraum">${RANGES.map(([v, label]) =>
-        `<label><input type="radio" name="fit-range" value="${v}" ${v === range ? "checked" : ""}><span>${label}</span></label>`).join("")}</div>
-      <div class="chart-legend">
-        <span><i style="background:var(--ctl)"></i>Fitness (CTL)</span>
-        <span><i style="background:var(--atl)"></i>Ermüdung (ATL)</span>
-        <span><i style="background:var(--tsb-line)"></i>Form (TSB)</span>
-      </div>
-    </div>
-    <div class="pmc" id="pmc"></div>
-    <p class="muted small">${plannedNote} Fitness = gewichteter Schnitt des TSS über ca. 6 Wochen, Ermüdung über ca. 1 Woche,
-      Form = Fitness − Ermüdung vom Vortag. Die farbigen Bereiche
-      richten sich nach deiner Fitness (Form in % der CTL, mindestens CTL ${f.zones_min_ctl}); für einen Wettkampf sind etwa
-      +5 bis +40 % üblich.</p>
-    ${f.races.length ? raceTable(f.races) : ""}`;
+    <div class="an-controls">${running ? segmented("fit-ahead", [["1", "Mit Prognose"], ["", "Bis heute"]], ahead ? "1" : "", "Prognose") : ""}
+      ${legend([["var(--ctl)", "Fitness (CTL)", "line"], ["var(--atl)", "Ermüdung (ATL)", "line"], ["var(--tsb)", "Form (TSB)", "line"]])}</div>
+    <div class="plot" id="pmc"></div>
+    <p class="muted small">${note} Fitness = gewichteter Schnitt des TSS über etwa 6 Wochen, Ermüdung über etwa 1 Woche, Form = Fitness minus
+      Ermüdung vom Vortag. Die farbigen Bereiche richten sich nach deiner Fitness; für einen Wettkampf sind etwa +5 bis +40 % üblich.</p>
+    ${f.races.length ? raceTable(f.races) : ""}</section>`;
 }
 
 function raceTable(races) {
-  return `<h3>Wettkämpfe</h3>
-    <div class="table-scroll"><table class="an-table">
+  return `<details class="an-details"><summary>Form an deinen Wettkämpfen</summary><div class="table-scroll"><table class="an-table">
       <thead><tr><th>Datum</th><th>Wettkampf</th><th>Fitness</th><th>Form</th><th></th></tr></thead>
       <tbody>${races.slice().reverse().map((r) => `<tr>
         <td>${fmtDate(r.date, { day: "2-digit", month: "2-digit", year: "2-digit" })}</td>
         <td><span class="prio prio-${r.priority}">${r.priority}</span> ${escapeHtml(r.name)}${r.forecast ? ' <span class="badge">Prognose</span>' : ""}</td>
         <td>${Math.round(r.ctl)}</td><td>${signed(r.tsb)}</td><td class="muted">${escapeHtml(r.form)}</td></tr>`).join("")}</tbody>
-    </table></div>`;
+    </table></div></details>`;
 }
 
-export function bindFitnessTab(root) {
-  if (!root.querySelector("#pmc")) return;
-  root.querySelectorAll('input[name="fit-range"]').forEach((i) => (i.onchange = () => { range = i.value; draw(root); }));
-  draw(root);
+export function bindFitness(root, ctx) {
+  const card = root.querySelector("#card-fitness");
+  if (!card) return;
+  card.querySelectorAll('[name="fit-ahead"]').forEach((i) => (i.onchange = () => {
+    ahead = Boolean(i.value);
+    card.outerHTML = fitnessCard(ctx);
+    bindFitness(root, ctx);
+  }));
+  draw(card);
 }
 
-function visible() {
-  const s = fitness.series;
-  if (range === "all") return s;
-  const from = new Date(fitness.today);
-  from.setDate(from.getDate() - Number(range));
-  const iso = from.toLocaleDateString("sv-SE");
-  return s.filter((p) => p.date >= iso);
-}
+const visible = () => fitness.series.filter((p) => p.date >= span.start && (p.date <= span.end || (ahead && span.end === fitness.today)));
 
 function draw(root) {
   const pts = visible();
   const box = root.querySelector("#pmc");
-  const W = Math.max(300, box.clientWidth);  // 1:1 in Pixeln, damit die Schrift auf jedem Bildschirm gleich groß ist
+  if (!pts.length) return (box.innerHTML = '<p class="muted">In diesem Zeitraum gibt es noch keine Werte.</p>');
+  const W = Math.max(240, box.clientWidth);
   const narrow = W < 560;
   const n = pts.length;
-  const flags = fitness.races.some((r) => r.date >= pts[0].date);  // Platz für Wettkampfnamen nur, wenn welche zu sehen sind
+  const flags = fitness.races.some((r) => r.date >= pts[0].date && r.date <= pts.at(-1).date);  // Platz für Wettkampfnamen nur, wenn welche zu sehen sind
   const H1 = narrow ? 190 : 240, H2 = narrow ? 120 : 140, GAP = 14, T = flags ? 34 : 12, B = 22;
   const sx = (i) => L + (n > 1 ? (i / (n - 1)) * (W - L - R) : (W - L - R) / 2);
   const todayIdx = pts.findIndex((p) => p.date === fitness.today);
@@ -130,7 +110,7 @@ function draw(root) {
   out += `<line class="zero" x1="${L}" x2="${W - R}" y1="${sy2(0)}" y2="${sy2(0)}"/>`;
   for (const v of bottom.ticks) out += `<text class="tick" x="${L - 6}" y="${sy2(v) + 4}" text-anchor="end">${v > 0 ? "+" : ""}${v}</text>`;
   // x-Achse unten
-  for (const [i, label] of monthTicks(pts.map((p) => p.date))) {
+  for (const [i, label] of dateTicks(pts.map((p) => p.date))) {
     out += `<text class="tick" x="${sx(i)}" y="${y2 + H2 - 6}" text-anchor="middle">${label}</text>`;
   }
   // Wettkämpfe und heute
@@ -159,14 +139,14 @@ function draw(root) {
 
   crosshair(box, {
     width: W, height: H, count: n, xAt: sx, top: T, bottom: y2 + H2 - B,
-    dots: (i) => [[sy1(pts[i].ctl), "var(--ctl)"], [sy1(pts[i].atl), "var(--atl)"], [sy2(pts[i].tsb), "var(--tsb-line)"]],
+    dots: (i) => [[sy1(pts[i].ctl), "var(--ctl)"], [sy1(pts[i].atl), "var(--atl)"], [sy2(pts[i].tsb), "var(--tsb)"]],
     tip: (i) => {
       const p = pts[i];
       const race = fitness.races.find((r) => r.date === p.date);
       return {
         title: `${long(p.date)}${p.forecast ? " · Prognose" : ""}`,
         rows: [[Math.round(p.ctl), "Fitness (CTL)", "var(--ctl)"], [Math.round(p.atl), "Ermüdung (ATL)", "var(--atl)"],
-          [signed(p.tsb), "Form (TSB)", "var(--tsb-line)"],
+          [signed(p.tsb), "Form (TSB)", "var(--tsb)"],
           [Math.round(p.tss), p.forecast ? "TSS geplant" : p.planned ? "TSS inkl. geplant" : "TSS des Tages"]],
         note: race ? `${race.priority}-Wettkampf: ${race.name}` : "",
       };
