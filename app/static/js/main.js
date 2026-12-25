@@ -14,6 +14,7 @@ import { bindGoals } from "./goals.js";
 import { initNav, onPage } from "./nav.js";
 import { bindPlanImport } from "./plan-import.js";
 import { applyBackground, bindSeason } from "./season.js";
+import { bindShare } from "./share.js";
 import { bindSettings, openSettings, refreshFromGarmin, refreshStatus } from "./settings.js";
 import { bindSetup, openSetup } from "./setup.js";
 import { bindSidebar, initSidebarToggle, refreshSidebar } from "./sidebar.js";
@@ -37,6 +38,7 @@ async function main() {
   // Erst alle Knöpfe und Dialoge verdrahten – die Einrichtung kann gleich danach aufgehen
   bindSidebar();
   bindSeason();
+  bindShare();
   bindEditor();
   bindTimer();
   bindFeedback();

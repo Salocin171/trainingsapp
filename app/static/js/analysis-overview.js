@@ -4,7 +4,7 @@ import { gotoDate } from "./calendar.js";
 import { bindFitness, fitnessCard } from "./analysis-fitness.js";
 import { fmtDate, fmtMin, fmtNum, fmtSpan } from "./format.js";
 import { icon } from "./icons.js";
-import { SPORT_LABEL, sportVar } from "./labels.js";
+import { HEAT, SPORT_LABEL, sportVar } from "./labels.js";
 import { openShare } from "./share.js";
 import { openSheet } from "./sheet.js";
 
@@ -92,7 +92,7 @@ function volume(card, ctx) {
   }));
   card.querySelectorAll('[name="vol-metric"]').forEach((r) => (r.onchange = () => { metric = r.value; volume(card, ctx); }));
   card.querySelector('[data-act="compare"]').onclick = () => compareSheet(card, ctx, years);
-  card.querySelector('[data-act="share"]').onclick = () => openShare("umfang", ctx);
+  card.querySelector('[data-act="share"]').onclick = () => openShare("umfang", ctx, { metric });
 }
 
 function compareSheet(card, ctx, years) {
@@ -134,7 +134,6 @@ function cumulative(box, keys, ctx, div) {
 
 // --- Trainingstage
 
-export const HEAT = [[1800, "bis 30 min"], [3600, "30–60 min"], [7200, "1–2 h"], [Infinity, "über 2 h"]];
 const sum = (day) => Object.values(day).reduce((a, b) => a + b, 0);
 
 // Farbe eines Tages: je Sportart ein Streifen (längste zuerst) oder ein Ton nach Dauer
@@ -167,7 +166,7 @@ function days(card, ctx) {
   heatmap(card.querySelector(".heat"), ctx);
   card.querySelector('[name="year"]').onchange = (e) => ctx.setYear(Number(e.target.value));
   card.querySelectorAll('[name="days-color"]').forEach((r) => (r.onchange = () => { colorBy = r.value; days(card, ctx); }));
-  card.querySelector('[data-act="share"]').onclick = () => openShare("tage", ctx);
+  card.querySelector('[data-act="share"]').onclick = () => openShare("tage", ctx, { sports: colorBy === "sport" });
 }
 
 const MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];

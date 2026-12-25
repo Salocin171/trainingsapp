@@ -5,7 +5,7 @@ import { $, api, state, toast } from "./core.js";
 import { crosshair } from "./charts.js";
 import { escapeHtml, fmtDate } from "./format.js";
 
-const PHOTOS = { bergsee: "Bergsee", bergketten: "Bergketten", winterstrasse: "Winterstraße", kueste: "Küste", abendsonne: "Abendsonne" };
+export const PHOTOS = { bergsee: "Bergsee", bergketten: "Bergketten", winterstrasse: "Winterstraße", kueste: "Küste", abendsonne: "Abendsonne" };
 const FOOT = 48;    // so hoch ist der Fuß der Bergkette: Blöcke, dahinter verschwinden die Karten der Seite
 const END = 0.965;  // der letzte Tag liegt etwas vor dem Rand, damit die Fahne Platz hat
 let season = null;

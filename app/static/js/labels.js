@@ -42,5 +42,7 @@ export const FEEL_LABEL = { 1: "😫 sehr schlecht", 2: "🙁 schlecht", 3: "�
 export const COMPLIANCE_LABEL = { green: "im Plan", yellow: "etwas daneben", orange: "deutlich daneben", red: "verpasst" };
 
 export const ZONE_COLORS = [1, 2, 3, 4, 5].map((z) => `var(--z${z})`);  // Pulszone 1–5
+// Trainingstage nach Dauer: bis zu so vielen Sekunden, Farben --heat-1 bis --heat-4
+export const HEAT = [[1800, "bis 30 min"], [3600, "30–60 min"], [7200, "1–2 h"], [Infinity, "über 2 h"]];
 export const LEVELS = [["easy", "locker"], ["moderate", "mittel"], ["hard", "hart"]];  // Farbe: var(--easy) usw.
 export const TIMER_SPORTS = ["strength", "mobility", "other"];  // Sportarten mit Zirkel-Timer

@@ -1164,6 +1164,27 @@
     </form>
   </dialog>
 
+  <!-- Bild zum Teilen aus Umfang oder Trainingstagen (js/share.js) -->
+  <dialog id="share-dialog" aria-labelledby="share-title">
+    <div class="share-stage">
+      <canvas id="share-canvas" width="1080" height="1920" tabindex="0" role="img"></canvas>
+    </div>
+    <form method="dialog" class="share-panel">
+      <div class="row-between"><h2 id="share-title"></h2><button value="cancel" class="icon" aria-label="Schließen"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#close"/></svg></button></div>
+      <p id="share-hint" class="hint">Zieh den Inhalt dorthin, wo er passt. Zwei Finger<span class="wide-only"> oder das Mausrad</span> ändern die Größe.</p>
+      <div id="share-tools" role="group" aria-label="Darstellung"></div>
+      <h3>Zahlen</h3>
+      <div id="share-stats" role="group" aria-label="Zahlen im Bild"></div>
+      <h3>Hintergrund</h3>
+      <div id="share-backgrounds" class="backgrounds" role="group" aria-label="Hintergrund"></div>
+      <input type="file" id="share-file" accept="image/*" hidden>
+      <div class="share-actions">
+        <button type="button" id="share-send" class="primary"></button>
+        <button type="button" id="share-save" title="Bild speichern" aria-label="Bild speichern"><svg class="ico" aria-hidden="true"><use href="/static/icons.svg#download"/></svg></button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" role="status" popover="manual"></div>
   <script type="module" src="/static/js/main.js"></script>
 </body>
