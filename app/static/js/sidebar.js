@@ -77,7 +77,7 @@ function renderBlock(st) {
   const p = st.ctl_plan;
   const riskLabel = { low: "niedriges Risiko", medium: "mittleres Risiko", high: "hohes Risiko" };
   $("#ctl-plan").innerHTML = !p ? "" : p.weeks
-    ? `<b>Ziel-CTL ${p.target}</b> bis ${fmtDate(p.taper_start)}: CTL ${Math.round(p.ctl)} → ${p.ramp > 0 ? "+" : ""}${p.ramp}/Woche
+    ? `<b>Ziel-CTL ${p.target}</b> bis ${fmtDate(p.taper_start)}: CTL ${Math.round(p.ctl)} → ${signed(p.ramp, 1)}/Woche
        <span class="risk-${p.risk}">(${riskLabel[p.risk]})</span> · nötig ≈ ${p.weekly_tss} TSS bzw. ${fmtHours(p.weekly_hours)} pro Woche
        (eingestellt: ${fmtHours(state.settings.week_hours)})`
     : `Ziel-CTL ${p.target}: Tapering hat begonnen.`;

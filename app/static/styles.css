@@ -1421,9 +1421,11 @@ body:has(> .login)::before { content: none; }
   .an-tabs a { font-size: 19px; padding: 6px 10px; }
 
   .fc .fc-list-day-cushion .blk-tag { float: none; display: block; margin: 2px 0 0; }
+  .fc .fc-list-day-text { margin-right: 10px; }
   .fc .fc-toolbar.fc-header-toolbar { gap: 10px; }
-  .fc .fc-toolbar-chunk { flex-wrap: wrap; }
+  .fc .fc-toolbar-chunk { flex-wrap: wrap; gap: 8px; }
   .fc .fc-toolbar-chunk:first-child { width: 100%; }
+  .fc .fc-toolbar.fc-header-toolbar .fc-toolbar-chunk > * { margin: 0; }
   .fc .fc-toolbar-title { flex: 1; font-size: 25px; }
   .fc .fc-toolbar-chunk:last-child, .fc .fc-toolbar-chunk:last-child .fc-button-group { width: 100%; }
   .fc .fc-toolbar-chunk:last-child .fc-button { flex: 1; }
@@ -1447,6 +1449,7 @@ body:has(> .login)::before { content: none; }
   /* Blätter kommen auf dem Handy von unten */
   #small-sheet, #background-dialog { width: 100%; max-width: none; margin: auto 0 0; border-radius: 20px 20px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
 }
+@media (max-width: 380px) { .fc .fc-toolbar-title { font-size: 21px; } }
 /* Bild zum Teilen auf schmalen Fenstern: das Bild füllt die Fläche, Werkzeuge liegen rechts darauf, Hintergründe darunter */
 @media (max-width: 860px) {
   #share-dialog[open] { display: flex; flex-direction: column; }

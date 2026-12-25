@@ -18,7 +18,7 @@ export function fitnessCard(ctx) {
   if (!f.series.some((p) => p.ctl > 0)) return "";
   const next = f.races.find((r) => r.forecast), risk = RISK[f.ramp_risk], running = span.end === f.today && f.series.at(-1).forecast;
   const tiles = [
-    tile("Fitness heute", Math.round(c.ctl), f.peak ? `Höchstwert ${Math.round(f.peak.ctl)} am ${fmtDate(f.peak.date)}` : ""),
+    tile("Fitness heute", Math.round(c.ctl), f.peak ? `Höchstwert ${Math.round(f.peak.ctl)} am ${fmtDate(f.peak.date, { day: "numeric", month: "numeric", year: "2-digit" })}` : ""),
     tile("Ermüdung heute", Math.round(c.atl)),
     tile("Form heute", signed(c.tsb), escapeHtml(c.form)),
     tile("Anstieg pro Woche", f.ramp == null ? null : signed(f.ramp, 1), risk ? `<span class="${risk[1]}">${risk[0]}</span>` : ""),

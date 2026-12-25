@@ -192,7 +192,7 @@ function heatmap(box, ctx) {
   }).join(""));
 
   const tip = box.querySelector(".chart-tip");
-  let current = null, tapped = null;
+  let current = null, tapped = null, finger = false;
   const pick = (d) => {
     box.querySelector(".on")?.classList.remove("on");
     current = d;
@@ -201,17 +201,18 @@ function heatmap(box, ctx) {
     el.classList.add("on");
     const day = c.days[d];
     fillTip(tip, { title: fmtDate(d, { weekday: "long", day: "numeric", month: "long" }),
-      rows: day ? Object.entries(day).sort(([, a], [, b]) => b - a).map(([s, sec]) => [fmtMin(sec), SPORT_LABEL[s], sportVar(s)]) : [], note: day ? "" : d > today ? "" : "Ruhetag" });
+      rows: day ? Object.entries(day).sort(([, a], [, b]) => b - a).map(([s, sec]) => [fmtMin(sec), SPORT_LABEL[s], sportVar(s)]) : [],
+      note: [day || d > today ? "" : "Ruhetag", finger ? "Noch einmal tippen öffnet den Tag" : ""].filter(Boolean).join(". ") });
     const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
     placeTip(box, tip, r.left - b.left + r.width / 2, r.top - b.top);
   };
   const open = (d) => { location.hash = "#kalender"; setTimeout(() => gotoDate(d)); };
-  box.onpointerover = (e) => e.target.dataset.day && pick(e.target.dataset.day);
-  box.onpointerleave = () => pick(null);
+  box.onpointerover = (e) => { finger = e.pointerType === "touch"; if (e.target.dataset.day) pick(e.target.dataset.day); };
+  box.onpointerleave = (e) => e.pointerType === "mouse" && pick(null);
   box.onblur = () => pick(null);
   box.onclick = (e) => {  // Finger: erster Tipp zeigt den Tag, der zweite öffnet ihn
     const d = e.target.dataset.day;
-    if (d && (e.pointerType !== "touch" || tapped === d)) open(d);
+    if (d && (!finger || tapped === d)) open(d);
     tapped = d;
   };
   box.onkeydown = (e) => {

@@ -62,6 +62,7 @@ async function load() {
     render();
   } catch (e) {
     if (mine !== request) return;
+    stale = true;  // beim nächsten Reiter neu laden statt die alten Daten unter dem neuen Filter zu zeigen
     body.innerHTML = `<div class="card empty-note"><b>Die Auswertung ließ sich nicht laden.</b><p>${escapeHtml(e.message)}</p>
       <button id="btn-an-retry">Mit dem Standardfilter neu laden</button></div>`;
     $("#btn-an-retry").onclick = () => { year = null; set(DEFAULT); };
@@ -75,11 +76,16 @@ async function loadExtra(refresh = false) {
   if (data && ["leistung", "bestwerte"].includes(tab) && document.body.dataset.page === "analyse") render();
 }
 
+// Karten zeichnen sich neu: der Tastaturfokus bleibt auf demselben Bedienelement
+const refocus = (name) => name && document.querySelector(`[name="${name}"]:checked, select[name="${name}"]`)?.focus({ preventScroll: true });
+
 function render() {
+  const focused = body.contains(document.activeElement) && document.activeElement.name;
   renderHead();
   body.className = `an-body tab-${tab}`;
   body.replaceChildren();
   TABS[tab][1](body, context());
+  refocus(focused);
 }
 
 // --- Kopf: Reiter und Filter
@@ -115,12 +121,12 @@ const option = (value, label, checked, symbol = "calendar", note = "", disabled 
 let mode = "relativ";
 function periodSheet() {
   const months = [];
-  const now = new Date(), oldest = Math.min(...(data?.consistency.years || [now.getFullYear()]));
+  const { start, end } = data?.window || { start: todayIso(), end: todayIso() };
+  const now = new Date(), oldest = Math.min(start.slice(0, 4), ...(data?.consistency.years || []));
   for (let d = new Date(now.getFullYear(), now.getMonth(), 1); d.getFullYear() >= oldest; d.setMonth(d.getMonth() - 1)) {
     const iso = d.toLocaleDateString("sv-SE").slice(0, 7);
     months.push([iso, fmtDate(`${iso}-01`, { month: "long", year: "numeric" })]);
   }
-  const { start, end } = data?.window || { start: todayIso(), end: todayIso() };
   const list = (name, value) => `<select name="${name}">${months.map(([v, l]) => `<option value="${v}" ${v === value ? "selected" : ""}>${l}</option>`).join("")}</select>`;
   const panels = {
     relativ: `<div class="options">${Object.entries(PERIODS).map(([k, l]) => option(k, l, filter.period === k)).join("")}</div>`,
@@ -138,7 +144,9 @@ function periodSheet() {
       const [first, last] = ["first", "last"].map((n) => root.querySelector(`[name="${n}"]`).value);
       if (!first || !last) return toast("Bitte beide Daten angeben.");
       if (first > last) return toast("Der Zeitraum endet, bevor er beginnt.");
-      if (new Date(last) - new Date(first) > 731 * 864e5) return toast("Höchstens 2 Jahre auf einmal.");
+      const until = new Date(last);
+      if (mode === "monate") until.setUTCMonth(until.getUTCMonth() + 1, 0);  // der letzte Monat zählt ganz
+      if (Math.min(until, Date.now()) - new Date(first) >= 731 * 864e5) return toast("Höchstens 2 Jahre auf einmal.");
       close();
       year = null;
       set({ period: "", first, last });
@@ -192,6 +200,8 @@ export function bindAnalysis() {
     toast("Filter gespeichert");
   });
 
+  document.addEventListener("change", ({ target }) => target.isConnected || refocus(target.name));
+
   // Breite geändert (Fenster, Drehen): Diagramme sind in Pixeln gezeichnet, also neu zeichnen
   let width = 0, timer;
   new ResizeObserver(([entry]) => {
@@ -200,7 +210,7 @@ export function bindAnalysis() {
     const first = !width;
     width = now;
     clearTimeout(timer);
-    if (!first && data && tab !== "renntag") timer = setTimeout(render, 120);
+    if (!first && data && !stale && tab !== "renntag") timer = setTimeout(render, 120);
   }).observe(body);
   const page = $("#page-analyse"), top = $("#btn-top");
   const scrolled = () => (top.hidden = Math.max(page.scrollTop, scrollY) < 500);

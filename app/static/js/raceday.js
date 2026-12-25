@@ -1,5 +1,5 @@
 // Analyse → Renntag: Zielwerte, Zeiten und Verpflegung je Disziplin.
-import { $, api, state } from "./core.js";
+import { $, api, state, toast } from "./core.js";
 import { tile } from "./charts.js";
 import { escapeHtml, fmtDate, fmtNum, fmtTime, secToPace } from "./format.js";
 
@@ -111,7 +111,7 @@ export function raceTab(root) {
     const values = renderRaceResult();
     clearTimeout(saveTimer);  // Eingaben gesammelt speichern
     saveTimer = setTimeout(async () => {
-      state.settings = await api("/api/settings", { method: "PUT", body: { race_plan: values } });
+      try { state.settings = await api("/api/settings", { method: "PUT", body: { race_plan: values } }); } catch (e) { toast(e.message, 8000); }
     }, 800);
   };
 }

@@ -208,7 +208,7 @@ export function bars(box, { rows, keys, color, y, height = 230, label, wide = 46
           : `<rect x="${x}" y="${at + gap}" width="${bw}" height="${Math.max(0.5, h - gap)}" fill="${color(k)}"/>`;
       });
       if (r.mark != null) out += `<line class="mark" x1="${x - 4}" x2="${x + bw + 4}" y1="${sy(r.mark)}" y2="${sy(r.mark)}"/>`;
-      return `<g class="bar" data-i="${i}" tabindex="0" role="img" aria-label="${r.aria || r.label}">${out}<rect class="hit" x="${sx(i)}" y="${top}" width="${slot}" height="${bottom - top}"/></g>`;
+      return `<g class="bar" data-i="${i}" tabindex="${i === n - 1 ? 0 : -1}" role="img" aria-label="${r.aria || r.label}">${out}<rect class="hit" x="${sx(i)}" y="${top}" width="${slot}" height="${bottom - top}"/></g>`;
     }).join(""),
   });
   const svg = box.querySelector("svg"), tip = box.querySelector(".chart-tip");
@@ -224,4 +224,11 @@ export function bars(box, { rows, keys, color, y, height = 230, label, wide = 46
   });
   svg.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && (tip.hidden = true));
   svg.addEventListener("focusout", () => (tip.hidden = true));
+  svg.addEventListener("keydown", (e) => {  // ein Tab-Stopp für alle Säulen, weiter mit ← →
+    const g = e.target.closest("g.bar"), next = { ArrowLeft: g?.previousElementSibling, ArrowRight: g?.nextElementSibling }[e.key];
+    if (!next?.matches(".bar")) return;
+    e.preventDefault();
+    [g.tabIndex, next.tabIndex] = [-1, 0];
+    next.focus();
+  });
 }
