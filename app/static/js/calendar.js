@@ -4,7 +4,7 @@ import { openDetail } from "./detail.js";
 import { openEditor } from "./editor.js";
 import { openFeedback } from "./feedback.js";
 import { copyByDrag } from "./planning.js";
-import { escapeHtml, fmtMin, todayIso } from "./format.js";
+import { escapeHtml, fmtMin, fmtNum, todayIso } from "./format.js";
 import { icon } from "./icons.js";
 import { COMPLIANCE_LABEL, SPORT_LABEL } from "./labels.js";
 import { hideWeekSummary, showWeekSummary } from "./week-summary.js";
@@ -77,9 +77,9 @@ function eventCard(arg) {
   const card = document.createElement("div");
   card.className = "ev";
   card.innerHTML = `<div class="ev-head">${icon(p.icon, SPORT_LABEL[p.icon] || "Wettkampf")}
-      <span class="ev-name">${time ? `<span class="ev-time">${time}</span> ` : ""}${escapeHtml(name.replace(START, ""))}</span>
+      <span class="ev-name">${time ? `<span class="ev-time">${time}</span> ` : ""}<span class="ev-text">${escapeHtml(name.replace(START, ""))}</span></span>
       ${p.mark ? icon(p.mark).replace('class="ico"', 'class="ico mark"') : ""}</div>
-    ${p.meta ? `<div class="ev-meta">${escapeHtml(p.meta)}</div>` : ""}${p.note ? `<div class="ev-note">${escapeHtml(p.note)}</div>` : ""}`;
+    ${p.meta ? `<div class="ev-meta">${escapeHtml(p.meta)}${p.sent ? icon("sent", "an Geräte gesendet") : ""}</div>` : ""}${p.note ? `<div class="ev-note">${escapeHtml(p.note)}</div>` : ""}`;
   const plan = p.workout || p.plan || p.suggestion?.workout;
   if (arg.view.type === "dayGridWeek" && plan?.steps?.length && !isFlat(plan.sport)) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -112,11 +112,9 @@ function weekTag(w) {
   if (w.race_week) return { short: "Rennen", long: "Rennwoche" };
   if (w.prelude) return { short: "Vorlauf", long: "Vorlauf vor dem ersten Zyklus" };
   if (!w.cycle_week) return { short: w.block_name, long: w.block_name };
-  const week = w.recovery ? "E" : `B${w.cycle_week}`;
-  const long = `${w.block_name} · ${w.recovery ? "Entlastungswoche" : `Belastungswoche ${w.cycle_week}`}`;
-  return w.cycle_no
-    ? { short: `Block ${w.cycle_no} · ${week}`, long: `Block ${w.cycle_no} · ${long}` }
-    : { short: `${week} · ${w.block_name}`, long };
+  const week = w.recovery ? "Entlastungswoche" : `Belastungswoche ${w.cycle_week}`;
+  const block = w.cycle_no ? `Block ${w.cycle_no}` : w.block_name;
+  return { short: `${block}, ${w.recovery ? "Entlastung" : `Woche ${w.cycle_week}`}`, long: `${block}, ${week}` };
 }
 
 // Farbe des Belastungszyklus (reihum) bzw. der Phase, wenn kein Zyklus läuft (Tapering, Regeneration)
@@ -163,26 +161,27 @@ function paintBlocks() {
 
 function workoutEvent(w) {
   const c = w.compliance, clash = w.conflict;
-  const synced = Object.keys(w.sync || {}).length ? " · gesendet" : "";
+  const sent = Object.keys(w.sync || {}).length > 0 && c?.color !== "red", meta = `${fmtMin(w.duration)}, ${Math.round(w.tss)} TSS`;
   const tips = [
     c?.reason ? `Anders als geplant: ${c.reason}` : c ? `Compliance: ${COMPLIANCE_LABEL[c.color]}${c.basis ? ` – ${c.pct} % (${c.basis})` : ""}` : "",
     c?.hr_note ? `Puls: ${c.hr_note}` : "",  // eigener Hinweis – nicht der Grund für die Bewertung
     clash ? `${clash.race.name}: ${clash.problem} (Vorschlag in der Seitenleiste)` : "",
+    sent ? "An Geräte gesendet" : "",
   ].filter(Boolean);
   return {
-    title: `${w.name} · ${fmtMin(w.duration)} · ${Math.round(w.tss)} TSS${synced}`,
+    title: `${w.name}, ${meta}`,
     start: w.date, allDay: true,
     classNames: ["planned", `sport-${w.sport || "other"}`, ...(w.status === "done" ? ["done"] : []),
       ...(c ? [`c-${c.color}`] : []), ...(clash ? ["conflict"] : [])],
     extendedProps: { workout: w, tip: tips.join("\n"), name: w.name, icon: w.sport || "other",
       mark: clash ? "warn" : c?.color === "red" ? "close" : w.status === "done" ? "check" : "",
-      meta: `${fmtMin(w.duration)} · ${Math.round(w.tss)} TSS${synced}`, note: c?.reason ? `anders als geplant: ${c.reason}` : "" },
+      meta, sent, note: c?.reason ? `anders als geplant: ${c.reason}` : "" },
   };
 }
 
 function activityEvent(a, workouts, workoutById) {
-  const km = a.distance ? ` · ${(a.distance / 1000).toFixed(a.sport === "swim" ? 1 : 0)} km` : "";
-  const rpe = a.feedback?.rpe != null ? ` · RPE ${a.feedback.rpe}` : "";
+  const km = a.distance ? `, ${fmtNum((a.distance / 1000).toFixed(a.sport === "swim" ? 1 : 0))} km` : "";
+  const rpe = a.feedback?.rpe != null ? `, RPE ${a.feedback.rpe}` : "";
   const planned = a.plan && workoutById[a.plan.workout_id];
   const same = a.plan?.match === "same" ? planned : null;
   const c = same?.compliance;
@@ -192,11 +191,11 @@ function activityEvent(a, workouts, workoutById) {
   const check = a.metrics?.zone_check;
   const pulse = check && !check.fits ? `Puls: ${check.text}` : "";
   return {
-    title: `${same?.name || a.name}${km} · ${Math.round(a.tss)} TSS${rpe}`, start: a.date, allDay: true, editable: false,
+    title: `${same?.name || a.name}${km}, ${Math.round(a.tss)} TSS${rpe}`, start: a.date, allDay: true, editable: false,
     classNames: ["activity", `sport-${a.sport || "other"}`, ...(a.unplanned ? ["unplanned"] : []), ...(c ? [`c-${c.color}`] : [])],
     extendedProps: { activity: a, plan: same, dayWorkouts: workouts.filter((w) => w.date === a.date), icon: a.sport || "other", mark: "check",
       tip: [tip, pulse, "Klick für Details und Feedback"].filter(Boolean).join("\n"),
-      name: same?.name || a.name, meta: `${fmtMin(a.duration)}${km} · ${Math.round(a.tss)} TSS${rpe}` },
+      name: same?.name || a.name, meta: `${fmtMin(a.duration)}${km}, ${Math.round(a.tss)} TSS${rpe}` },
   };
 }
 
@@ -221,7 +220,7 @@ async function loadEvents(info, success, failure) {
       ...(data.races || []).map((r) => ({ title: r.name, start: r.date, allDay: true, editable: false,
         classNames: ["race", `race-${r.priority}`], extendedProps: { tip: `${r.priority}-Wettkampf`, icon: "flag" }, order: -1 })),
       ...state.suggestions.filter((s) => s.workout).map((s) => ({
-        title: `Vorschlag: ${s.workout.name} · ${Math.round(s.tss)} TSS`, start: s.date, allDay: true,
+        title: `Vorschlag: ${s.workout.name}, ${Math.round(s.tss)} TSS`, start: s.date, allDay: true,
         editable: false, classNames: ["suggestion", `sport-${s.workout.sport || "other"}`],
         extendedProps: { suggestion: s, name: `Vorschlag: ${s.workout.name}`, meta: `${Math.round(s.tss)} TSS`, icon: s.workout.sport || "other" },
       })),
@@ -283,7 +282,7 @@ export function initCalendar() {
     },
     eventDidMount: (info) => {
       const p = info.event.extendedProps;
-      info.el.title = [p.name && p.meta ? `${p.name} · ${p.meta}` : "", p.tip].filter(Boolean).join("\n");
+      info.el.title = [p.name && p.meta ? `${p.name}\n${p.meta}` : "", p.tip].filter(Boolean).join("\n");
     },
     eventDrop: async (info) => {
       const p = info.event.extendedProps;

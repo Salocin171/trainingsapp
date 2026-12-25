@@ -1178,7 +1178,7 @@ def zone_agreement(sport: str, minutes: list, s: dict, context: dict | None = No
     else:
         direction = "höher" if mean > 0 else "niedriger"
         zone = f"Zone {measured} statt {expected}, " if measured != expected else ""
-        text = (f"Puls {direction} als bei {signal_word} erwartet ({zone}Ø {bpm_diff:+d} bpm)"
+        text = (f"Puls {direction} als bei {signal_word} erwartet ({zone}Ø {f'{bpm_diff:+d}'.replace('-', '−')} bpm)"
                 + (f" – vermutlich wegen {', '.join(reasons)}." if mean > 0 and reasons else "."))
     return {"expected": expected, "measured": measured, "fits": fits, "diff": round(mean, 1), "bpm": bpm_diff,
             "drift": round(second - first, 1), "drifted": drift, "minutes": len(steady), "text": text,

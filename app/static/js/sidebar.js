@@ -1,7 +1,7 @@
 // Seitenleiste: laufende Woche, aktueller Block, Form (CTL/ATL/TSB), Ziele, Konflikte und Vorschläge. Dazu der Kopf (season.js).
 import { $, api, dataChanged, reportSync, state, toast, withBusy } from "./core.js";
 import { refetchEvents, setBlockColor, setCycleStart, updateCalendarSize } from "./calendar.js";
-import { escapeHtml, fmtDate, fmtHours, fmtMin, fmtNum, isoWeek } from "./format.js";
+import { escapeHtml, fmtDate, fmtHours, fmtMin, fmtNum, isoWeek, signed } from "./format.js";
 import { renderGoals } from "./goals.js";
 import { icon } from "./icons.js";
 import { SPORT_LABEL, SUGGESTION_LABEL } from "./labels.js";
@@ -31,8 +31,8 @@ export async function refreshSidebar() {
   renderSeason(season, st);
   $("#m-ctl").textContent = Math.round(st.ctl);
   $("#m-atl").textContent = Math.round(st.atl);
-  $("#m-tsb").textContent = Math.round(st.tsb);
-  $("#m-form").innerHTML = `<b>${escapeHtml(st.form)}</b><br>Fitness ${st.ramp > 0 ? "+" : ""}${fmtNum(st.ramp)} in den letzten 7 Tagen`;
+  $("#m-tsb").textContent = signed(st.tsb);
+  $("#m-form").innerHTML = `<b>${escapeHtml(st.form)}</b><br>Fitness ${signed(st.ramp, 1)} in den letzten 7 Tagen`;
   $("#warnings").innerHTML = st.warnings.map((w) => `<li class="warn">${icon("warn")}${escapeHtml(w)}</li>`).join("")
     + st.hints.map((h) => `<li>${escapeHtml(h)}</li>`).join("");
   drawLoadChart(series);

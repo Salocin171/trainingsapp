@@ -69,7 +69,7 @@ function volume(card, ctx) {
     const top = Math.max(...d.buckets.map((b) => Math.max(b.total[metric], marks ? b.previous[metric] : 0))) / div;
     const today = ctx.data.fitness.today;
     bars(box, {
-      keys: used, color: sportVar, y: { ...niceScale(0, top || 1), format: fmtNum }, label: `Umfang je ${PER[unit]}`,
+      height: card.clientWidth > 900 ? 290 : 230, keys: used, color: sportVar, y: { ...niceScale(0, top || 1), format: fmtNum }, label: `Umfang je ${PER[unit]}`,
       rows: d.buckets.map((b) => ({
         label: b.label, now: b.start <= today && today <= b.end && unit !== "day",
         values: Object.fromEntries(used.map((s) => [s, (b.sports[s]?.[metric] || 0) / div])),
@@ -120,7 +120,7 @@ function cumulative(box, keys, ctx, div) {
   const n = lines.at(-1)[metric].length;
   const dates = Array.from({ length: n }, (_, i) => new Date(Date.parse(start) + i * 864e5).toISOString().slice(0, 10));
   plot(box, {
-    height: 230, x: [0, Math.max(1, n - 1)], y: { ...niceScale(0, Math.max(...lines.map((l) => l[metric].at(-1) || 0)) / div || 1), format: fmtNum },
+    height: box.closest(".card").clientWidth > 900 ? 290 : 230, x: [0, Math.max(1, n - 1)], y: { ...niceScale(0, Math.max(...lines.map((l) => l[metric].at(-1) || 0)) / div || 1), format: fmtNum },
     xTicks: dateTicks(dates), label: "Umfang aufsummiert",
     content: (f) => lines.map((l) => polyline(l[metric].map((v, i) => [i, v / div]), f, l.key === "current" ? "line strong" : "line dashed", l.color)).join(""),
     hover: {

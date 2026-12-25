@@ -3,7 +3,7 @@
 import { legend, niceScale, plot, polyline, dots, tile } from "./charts.js";
 import { openActivity } from "./calendar.js";
 import { state } from "./core.js";
-import { escapeHtml, fmtDate, fmtDuration, fmtMin, fmtNum, fmtTime, secToPace } from "./format.js";
+import { escapeHtml, fmtDate, fmtDuration, fmtMin, fmtNum, fmtTime, secToPace, signed } from "./format.js";
 import { icon } from "./icons.js";
 import { SPORT_LABEL } from "./labels.js";
 import { openSheet } from "./sheet.js";
@@ -29,8 +29,11 @@ export function bestsTab(root, ctx) {
   }).join("");
   const table = (s, kind, first, show) => `<table class="an-table bests"><thead><tr><th>${first}</th><th>Im Zeitraum${b.preload ? `, ${preloadLabel(b.preload)}` : ""}</th>
     ${both ? "<th>Ohne Vorbelastung</th>" : ""}<th>Jemals${b.preload ? `, ${preloadLabel(b.preload)}` : ""}</th></tr></thead><tbody>${rows(s, b, kind, show)}</tbody></table>`;
-  root.innerHTML = order.map((s) => `<section class="card"><h2 class="sport-${s} with-icon">${icon(s)}${SPORT_LABEL[s]}</h2>
-      ${table(s, "distances", "Strecke", time)}${b.ever[s].power ? table(s, "power", "Dauer", power) : ""}</section>`).join("")
+  const card = (s) => `<section class="card"><h2 class="sport-${s} with-icon">${icon(s)}${SPORT_LABEL[s]}</h2>
+      ${table(s, "distances", "Strecke", time)}${b.ever[s].power ? table(s, "power", "Dauer", power) : ""}</section>`;
+  // Rad hat zwei Tabellen und bekommt eine eigene Spalte, die übrigen stehen daneben untereinander
+  const columns = [order.filter((s) => s !== "ride"), order.filter((s) => s === "ride")].filter((c) => c.length);
+  root.innerHTML = columns.map((c) => `<div class="stack${columns.length === 1 ? " full" : ""}">${c.map(card).join("")}</div>`).join("")
     + `<section class="card full" id="card-curve" hidden></section>${records(ctx)}
       <p class="muted small full">≈ heißt: Für diese Einheit gibt es noch keinen Verlauf, die Zeit ist aus Dauer und Strecke der ganzen Einheit umgerechnet.
         Die App lädt die Verläufe des letzten Jahres bei jedem Import ein Stück weiter.${b.preload ? " Vorbelastung heißt: Diese Arbeit war vor dem Abschnitt schon geleistet." : ""}</p>`;
@@ -60,7 +63,7 @@ function curve(card, pc) {
   const sets = [["Letzte 365 Tage", "var(--other)", pc.year], ["Letzte 90 Tage", "var(--ride)", pc.recent]].filter(([, , list]) => list.length);
   const all = sets.flatMap(([, , list]) => list), durations = [...new Set(all.map((p) => p.duration))].sort((a, b) => a - b), log = Math.log;
   card.innerHTML = `<h2>Leistungskurve Rad</h2>
-    <div class="tiles">${pc.ftp ? tile("FTP eingestellt", `${pc.ftp} W`) : ""}${pc.estimates.map((e) => tile(e.method, `${e.watts} W`, pc.ftp ? `${e.watts > pc.ftp ? "+" : ""}${e.watts - pc.ftp} W zur Einstellung` : "")).join("")}</div>
+    <div class="tiles">${pc.ftp ? tile("FTP eingestellt", `${pc.ftp} W`) : ""}${pc.estimates.map((e) => tile(e.method, `${e.watts} W`, pc.ftp ? `${signed(e.watts - pc.ftp)} W zur Einstellung` : "")).join("")}</div>
     <p class="axis-title">Watt</p><div class="plot"></div>${legend(sets.slice().reverse().map(([name, color]) => [color, name, "line"]))}
     <p class="muted small">Unabhängig vom Zeitraum oben. Die Schätzungen nutzen die letzten 90 Tage und fallen ohne echte Maximaltests eher zu niedrig aus.</p>`;
   plot(card.querySelector(".plot"), {

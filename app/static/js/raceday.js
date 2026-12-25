@@ -1,6 +1,7 @@
 // Analyse → Renntag: Zielwerte, Zeiten und Verpflegung je Disziplin.
 import { $, api, state } from "./core.js";
-import { escapeHtml, fmtDate, fmtTime, secToPace } from "./format.js";
+import { tile } from "./charts.js";
+import { escapeHtml, fmtDate, fmtNum, fmtTime, secToPace } from "./format.js";
 
 // Annahmen als Standardwerte – im Tab änderbar und in settings.race_plan gespeichert. Strecken, Tempo, Wechsel und
 // Kohlenhydrate kommen passend zur Wettkampfart vom Server (settings.race_preset, app/nutrition.py); die Werte hier gelten
@@ -67,10 +68,10 @@ function racePlan(p, settings) {
   const fluid = bySweat ? fluidFromSweat(settings.sweat_rate, weight, hours) : p.temp >= 25 ? 900 : p.temp >= 20 ? 700 : 500;
   const missing = { name: "", target: "Schwelle unbekannt", detail: "in den Einstellungen eintragen", sec: 0, carbs: 0, fluid: 0 };
   const legs = [
-    st.css ? { name: "Schwimmen", target: `${secToPace(swimPace)} /100 m`, detail: `CSS ${secToPace(st.css)} ${p.swim_offset < 0 ? "−" : "+"} ${Math.abs(p.swim_offset)} s${p.wetsuit ? " · mit Neo 3 % schneller" : ""}`,
+    st.css ? { name: "Schwimmen", target: `${secToPace(swimPace)} /100 m`, detail: `CSS ${secToPace(st.css)} ${p.swim_offset < 0 ? "−" : "+"} ${fmtNum(Math.abs(p.swim_offset))} s${p.wetsuit ? ", mit Neo 3 % schneller" : ""}`,
       sec: swimSec, carbs: 0, fluid: 0 } : { ...missing, name: "Schwimmen" },
     { name: "Wechsel 1", target: "", detail: "", sec: p.t1 * 60, carbs: 0, fluid: 0 },
-    st.ftp ? { name: "Rad", target: `${watts} W NP`, detail: `IF ${p.bike_if} · ${(v * 3.6).toFixed(1)} km/h flach · ${Math.round(watts / weight * 10) / 10} W/kg`,
+    st.ftp ? { name: "Rad", target: `${watts} W NP`, detail: `IF ${fmtNum(p.bike_if)}, ${fmtNum((v * 3.6).toFixed(1))} km/h flach, ${fmtNum(Math.round(watts / weight * 10) / 10)} W/kg`,
       sec: bikeSec, carbs: p.carbs_bike, fluid } : { ...missing, name: "Rad" },
     { name: "Wechsel 2", target: "", detail: "", sec: p.t2 * 60, carbs: 0, fluid: 0 },
     st.threshold_pace ? { name: "Laufen", target: `${secToPace(runPace)} /km`, detail: `${p.run_pct} % der Schwelle (${secToPace(st.threshold_pace)})`,
@@ -89,23 +90,22 @@ export function raceTab(root) {
   const p = planInputs(st);
   const field = (key, label, attrs = 'step="any"') =>
     `<label>${label} <input type="number" name="${key}" value="${p[key]}" ${attrs}></label>`;
-  root.innerHTML = `<section class="card full"><h2>Renntag planen</h2>
-    <p class="muted">Planung für ${escapeHtml(st.goal_name || "den Wettkampf")}${st.goal_date ? ` am ${fmtDate(st.goal_date, { day: "2-digit", month: "2-digit", year: "numeric" })}` : ""}.
-      Basis: deine Schwellen (FTP ${st.ftp ? `${st.ftp} W` : "unbekannt"}, Schwelle ${st.threshold_pace ? `${secToPace(st.threshold_pace)}/km` : "unbekannt"},
-      CSS ${st.css ? `${secToPace(st.css)}/100 m` : "unbekannt"})${st.weight ? `, Gewicht ${st.weight} kg` : ""}.
-      Alle Werte sind Schätzungen – im Training testen und anpassen.</p>
-    <div id="race-form" class="grid race-grid">
-      ${field("swim_km", "Schwimmen (km)")}${field("bike_km", "Rad (km)")}${field("run_km", "Laufen (km)")}
-      ${field("bike_hm", "Höhenmeter Rad (laut Veranstalter)", 'step="10"')}${field("swim_offset", "Schwimmen: s/100 m über CSS")}
-      <label class="inline"><input type="checkbox" name="wetsuit" ${p.wetsuit ? "checked" : ""}> Neoprenanzug</label>
-      ${field("bike_if", "Rad-Intensität (IF)", 'step="0.01" min="0.5" max="1.05"')}${field("cda", "CdA (m²)", 'step="0.005"')}
-      ${field("crr", "Rollwiderstand Crr", 'step="0.0005"')}${field("bike_kg", "Rad + Ausrüstung (kg)")}
-      ${field("run_pct", "Laufen: % der Schwelle", 'step="1" min="60" max="110"')}
-      ${field("t1", "Wechsel 1 (min)")}${field("t2", "Wechsel 2 (min)")}${field("temp", "Temperatur (°C)")}
-      ${field("carbs_bike", "KH Rad (g/h)", 'step="5"')}${field("carbs_run", "KH Laufen (g/h)", 'step="5"')}
-      ${field("sodium", "Natrium (mg/l)", 'step="50"')}
-    </div>
-    <div id="race-result"></div></section>`;
+  const group = (title, ...fields) => `<fieldset><legend>${title}</legend><div class="grid race-grid">${fields.join("")}</div></fieldset>`;
+  root.innerHTML = `<section class="card full"><h2>${escapeHtml(st.goal_name || "Renntag")}${st.goal_date ? `, ${fmtDate(st.goal_date, { day: "numeric", month: "long", year: "numeric" })}` : ""}</h2>
+      <div id="race-result"></div></section>
+    <section class="card full"><h2>Annahmen</h2>
+      <p class="muted">Gerechnet wird mit deinen Schwellen: FTP ${st.ftp ? `${st.ftp} W` : "unbekannt"}, Schwellenpace ${st.threshold_pace ? `${secToPace(st.threshold_pace)} /km` : "unbekannt"},
+        CSS ${st.css ? `${secToPace(st.css)} /100 m` : "unbekannt"}${st.weight ? `, Gewicht ${fmtNum(st.weight)} kg` : ""}. Alles sind Schätzungen, teste sie im Training.</p>
+      <div id="race-form">
+        ${group("Strecke", field("swim_km", "Schwimmen (km)"), field("bike_km", "Rad (km)"), field("run_km", "Laufen (km)"), field("bike_hm", "Höhenmeter Rad", 'step="10"'))}
+        ${group("Tempo", field("swim_offset", "Schwimmen: s/100 m über CSS"), field("bike_if", "Rad: Intensität (IF)", 'step="0.01" min="0.5" max="1.05"'),
+          field("run_pct", "Laufen: % der Schwelle", 'step="1" min="60" max="110"'), `<label class="inline"><input type="checkbox" name="wetsuit" ${p.wetsuit ? "checked" : ""}> Neoprenanzug</label>`)}
+        ${group("Rad und Wetter", field("cda", "Luftwiderstand CdA (m²)", 'step="0.005"'), field("crr", "Rollwiderstand Crr", 'step="0.0005"'),
+          field("bike_kg", "Rad und Ausrüstung (kg)"), field("temp", "Temperatur (°C)"))}
+        ${group("Wechsel und Verpflegung", field("t1", "Wechsel 1 (min)"), field("t2", "Wechsel 2 (min)"), field("carbs_bike", "Kohlenhydrate Rad (g/h)", 'step="5"'),
+          field("carbs_run", "Kohlenhydrate Laufen (g/h)", 'step="5"'), field("sodium", "Natrium (mg/l)", 'step="50"'))}
+      </div></section>
+    <section class="card full"><h2>Vorbereitung</h2><ul class="notes" id="race-notes"></ul></section>`;
   renderRaceResult();
   $("#race-form").oninput = () => {
     const values = renderRaceResult();
@@ -116,30 +116,33 @@ export function raceTab(root) {
   };
 }
 
+const LEG_COLOR = { Schwimmen: "var(--swim)", Rad: "var(--ride)", Laufen: "var(--run)" };
+
 function renderRaceResult() {
   const p = { ...RACE_DEFAULTS, race_type: state.settings.race_type };  // Eingaben liegen in einem div (Formulare dürfen nicht verschachtelt werden)
   for (const el of $("#race-form").querySelectorAll("input")) p[el.name] = el.type === "checkbox" ? el.checked : Number(el.value);
   const r = racePlan(p, state.settings);
-  const sum = (k) => r.legs.reduce((a, l) => a + l[k], 0);
+  const sum = (k) => r.legs.reduce((a, l) => a + l[k], 0), liter = (ml) => `${fmtNum((ml / 1000).toFixed(1))} l`;
+  const sports = r.legs.filter((l) => LEG_COLOR[l.name]);
   $("#race-result").innerHTML = `
+    <div class="tiles">${tile("Zielzeit", fmtTime(r.total), "mit Wechseln")}${sports.map((l) => tile(l.name, l.sec ? fmtTime(l.sec) : null, l.target)).join("")}</div>
+    <div class="course" aria-hidden="true">${r.legs.map((l) => `<span style="flex:${l.sec};background:${LEG_COLOR[l.name] || "var(--border)"}" title="${l.name}: ${fmtTime(l.sec)}"></span>`).join("")}</div>
     <div class="table-scroll"><table class="race-table">
       <tr><th>Abschnitt</th><th>Ziel</th><th>Zeit</th><th>Kohlenhydrate</th><th>Flüssigkeit</th><th>Natrium</th></tr>
-      ${r.legs.map((l) => `<tr><td><b>${l.name}</b><div class="muted small">${l.detail}</div></td><td>${l.target}</td>
-        <td>${l.sec ? fmtTime(l.sec) : "–"}</td><td>${l.carbs ? `${l.carbs} g/h · ${l.carbsTotal} g` : ""}</td>
-        <td>${l.fluid ? `${l.fluid} ml/h · ${(l.fluidTotal / 1000).toFixed(1)} l` : ""}</td>
+      ${r.legs.map((l) => `<tr><td><b>${l.name}</b>${l.detail ? `<div class="muted small">${l.detail}</div>` : ""}</td><td>${l.target}</td>
+        <td>${l.sec ? fmtTime(l.sec) : "–"}</td><td>${l.carbs ? `${l.carbs} g/h, ${l.carbsTotal} g` : ""}</td>
+        <td>${l.fluid ? `${l.fluid} ml/h, ${liter(l.fluidTotal)}` : ""}</td>
         <td>${l.sodiumTotal ? `${l.sodiumTotal} mg` : ""}</td></tr>`).join("")}
       <tr class="total"><td>Gesamt</td><td></td><td>${fmtTime(r.total)}</td><td>${sum("carbsTotal")} g</td>
-        <td>${(sum("fluidTotal") / 1000).toFixed(1)} l</td><td>${sum("sodiumTotal")} mg</td></tr>
-    </table></div>
-    <h3>Vorbereitung</h3>
-    <ul class="notes">
+        <td>${liter(sum("fluidTotal"))}</td><td>${sum("sodiumTotal")} mg</td></tr>
+    </table></div>`;
+  $("#race-notes").innerHTML = `
       ${r.total > 90 * 60 ? `<li><b>Carbo-Loading</b> die 2 Tage vor dem Rennen: ${Math.round(r.weight * 8)}–${Math.round(r.weight * 10)} g Kohlenhydrate pro Tag (8–10 g/kg), ballaststoffarm.</li>` : ""}
-      <li><b>Frühstück</b> 3 h vor dem Start: ca. ${Math.round(r.weight * 1.5)} g Kohlenhydrate (1–2 g/kg), gewohnte Lebensmittel.</li>
-      ${p.bike_km > 0 && p.carbs_bike >= 60 ? `<li><b>Verpflegung testen</b>: ${p.carbs_bike} g/h auf dem Rad in den langen Einheiten üben – der Magen muss das lernen.</li>` : ""}
-      ${r.bySweat ? `<li><b>Trinken</b>: ${r.fluid} ml/h aus deiner Schweißrate (${String(state.settings.sweat_rate).replace(".", ",")} l/h) – so bleibt der Verlust
-        zwischen 1 und 2 % deines Gewichts. Bei Hitze schwitzt du mehr: dann neu wiegen und eintragen.</li>` : ""}
-      ${p.temp >= 25 ? `<li><b>Hitze</b>: ${r.fluid} ml/h eingeplant, Natrium eher an der oberen Grenze. Hitzeakklimatisierung läuft in den 6 Wochen vorher.</li>` : ""}
-      ${p.bike_km > 0 ? "<li>Die Radzeit ist eine Flachstrecken-Schätzung plus Kletterarbeit. Für deinen Wettkampf die Höhenmeter laut Veranstalter eintragen.</li>" : ""}
-    </ul>`;
+      <li><b>Frühstück</b> 3 h vor dem Start: etwa ${Math.round(r.weight * 1.5)} g Kohlenhydrate (1–2 g/kg), gewohnte Lebensmittel.</li>
+      ${p.bike_km > 0 && p.carbs_bike >= 60 ? `<li><b>Verpflegung testen</b>: Übe ${p.carbs_bike} g/h in den langen Radeinheiten, der Magen muss das lernen.</li>` : ""}
+      ${r.bySweat ? `<li><b>Trinken</b>: ${r.fluid} ml/h aus deiner Schweißrate (${fmtNum(state.settings.sweat_rate)} l/h). So bleibt der Verlust
+        zwischen 1 und 2 % deines Gewichts. Bei Hitze schwitzt du mehr: Dann neu wiegen und eintragen.</li>` : ""}
+      ${p.temp >= 25 ? `<li><b>Hitze</b>: ${r.fluid} ml/h eingeplant, Natrium eher an der oberen Grenze. Die Hitzeanpassung läuft in den 6 Wochen vorher.</li>` : ""}
+      ${p.bike_km > 0 ? "<li>Die Radzeit gilt für flache Strecke plus Kletterarbeit. Trag dafür die Höhenmeter laut Veranstalter ein.</li>" : ""}`;
   return p;
 }

@@ -13,7 +13,12 @@ export const fmtSpan = (a, b) => {
   const short = { day: "numeric", month: "numeric" }, full = { ...short, year: "numeric" };
   return a === b ? fmtDate(a, full) : `${fmtDate(a, a.slice(0, 4) === b.slice(0, 4) ? short : full)} – ${fmtDate(b, full)}`;
 };
-export const fmtNum = (n) => String(n).replace(".", ",");
+export const fmtNum = (n) => String(n).replace(".", ",").replace(/^-/, "−");
+// Mit Vorzeichen („+7“, „−12,9“, „±0“); digits = Nachkommastellen
+export const signed = (v, digits = 0) => {
+  const r = Math.round(v * 10 ** digits) / 10 ** digits;
+  return `${r > 0 ? "+" : r < 0 ? "" : "±"}${fmtNum(r)}`;
+};
 export const fmtHours = (h) => `${fmtNum(Math.round(h * 10) / 10)} h`;
 
 export const isoWeek = (iso) => {

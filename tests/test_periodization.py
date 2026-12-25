@@ -202,6 +202,15 @@ def test_week_summary_hard_sessions_by_time_above_threshold():
     assert s["intensity"]["moderate"] == 0 and s["intensity"]["easy"] >= 70 * 60
 
 
+def test_week_summary_names_sessions_like_the_plan():
+    """Wie im Kalender: War die Einheit so geplant, steht der Name des Workouts da, nicht der von der Uhr."""
+    plan = {"id": 1, "date": "2026-12-01", "sport": "run", "name": "Schwelle 3x10", "status": "planned", "target": "pace",
+            "steps": [repeat(3, step("interval", 10, 98, 100), step("recovery", 2, 60))]}
+    done = {"id": "a", "date": "2026-12-01", "sport": "run", "name": "Kuckuckshausen Laufen", "duration": 36 * 60, "tss": 60, "metrics": {}}
+    s = volume.week_summary(SETTINGS, date(2026, 11, 30), [done], [plan], date(2026, 12, 2))
+    assert [h["name"] for h in s["hard_sessions"]] == ["Schwelle 3x10"]
+
+
 def test_week_hours_history_keeps_past_targets():
     """Neues Wochenstunden-Ziel gilt ab der laufenden Woche – vergangene Wochen behalten ihr Soll."""
     from app import db

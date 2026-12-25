@@ -165,7 +165,7 @@ export function timeline(box, { series, band = [], refs = [], format = String, p
     y: { ...niceScale(Math.min(...values), Math.max(...values), 4, pace), format, reverse: pace },
     content: (f) => {
       const at = (p) => [day(p.date), p.value];
-      let out = band.length > 1 ? `<polygon class="band" points="${[...band.map((b) => [b.date, b.hi]), ...band.slice().reverse().map((b) => [b.date, b.lo])]
+      let out = band.length > 1 ? `<polygon style="fill:color-mix(in srgb, ${series[0].color} 15%, transparent)" points="${[...band.map((b) => [b.date, b.hi]), ...band.slice().reverse().map((b) => [b.date, b.lo])]
         .map(([d, v]) => `${f.sx(day(d)).toFixed(1)},${f.sy(v).toFixed(1)}`).join(" ")}"/>` : "";
       for (const r of refs) out += `<line class="ref" x1="${f.sx(first)}" x2="${f.sx(last)}" y1="${f.sy(r.value)}" y2="${f.sy(r.value)}"/>
         <text class="ref-label" x="${f.sx(last)}" y="${f.sy(r.value) - 5}" text-anchor="end">${r.label}</text>`;

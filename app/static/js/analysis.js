@@ -175,7 +175,7 @@ export function bindAnalysis() {
     if (stale || !data) load();
     else render();
     if (!extra) loadExtra();
-    if (!changed) $("#page-analyse").scrollTo(0, 0);
+    if (!changed) { $("#page-analyse").scrollTo(0, 0); scrollTo(0, 0); }  // schmal scrollt das Fenster statt der Seite
   });
   onDataChanged(() => {
     stale = true;

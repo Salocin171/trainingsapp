@@ -6,18 +6,23 @@ TSB = Form = CTL − ATL des Vortags
 """
 from datetime import date, timedelta
 
+from .workouts import estimate_tss
+
 CTL_DAYS = 42
 ATL_DAYS = 7
 
 
 def daily_tss(activities: list[dict], workouts: list[dict]) -> dict[str, float]:
-    """TSS pro Tag aus importierten Aktivitäten plus manuell als erledigt markierten Workouts."""
+    """TSS pro Tag aus importierten Aktivitäten plus von Hand als erledigt markierten Workouts, für die es am selben Tag
+    keine Aktivität derselben Sportart gibt (wie volume.done_items). Ohne Ist-TSS zählt der geschätzte."""
     days: dict[str, float] = {}
+    imported = {(a["date"], a.get("sport")) for a in activities}
     for a in activities:
         days[a["date"]] = days.get(a["date"], 0.0) + float(a.get("tss") or 0)
     for w in workouts:
-        if w.get("status") == "done" and w.get("actual_tss") is not None:
-            days[w["date"]] = days.get(w["date"], 0.0) + float(w["actual_tss"])
+        if w.get("status") == "done" and (w["date"], w.get("sport")) not in imported:
+            tss = w.get("actual_tss")
+            days[w["date"]] = days.get(w["date"], 0.0) + float(tss if tss is not None else estimate_tss(w))
     return days
 
 

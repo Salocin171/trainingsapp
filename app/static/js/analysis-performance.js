@@ -22,7 +22,8 @@ export function performanceTab(root, ctx) {
         Die Verläufe lädt die App nach und nach beim Import.</p></section>`;
   list.forEach((s) => {
     threshold(root.querySelector(`[data-card="threshold"][data-sport="${s}"]`), s, ctx.data.performance[s].threshold, ctx.data.window);
-    pulse(root.querySelector(`[data-card="pulse"][data-sport="${s}"]`), s, ctx.data.performance[s].pulse, ctx.data.window);
+    // Prognosezeiten machen die linke Karte höher, das Pulsdiagramm daneben gleicht es aus
+    pulse(root.querySelector(`[data-card="pulse"][data-sport="${s}"]`), s, ctx.data.performance[s].pulse, ctx.data.window, ctx.data.performance[s].threshold?.predictions ? 325 : 240);
   });
   if (!ctx.extra) return root.insertAdjacentHTML("beforeend", `<p class="an-wait muted full">Lade Effizienz und Kennzahlen …</p>`);
   if (ctx.extra.error) return root.insertAdjacentHTML("beforeend", `<section class="card full empty-note"><b>Effizienz und Kennzahlen fehlen gerade.</b><p>${escapeHtml(ctx.extra.error)}</p></section>`);
@@ -64,7 +65,7 @@ function threshold(card, sport, t, w) {
     <div class="plot"></div>
     ${t.predictions ? `<h4>Prognostizierte Zeiten</h4><div class="tiles four">${t.predictions.map((p) => tile(p.label, fmtTime(p.seconds), `${secToPace(p.pace)} /km`)).join("")}</div>` : ""}`;
   timeline(card.querySelector(".plot"), {
-    label: `${title} im Verlauf`, format: axis(sport), pace: sport !== "ride", start: w.start, end: w.end,
+    label: `${title} im Verlauf`, format: axis(sport), pace: sport !== "ride", start: w.start, end: w.end, height: t.predictions ? 220 : 270,
     band: t.points.map((p) => ({ date: p.date, lo: p.slow, hi: p.fast })),
     series: [{ name: `${UNIT[sport]} geschätzt`, color: sportVar(sport), cls: "line strong", points: t.points }],
     refs: t.setting ? [{ value: t.setting, label: `eingestellt ${axis(sport)(t.setting)}` }] : [],
@@ -76,7 +77,7 @@ function threshold(card, sport, t, w) {
 
 // --- Puls bei gleichem Tempo
 
-function pulse(card, sport, p, w) {
+function pulse(card, sport, p, w, height) {
   const [, title] = NAMES[sport];
   if (!p) {
     card.innerHTML = `<div class="card-head"><h3>${title}</h3></div><p class="muted">Dafür fehlen im Zeitraum noch gleichmäßige Minuten in mindestens
@@ -95,7 +96,7 @@ function pulse(card, sport, p, w) {
     <p class="figure-text">${text}</p><p class="axis-title">Schläge pro Minute</p><div class="plot"></div>
     ${legend([[color, `Aktuell (${fmtSpan(w.start, w.end)})`, "line"], ...(p.previous.length ? [["var(--other)", `Vorperiode (${fmtSpan(p.previous_start, p.previous_end)})`, "line dashed"]] : [])])}`;
   plot(card.querySelector(".plot"), {
-    height: 240, label: `Puls je ${ride ? "Leistung" : "Pace"}`, x: ride ? [lo, hi] : [hi, lo],  // schnell rechts
+    height, label: `Puls je ${ride ? "Leistung" : "Pace"}`, x: ride ? [lo, hi] : [hi, lo],  // schnell rechts
     y: { ...niceScale(Math.min(...hr), Math.max(...hr)) }, xTicks: scale.ticks.filter((v) => v >= lo && v <= hi).sort((a, b) => (ride ? a - b : b - a)).map((v) => [v, ride ? `${v} W` : secToPace(v)]),
     content: (f) => polyline(p.previous.map((q) => [q.x, q.hr]), f, "line dashed", "var(--other)") + polyline(p.current.map((q) => [q.x, q.hr]), f, "line strong", color)
       + dots(p.current.map((q) => [q.x, q.hr]), f, color, 3),

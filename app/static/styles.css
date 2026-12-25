@@ -51,6 +51,7 @@
   --cyc-2: #b45f04;
   --cyc-3: #a527b8;
   --num: 72%;                /* Zahlen schmal wie auf einer Startnummer */
+  --aside: clamp(290px, 23vw, 340px);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -176,23 +177,33 @@ dialog::backdrop { background: rgb(8 20 38 / .55); }
 html:has(dialog[open]) { overflow: hidden; }
 dialog { overscroll-behavior: contain; }
 
-/* --- Kopf: Leiste und Saison als Bergkette (js/season.js) ----------------------------------------------------------- */
-header {
-  --sky: linear-gradient(180deg, #0f3157 0%, #245f92 52%, #7fb6d3 100%);
-  position: relative; flex-shrink: 0; color: #fff; background: var(--night) var(--sky);
+/* --- Himmel zur Tageszeit oder Foto (js/season.js setzt data-sky und data-photo am body) ------------------------------ */
+/* --sky: Kopf, --photo: Bild dazu, --air: Farbschimmer hinter den Karten der Seite */
+body { --sky: linear-gradient(180deg, #0f3157 0%, #245f92 30%, #6fabcd 62%, #a9d3e4 100%); --air: #7fb6d3; }
+body[data-sky="dawn"] { --sky: linear-gradient(180deg, #15294e 0%, #4d5590 26%, #d98d78 52%, #ffcf8f 70%); --air: #f0a98a; }
+body[data-sky="dusk"] { --sky: linear-gradient(180deg, #12224a 0%, #4e3d7e 26%, #c8586a 52%, #ffb067 70%); --air: #d9768a; }
+body[data-sky="night"] { --sky: linear-gradient(180deg, #050d1b 0%, #0e2748 36%, #2a5a8a 70%); --air: #3a6ea5; }
+body[data-photo="bergsee"] { --photo: url(/static/bg/bergsee.webp); --focus: 34%; }
+body[data-photo="bergketten"] { --photo: url(/static/bg/bergketten.webp); --focus: 42%; }
+body[data-photo="winterstrasse"] { --photo: url(/static/bg/winterstrasse.webp); --focus: 66%; }
+body[data-photo="kueste"] { --photo: url(/static/bg/kueste.webp); --focus: 30%; }
+body[data-photo="abendsonne"] { --photo: url(/static/bg/abendsonne.webp); --focus: 38%; }
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; opacity: .22;
+  background: linear-gradient(180deg, var(--air), transparent 75%);
 }
-header[data-sky="dawn"] { --sky: linear-gradient(180deg, #15294e 0%, #4d5590 42%, #d98d78 82%, #ffcf8f 100%); }
-header[data-sky="dusk"] { --sky: linear-gradient(180deg, #12224a 0%, #4e3d7e 44%, #c8586a 82%, #ffb067 100%); }
-header[data-sky="night"] { --sky: linear-gradient(180deg, #050d1b 0%, #0e2748 58%, #265380 100%); }
-header[data-photo] {
-  --sky: linear-gradient(180deg, rgb(7 18 36 / .78) 0%, rgb(7 18 36 / .42) 45%, rgb(7 18 36 / .1) 100%), var(--photo);
-  background-size: auto, cover; background-position: 0 0, center var(--focus);
+body[data-photo]::before { inset: -90px; opacity: .38; background: var(--photo) center / cover; filter: blur(70px) saturate(1.7) brightness(1.25); }
+@media (prefers-color-scheme: dark) { body::before { opacity: .16; } body[data-photo]::before { opacity: .3; filter: blur(70px) saturate(1.5); } }
+
+/* --- Kopf: Leiste und Saison als Bergkette ---------------------------------------------------------------------------- */
+header { position: relative; flex-shrink: 0; color: #fff; background: var(--night); }
+header::before {  /* links dunkler: dort stehen Name und Überschrift */
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgb(9 24 48 / .55), transparent 46%), var(--sky);
 }
-header[data-photo="bergsee"] { --photo: url(/static/bg/bergsee.webp); --focus: 34%; }
-header[data-photo="bergketten"] { --photo: url(/static/bg/bergketten.webp); --focus: 42%; }
-header[data-photo="winterstrasse"] { --photo: url(/static/bg/winterstrasse.webp); --focus: 66%; }
-header[data-photo="kueste"] { --photo: url(/static/bg/kueste.webp); --focus: 30%; }
-header[data-photo="abendsonne"] { --photo: url(/static/bg/abendsonne.webp); --focus: 38%; }
+[data-photo] header::before {
+  background: linear-gradient(90deg, rgb(7 18 36 / .5), transparent 50%), linear-gradient(180deg, rgb(7 18 36 / .72), rgb(7 18 36 / .1) 60%), var(--photo) center var(--focus) / cover;
+}
 
 .topbar { position: relative; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 9px 16px; }
 .topbar button:not(.primary), .topbar a { color: #fff; }
@@ -209,29 +220,29 @@ header[data-photo="abendsonne"] { --photo: url(/static/bg/abendsonne.webp); --fo
 .main-nav { display: flex; gap: 2px; }
 .pills { margin-left: auto; display: flex; gap: 12px; padding: 0 8px; font-size: 12.5px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: rgb(255 255 255 / .72); }
+body[data-page="analyse"] #btn-sidebar { visibility: hidden; }  /* dort gibt es keine Seitenleiste */
 .pill i { width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .7); }
 .pill.on { color: #fff; }
 .pill.on i { background: #6fe39a; box-shadow: none; }
 .topbar button.update { background: rgb(255 255 255 / .16); border-color: rgb(255 255 255 / .5); }
 .bar-only { display: none !important; }
 
-#season { position: relative; height: clamp(104px, 17vh, 156px); }
-body[data-page="analyse"] #season { display: none; }
-.season-head { position: absolute; z-index: 2; left: 20px; top: 2px; pointer-events: none; text-shadow: 0 1px 12px rgb(7 18 36 / .55); }
-.season-head h1 { margin: 0; font-size: clamp(30px, 5vh, 42px); line-height: 1; letter-spacing: -.005em; }
-.season-head p { margin: 4px 0 0; font-size: 14px; }
+#season { position: relative; height: clamp(120px, 19vh, 176px); }
+.season-head { position: absolute; z-index: 2; left: 20px; top: 14px; width: calc(var(--aside) - 6px); pointer-events: none; text-shadow: 0 1px 14px rgb(7 18 36 / .6); }
+.season-head h1 { margin: 0; font-size: clamp(34px, 5.6vh, 48px); line-height: 1; letter-spacing: -.005em; }
+.season-head p { margin: 5px 0 0; font-size: 14px; }
 .season-map { position: absolute; inset: 0; overflow: hidden; }
 .season-map svg { display: block; touch-action: pan-y; }
 .season-map svg:focus-visible { outline: 2px solid var(--sun); outline-offset: -3px; }
-.season-map .far { fill: color-mix(in srgb, var(--night) 42%, transparent); }
-.season-map .near { fill: color-mix(in srgb, var(--night) 90%, transparent); }
+.season-map .far { fill: color-mix(in srgb, var(--night) 46%, transparent); }
+.season-map .near { fill: color-mix(in srgb, var(--night) 92%, transparent); }
 .season-map .trail { stroke: var(--sun); stroke-width: 2.5; }
 .season-map .trail.ahead { stroke: rgb(255 255 255 / .85); stroke-dasharray: 0 7; }
 .season-map .glow { fill: url(#glow); }
 .season-map .sun { fill: var(--sun); }
 .season-map .race-mark path { fill: #fff; stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
 .season-map .race-mark.main path { fill: var(--sun); stroke: var(--sun); }
-.season-map .race-mark text { fill: #fff; font-size: 12px; }
+.season-map .race-mark text { fill: #fff; font-size: 12px; font-weight: 560; paint-order: stroke; stroke: rgb(9 24 48 / .45); stroke-width: 3px; stroke-linejoin: round; }
 .season-map .race-mark.main text { font-weight: 680; }
 .season-map .cross { stroke: #fff; }
 .season-map .chart-tip { color: var(--text); z-index: 4; }
@@ -239,7 +250,7 @@ body[data-page="analyse"] #season { display: none; }
   position: absolute; bottom: 24px; height: 20px; container-type: inline-size; overflow: hidden; pointer-events: none;
   border-left: 1px solid rgb(255 255 255 / .35); color: rgb(255 255 255 / .74); font-size: 12px; line-height: 20px;
 }
-.season-block b { display: block; padding-left: 8px; font-weight: 500; white-space: nowrap; }
+.season-block b { display: block; padding-left: 8px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .season-block.now b { color: var(--sun); font-weight: 680; }
 @container (max-width: 62px) { .season-block b { visibility: hidden; } }
 
@@ -263,7 +274,7 @@ body[data-page="analyse"] #season { display: none; }
 /* --- Seitenleiste: eine Fläche mit Abschnitten ---------------------------------------------------------------------- */
 main { position: relative; z-index: 1; flex: 1; display: flex; min-height: 0; }
 #page-kalender { margin-top: -18px; padding: 0 14px 14px; gap: 14px; }
-aside { width: clamp(290px, 23vw, 340px); flex-shrink: 0; overflow-y: auto; background: var(--panel); border-radius: 16px; box-shadow: var(--shadow); }
+aside { width: var(--aside); flex-shrink: 0; overflow-y: auto; background: var(--panel); border-radius: 16px; box-shadow: var(--shadow); }
 body.no-aside aside { display: none; }
 aside .card { background: none; border-radius: 0; box-shadow: none; padding: 16px 18px 18px; }
 aside .card + .card { border-top: 1px solid var(--border); }
@@ -422,20 +433,31 @@ aside p { margin: 6px 0 0; }
 .fc-event.c-yellow .ico.mark { color: #a98500; } .fc-event.c-orange .ico.mark { color: var(--run); }
 .fc-event.c-red .ico.mark { color: var(--danger); }
 @media (prefers-color-scheme: dark) { .fc-event.c-yellow .ico.mark { color: #e6c229; } }
-.fc-event.c-red .ev-name { text-decoration: line-through; font-weight: 400; color: var(--muted); }
+.fc-event.c-red .ev-name { font-weight: 400; color: var(--muted); }
+.fc-event.c-red .ev-text { text-decoration: line-through; }
 .fc-daygrid-event.c-red { --edge: var(--border); }
 .fc-event.c-red .ev-head .ico:first-child { opacity: .55; }
 .ev-meta { font-size: 12px; color: var(--muted); line-height: 1.35; font-variant-numeric: tabular-nums; font-stretch: 92%; }
+.ev-meta .ico { width: 13px; height: 13px; margin-left: 5px; vertical-align: -2px; }
 .ev-note { font-size: 12px; line-height: 1.35; color: var(--warn); font-weight: 560; }
 .ev-profile { display: block; width: 100%; height: 28px; margin-top: 5px; border-radius: 3px; }
 .fc-dayGridMonth-view .ev-meta, .fc-dayGridMonth-view .ev-note { display: none; }
-.fc-dayGridMonth-view .ev-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 560; }
+.fc-dayGridMonth-view .ev-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 560; font-stretch: 90%; }
+/* Monat und Block: Platz für den Namen. Farbig = erledigt genügt dort, ein Zeichen steht nur, wenn etwas vom Plan abwich */
+:is(.fc-dayGridMonth-view, .fc-dayGridBlock-view) :is(.activity, .done, .c-red) .ev-time,
+:is(.fc-dayGridMonth-view, .fc-dayGridBlock-view) :is(.activity, .done):not(.c-yellow, .c-orange, .c-red, .conflict) .mark { display: none; }
 /* Block-Ansicht: Name einzeilig, darunter Dauer/TSS – so passen vier Wochen auf den Schirm */
 .fc-dayGridBlock-view .ev-name, .fc-dayGridBlock-view .ev-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fc-dayGridBlock-view .ev-name { font-weight: 560; }
+.fc-dayGridBlock-view .ev-name { font-weight: 560; font-stretch: 90%; }
 .fc-dayGridBlock-view .ev-note { display: none; }
 .fc-dayGridWeek-view .fc-daygrid-event.fc-event { padding: 8px 9px; margin-bottom: 6px !important; border-radius: 10px; }
-.fc-dayGridWeek-view .ev-time { display: block; }
+/* Woche: Symbol, Uhrzeit und Haken in einer Zeile, der Name darunter über die ganze Breite */
+.fc-dayGridWeek-view .ev-head { display: grid; grid-template-columns: auto 1fr auto; gap: 3px 6px; }
+.fc-dayGridWeek-view .ev-name { display: contents; }
+.fc-dayGridWeek-view .ev-text { grid-area: 2 / 1 / auto / -1; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.fc-dayGridWeek-view .c-red .ev-text { font-weight: 400; color: var(--muted); }
+.fc-dayGridWeek-view .ev-head .mark { grid-area: 1 / 3; }
+.fc-dayGridWeek-view .ev-meta { margin-top: 2px; }
 .fc-dayGridWeek-view .fc-daygrid-day-frame { min-height: 140px; }  /* Platz zum Ablegen, auch wenn der Tag leer ist */
 
 /* Liste: Tage als eigene Abschnitte */
@@ -451,19 +473,19 @@ aside p { margin: 6px 0 0; }
 .fc .fc-list-event-time, .fc .fc-list-event-graphic { display: none; }
 .fc .fc-list-event-title { padding: 8px 10px; }
 .fc-list-event td:last-child { border-radius: 9px; }
-.fc-list-event .ev { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; }
+.fc-list-event .ev { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 16px; }
 .fc-list-event .ev-head { flex: 1 1 240px; gap: 9px; }
 .fc-list-event .ev-head .ico { width: 20px; height: 20px; }
-.fc-list-event .ev-meta { font-size: 13px; white-space: nowrap; }
+.fc-list-event .ev-meta { font-size: 13px; white-space: nowrap; margin-left: 29px; }
 .fc-list-event.suggestion .ev-name { color: var(--muted); }
 
 /* --- Analyse -------------------------------------------------------------------------------------------------------- */
 .an-head { display: none; position: relative; z-index: 2; padding: 2px 20px 12px; }
 body[data-page="analyse"] .an-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
-/* Bergkette bleibt als ruhiger Hintergrund hinter Reitern und Filter */
-body[data-page="analyse"] #season { display: block; position: absolute; inset: 0; height: auto; pointer-events: none; }
-body[data-page="analyse"] :is(.season-head, .season-block, .season-map .race-mark, .season-map .trail, .season-map .sun, .season-map .glow) { display: none; }
-.an-tabs { display: flex; gap: 2px; margin-left: -10px; overflow-x: auto; scrollbar-width: none; }
+body[data-page="analyse"] #season { display: none; }
+body[data-page="analyse"] header::before { background: linear-gradient(180deg, rgb(9 24 48 / .5), rgb(9 24 48 / .72)), var(--sky); background-size: auto, 100% 250px; }
+body[data-page="analyse"][data-photo] header::before { background: linear-gradient(180deg, rgb(9 24 48 / .62), rgb(9 24 48 / .78)), var(--photo) center var(--focus) / cover; }
+.an-tabs { display: flex; gap: 2px; margin-left: -12px; overflow-x: auto; scrollbar-width: none; }
 .an-tabs a { padding: 6px 12px; border-radius: 9px; color: rgb(255 255 255 / .82); text-decoration: none; font-size: 21px; line-height: 1.2; font-weight: 640; font-stretch: 78%; white-space: nowrap; }
 .an-tabs a:hover { color: #fff; }
 .an-tabs a[aria-current] { color: var(--sun); }
@@ -475,6 +497,8 @@ body[data-page="analyse"] :is(.season-head, .season-block, .season-map .race-mar
 .an-chips .ico:last-child { width: 14px; height: 14px; opacity: .6; }
 #page-analyse { flex-direction: column; overflow-y: auto; }
 .an-body { width: 100%; max-width: 1280px; margin: 0 auto; padding: 14px 14px 90px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.an-body:is(.tab-leistung, .tab-intensitaet) { align-items: stretch; }
+.an-body .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .an-body[aria-busy] { opacity: .55; transition: opacity .15s .15s; }
 .an-body > .full { grid-column: 1 / -1; }
 .an-body > p.full { margin: 0 6px; }
@@ -490,7 +514,7 @@ body[data-page="analyse"] :is(.season-head, .season-block, .season-map .race-mar
 .card-head button.icon:hover { color: var(--text); background: var(--bg); }
 .card-head button.icon[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
 .card-head .segmented { margin: 0; }
-.an-body h3 { font-size: 16px; font-weight: 680; margin: 0; }
+.an-body h3 { font-size: 16px; font-weight: 680; margin-block: 0; }
 .an-body h4 { font-size: 14px; font-weight: 640; margin: 16px 0 6px; }
 .year { flex-direction: row; align-items: center; gap: 6px; }
 .an-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 14px; }
@@ -510,10 +534,11 @@ button.tips .ico { width: 17px; height: 17px; }
 .tile { background: var(--bg); border-radius: 11px; padding: 10px 13px 11px; display: flex; flex-direction: column; min-width: 0; }
 .tile > b { font-size: 27px; line-height: 1.15; }
 .tile > b small, .ws-tile > b small { font-size: 17px; font-weight: 560; }
+.ws-tile > b small { font-size: 15px; }
 .tile .label { display: flex; align-items: center; gap: 6px; }
 .tile .label .ico { width: 17px; height: 17px; color: var(--accent); }
 .tile .muted { margin: 2px 0 0; }
-.body-tiles { margin: 0; }
+.body-tiles { margin: 0; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 .body-tiles .tile { background: var(--panel); box-shadow: var(--shadow); padding: 14px 16px; }
 .body-tiles .tile > b { font-size: 34px; }
 
@@ -527,7 +552,6 @@ button.tips .ico { width: 17px; height: 17px; }
 .chart polyline { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .line.strong { stroke-width: 2.5; }
 .chart .dashed { stroke-dasharray: 5 5; }
-.chart .band { fill: color-mix(in srgb, var(--accent) 14%, transparent); }
 .chart .point { stroke: var(--panel); stroke-width: 1.5; }
 .chart .mark { stroke: var(--text); stroke-width: 2; }
 .chart .ref { stroke: var(--muted); stroke-dasharray: 4 4; stroke-width: 1.25; }
@@ -629,7 +653,10 @@ button.tips .ico { width: 17px; height: 17px; }
 .plain { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
 .prio { display: inline-block; min-width: 18px; text-align: center; font-size: 11px; font-weight: 700; border-radius: 5px; padding: 0 4px; background: var(--bg); color: var(--muted); }
 .prio.prio-A { background: var(--sun); color: var(--on-sun); }
-.race-grid { grid-template-columns: repeat(4, 1fr); margin: 14px 0; }
+.race-grid { grid-template-columns: repeat(4, 1fr); align-items: end; }
+.race-grid .inline { padding-bottom: 7px; }
+.course { display: flex; gap: 2px; height: 16px; margin: 2px 0 14px; border-radius: 6px; overflow: hidden; }
+.course span { min-width: 3px; }
 .race-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .race-table th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 500; padding: 6px; border-bottom: 1px solid var(--border); }
 .race-table td { padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
@@ -807,11 +834,11 @@ select.mac-calendar { max-width: 14em; }
 
 /* --- Wochenübersicht (unter der Wochenansicht) ------------------------------------------------------------------- */
 #week-summary {
-  background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 12px;
-  box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px; flex-shrink: 0;
+  background: var(--panel); border-radius: 16px; padding: 16px;
+  box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px; flex-shrink: 0;
 }
 .ws-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px 24px; padding: 0 4px; }
-.ws-head h2 { font-size: 15px; margin: 0; }
+.ws-head h2 { font-size: 17px; font-weight: 680; margin: 0; }
 .ws-head .muted { margin: 2px 0 0; }
 .ws-target { min-width: 240px; flex: 0 1 340px; }
 .ws-target .row-between { font-size: 12px; margin-bottom: 4px; }
@@ -834,14 +861,13 @@ select.mac-calendar { max-width: 14em; }
 .ws-day .miss { color: var(--warn); font-size: 11px; }
 .ws-sports, .ws-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
 .ws-tile { background: var(--bg); border-radius: 10px; padding: 9px 11px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ws-tile .label { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-.ws-tile .dot { width: 8px; height: 8px; border-radius: 99px; background: var(--sport); }
-.ws-tile b { font-size: 20px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.ws-tile .label { display: flex; align-items: center; gap: 6px; }
+.ws-tile .label .ico { width: 17px; height: 17px; color: var(--sport); }
+.ws-tile > b { font-size: 24px; line-height: 1.2; }
 .ws-tile .sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .ws-tile .sub.list { white-space: normal; }
-.ws-mix { display: flex; height: 8px; border-radius: 99px; overflow: hidden; margin: 6px 0 2px; background: var(--border); }
-.ws-mix .easy { background: var(--easy); } .ws-mix .moderate { background: var(--moderate); } .ws-mix .hard { background: var(--hard); }
-.ws-legend { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11px; color: var(--muted); }
+.ws-tile .mix { height: 10px; margin: 8px 0 4px; }
+.ws-legend { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--muted); }
 .ws-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 @media (max-width: 700px) {
   #week-summary { padding: 10px; }
@@ -1302,14 +1328,17 @@ dialog.restore { width: min(540px, 94vw); }
   #calendar-area { flex: none; order: -1; overflow: visible; }
   #calendar { overflow: visible; }
   aside { width: 100%; overflow: visible; }
+  .season-head { width: auto; right: 14px; }
   .fc { padding: 12px; }
   #btn-sidebar { display: none !important; }
   body[data-page="analyse"] header { position: sticky; top: -52px; z-index: 6; }  /* Reiter und Filter bleiben beim Scrollen stehen */
   #page-analyse { overflow: visible; }
   .an-body { grid-template-columns: minmax(0, 1fr); padding: 10px 10px 90px; gap: 10px; }
   .an-body .card { padding: 16px; }
-  .an-head { padding: 0 12px 10px; }
-  .an-tabs, .an-chips { max-width: 100%; }
+  /* Reiter und Filter laufen bis an den Rand und blenden dort aus: Da kommt noch etwas */
+  .an-head { padding: 0 0 10px; }
+  .an-tabs, .an-chips { width: 100%; margin: 0; padding: 0 40px 0 12px; mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+  .an-tabs { padding-left: 2px; }
   .grid, .race-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .plan-weeks { grid-template-columns: 1fr; }
   .step { grid-template-columns: 1fr 1fr 1fr 1fr; }
@@ -1317,7 +1346,7 @@ dialog.restore { width: min(540px, 94vw); }
 }
 @media (max-width: 700px) {
   body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
-  .wide-only { display: none !important; }
+  .wide-only, .pills { display: none !important; }
   .topbar { padding: 8px 12px; }
   .brand { margin: 0; font-size: 16px; }
   .logo { width: 30px; height: 30px; }
@@ -1334,13 +1363,14 @@ dialog.restore { width: min(540px, 94vw); }
   .topbar .main-nav button.new .ico { width: 26px; height: 26px; }
   .menu .bar-only { display: flex !important; }
   .menu { inset: auto 0 0; width: 100%; border-radius: 20px 20px 0 0; padding: 12px 10px calc(14px + env(safe-area-inset-bottom)); }
-  #season { height: 128px; }
-  .season-head { left: 14px; }
-  .season-head h1 { font-size: 32px; }
+  #season { height: 178px; }
+  .season-head { left: 14px; top: 6px; }
+  .season-head h1 { font-size: 36px; }
   .save-bar { bottom: calc(74px + env(safe-area-inset-bottom)); }
   #btn-top { bottom: calc(76px + env(safe-area-inset-bottom)); right: 14px; }
   .an-tabs a { font-size: 19px; padding: 6px 10px; }
 
+  .fc .fc-list-day-cushion .blk-tag { float: none; display: block; margin: 2px 0 0; }
   .fc .fc-toolbar.fc-header-toolbar { gap: 10px; }
   .fc .fc-toolbar-chunk { flex-wrap: wrap; }
   .fc .fc-toolbar-chunk:first-child { width: 100%; }

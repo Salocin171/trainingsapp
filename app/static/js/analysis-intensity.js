@@ -59,7 +59,7 @@ export function intensityTab(root, ctx) {
     </section>`;
   const share = amount === "share";
   bars(root.querySelector(".plot"), {
-    keys: LEVELS.map(([k]) => k), color: (k) => `var(--${k})`, label: "Intensität im Verlauf",
+    height: root.clientWidth > 900 ? 290 : 230, keys: LEVELS.map(([k]) => k), color: (k) => `var(--${k})`, label: "Intensität im Verlauf",
     y: share ? { min: 0, max: 100, ticks: [0, 25, 50, 75, 100], format: (x) => `${x} %` } : { ...niceScale(0, Math.max(...v.buckets.map(sum)) / 3600 || 1), format: fmtNum },
     rows: v.buckets.map((b) => ({
       label: b.label, values: Object.fromEntries(LEVELS.map(([k]) => [k, share ? (sum(b) ? (b[k] / sum(b)) * 100 : 0) : b[k] / 3600])),

@@ -2,7 +2,7 @@
 from datetime import date, timedelta
 
 from app import db, reports
-from app.load import compute_series
+from app.load import compute_series, daily_tss
 from app.workouts import step
 
 
@@ -65,6 +65,17 @@ def test_done_items_count_manual_workouts_only_without_activity():
     items = reports.done_items(acts, workouts)
     assert [(i["date"], i["sport"], i["seconds"], i["tss"]) for i in items] == [
         ("2026-12-01", "run", 3600, 60.0), ("2026-12-02", "strength", 2400, 25.0)]
+
+
+def test_daily_tss_counts_manual_workouts_once():
+    acts = [act("2026-12-01", "run")]
+    done = {"status": "done", "target": "power", "steps": [step("steady", 60, 75)]}
+    workouts = [{**done, "date": "2026-12-01", "sport": "run", "actual_tss": 70},   # dieselbe Einheit wie die Aktivität
+                {**done, "date": "2026-12-02", "sport": "ride", "actual_tss": 80},
+                {**done, "date": "2026-12-03", "sport": "ride"},                    # nur abgehakt: geschätzt
+                {**done, "date": "2026-12-04", "sport": "ride", "status": "planned"}]
+    assert {d: round(v, 1) for d, v in daily_tss(acts, workouts).items()} == {
+        "2026-12-01": 60.0, "2026-12-02": 80.0, "2026-12-03": 56.2}
 
 
 def test_periods_by_week_month_year():

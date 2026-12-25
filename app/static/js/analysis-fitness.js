@@ -2,18 +2,13 @@
 // fortgeschrieben bis zum Wettkampf (wie das Performance Management Chart von TrainingPeaks).
 // Daten: /api/insights → fitness (app/reports.fitness_chart).
 import { crosshair, dateTicks, legend, niceScale, segmented, tile } from "./charts.js";
-import { escapeHtml, fmtDate, fmtNum } from "./format.js";
+import { escapeHtml, fmtDate, fmtNum, signed } from "./format.js";
 
 const RISK = { low: ["unkritisch", "risk-low"], medium: ["zügig", "risk-medium"], high: ["zu steil", "risk-high"] };
 const L = 44, R = 14;
 let ahead = true;  // Prognose bis zum Wettkampf zeigen
 let fitness = null, span = null;
 
-// Vorzeichen immer zeigen (Form, Rampe); digits = Nachkommastellen
-const signed = (v, digits = 0) => {
-  const r = Math.round(v * 10 ** digits) / 10 ** digits;
-  return `${r > 0 ? "+" : r < 0 ? "−" : "±"}${fmtNum(Math.abs(r))}`;
-};
 const long = (iso) => fmtDate(iso, { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
 
 export function fitnessCard(ctx) {
@@ -108,7 +103,7 @@ function draw(root) {
     if (yLo(n - 1) - yHi(n - 1) >= 11) out += `<text class="zone-label" x="${W - R - 4}" y="${(yHi(n - 1) + yLo(n - 1)) / 2 + 3.5}" text-anchor="end">${z.short}</text>`;
   });
   out += `<line class="zero" x1="${L}" x2="${W - R}" y1="${sy2(0)}" y2="${sy2(0)}"/>`;
-  for (const v of bottom.ticks) out += `<text class="tick" x="${L - 6}" y="${sy2(v) + 4}" text-anchor="end">${v > 0 ? "+" : ""}${v}</text>`;
+  for (const v of bottom.ticks) out += `<text class="tick" x="${L - 6}" y="${sy2(v) + 4}" text-anchor="end">${v > 0 ? "+" : ""}${fmtNum(v)}</text>`;
   // x-Achse unten
   for (const [i, label] of dateTicks(pts.map((p) => p.date))) {
     out += `<text class="tick" x="${sx(i)}" y="${y2 + H2 - 6}" text-anchor="middle">${label}</text>`;
@@ -144,7 +139,7 @@ function draw(root) {
       const p = pts[i];
       const race = fitness.races.find((r) => r.date === p.date);
       return {
-        title: `${long(p.date)}${p.forecast ? " · Prognose" : ""}`,
+        title: `${long(p.date)}${p.forecast ? ", Prognose" : ""}`,
         rows: [[Math.round(p.ctl), "Fitness (CTL)", "var(--ctl)"], [Math.round(p.atl), "Ermüdung (ATL)", "var(--atl)"],
           [signed(p.tsb), "Form (TSB)", "var(--tsb)"],
           [Math.round(p.tss), p.forecast ? "TSS geplant" : p.planned ? "TSS inkl. geplant" : "TSS des Tages"]],

@@ -162,12 +162,15 @@ def week_summary(settings: dict, monday: date, activities: list[dict], workouts:
     in_week = lambda d: days[0] <= d <= days[-1]  # noqa: E731
     imported = {(a["date"], a.get("sport")) for a in activities}
     done = [a for a in activities if in_week(a["date"])]
-    hard = hard_ids(done, [w for w in workouts if in_week(w["date"])], today, settings)
-    items = [{**_activity_item(a), "hard": a["id"] in hard} for a in done]
+    this_week = [w for w in workouts if in_week(w["date"])]
+    hard = hard_ids(done, this_week, today, settings)
+    # Name wie im Kalender: war die Einheit so geplant, der des Workouts
+    names = {w["id"]: w.get("name") for w in this_week}
+    planned = {i: names[link["workout_id"]] for i, link in compliance.evaluate(this_week, done, today, settings)[2].items()
+               if link["match"] == "same"}
+    items = [{**(it := _activity_item(a)), "hard": a["id"] in hard, "name": planned.get(a["id"]) or it["name"]} for a in done]
     missed: dict[str, int] = {}  # Tag → verpasste Workouts
-    for w in workouts:
-        if not in_week(w["date"]):
-            continue
+    for w in this_week:
         if w.get("status") == "done":
             if (w["date"], w.get("sport")) not in imported:  # sonst schon als Aktivität gezählt
                 items.append(_workout_item(w, settings, done=True))
