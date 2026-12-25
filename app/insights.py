@@ -406,10 +406,17 @@ def _entry(a: dict, **values) -> dict:
 def bests(activities: list[dict], stats: dict, first: str, last: str, preload: int = 0) -> dict:
     """Schnellste Zeiten über Standardstrecken und beste Leistung je Dauer zwischen first und last.
 
-    Aus dem Verlauf (echte Teilstrecke, "segment": True). Ohne Verlauf und nur ohne Vorbelastung: ganze Einheiten mit
-    ungefähr dieser Strecke (wie reports.records) bzw. die Leistungskurve von Garmin."""
+    Aus dem Verlauf bzw. den Schwimmrunden (echte Teilstrecke, "segment": True). Fehlen sie oder ist die Strecke etwas zu
+    kurz gemessen, nur ohne Vorbelastung: ganze Einheiten mit ungefähr dieser Strecke (reports.whole_distance), dazu die
+    Leistungskurve von Garmin."""
     k = zones.PRELOADS.index(preload)
     out = {}
+
+    def whole(a: dict, meters: int, known: dict) -> int | None:
+        # shortcut: Schwimmrunden zu kurz gemessener Freiwasser-Wettkämpfe zählen nicht, erst nötig, wenn jemand sie vermisst
+        short = a["sport"] != "swim" and (a.get("distance") or 0) < meters
+        return reports.whole_distance(a, meters) if short or not known else None
+
     for sport in ENDURANCE_SPORTS:
         mine = [a for a in activities if a["sport"] == sport and first <= a["date"] <= last]
         if not mine:
@@ -420,8 +427,8 @@ def bests(activities: list[dict], stats: dict, first: str, last: str, preload: i
             found = [_entry(a, seconds=t[k], segment=True) for a in mine
                      if (t := (streams[a["id"]].get("d") or {}).get(str(meters))) and t[k]]
             if not preload:
-                found += [_entry(a, seconds=seconds, segment=False) for a in mine if not streams[a["id"]].get("d")
-                          and (seconds := reports.whole_distance(a, meters))]
+                found += [_entry(a, seconds=seconds, segment=False) for a in mine
+                          if (seconds := whole(a, meters, streams[a["id"]].get("d") or {}))]
             distances.append({"label": label, "meters": meters,
                               "best": min(found, key=lambda e: (e["seconds"], e["date"]), default=None)})
         out[sport] = {"distances": distances}

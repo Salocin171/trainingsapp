@@ -21,8 +21,9 @@ export function niceScale(min, max, steps = 4, pace = false) {
   const raw = (max - min) / steps || 1;
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = (pace ? [1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600] : [1, 2, 2.5, 5, 10].map((f) => f * mag)).find((v) => v >= raw);
-  const lo = Math.floor(min / step) * step;
-  const hi = Math.max(Math.ceil(max / step) * step, lo + step);  // lauter gleiche Werte: trotzdem eine Achse mit Höhe
+  const flat = min === max ? step : 0;  // lauter gleiche Werte: Linie in der Mitte einer Achse mit Höhe
+  const lo = Math.floor(min / step) * step - flat;
+  const hi = Math.max(Math.ceil(max / step) * step + flat, lo + step);
   const ticks = [];
   for (let v = lo; v <= hi + step / 2; v += step) ticks.push(Math.round(v * 100) / 100);
   return { min: lo, max: hi, ticks };

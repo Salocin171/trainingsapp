@@ -501,14 +501,14 @@ STREAM_DAYS = 365          # so weit zurück lädt die App Verläufe (eigene Pul
 STREAM_FETCH_SECONDS = 20  # je Import höchstens so lange; der Rest kommt beim nächsten Import
 
 
-def _swim_laps(activity: dict) -> list[list]:
+def _swim_laps(activity: dict) -> list[dict]:
     """Runden einer Schwimmeinheit (Zwischenspeicher laps:<id> wie im Aktivitätsdialog, sonst von Garmin)."""
     key = f"laps:{activity['id']}"
     data = (db.get_cache(key) or (None, {}))[1]
     if "laps" not in data:
         data["laps"] = TARGETS["garmin"].import_laps(activity["id"].partition(":")[2], "swim")
         db.set_cache(key, datetime.now().isoformat(timespec="minutes"), data)
-    return zones.swim_laps(data["laps"])
+    return data["laps"]
 
 
 def _stats_current(entry: dict | None, sport: str) -> bool:
@@ -527,10 +527,9 @@ def _load_stream_stats(activity: dict) -> dict:
         speed = zones.signal_base("run", db.get_settings()) if activity["sport"] == "run" else None
         stats = {**zones.stream_stats(stream, activity["sport"], db.get_settings()["weight"]),
                  "decoupling": analysis.decoupling(stream, activity["sport"], speed)}
-        if cached and "swim" in cached[1]:
-            stats["swim"] = cached[1]["swim"]
-    if activity["sport"] == "swim" and "swim" not in stats:
-        stats["swim"] = _swim_laps(activity)
+    if activity["sport"] == "swim" and "bests" not in stats:
+        laps = _swim_laps(activity)
+        stats |= {"swim": zones.swim_laps(laps), "bests": zones.swim_bests(laps)}
     db.set_cache(key, datetime.now().isoformat(timespec="minutes"), stats)
     return stats
 
@@ -545,7 +544,7 @@ def fill_stream_stats(seconds: float = STREAM_FETCH_SECONDS) -> int:
 
     def missing(a: dict) -> bool:  # Verlauf fehlt, ist eine ältere Zusammenfassung oder beim Schwimmen fehlen die Runden
         entry = known.get(f"stream:{a['id']}")
-        return not _stats_current(entry, a["sport"]) or a["sport"] == "swim" and "swim" not in entry
+        return not _stats_current(entry, a["sport"]) or a["sport"] == "swim" and "bests" not in entry
 
     todo = [a for a in reversed(db.list_activities((today - timedelta(days=STREAM_DAYS)).isoformat(), today.isoformat()))
             if a["id"].startswith("garmin:") and a["sport"] in zones.LTHR_KEY and missing(a)]

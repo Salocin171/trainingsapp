@@ -1368,7 +1368,7 @@ body:has(> .login)::before { content: none; }
 .login p { margin: 0; }
 
 /* --- Fenstergrößen: Kopf, Seiten, Kalender --------------------------------------------------------------------------- */
-@media (max-width: 1300px) { :is(.fc-dayGridMonth-view, .fc-dayGridBlock-view) .ev-time { display: none; } }  /* schmale Spalten: lieber den Namen */
+@media (max-width: 1700px) { :is(.fc-dayGridMonth-view, .fc-dayGridBlock-view) .ev-time { display: none; } }  /* schmale Spalten: lieber den Namen */
 @media (max-width: 1240px) { .pill-label { display: none; } .pills { gap: 7px; } }
 @media (max-width: 1040px) { .split { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {

@@ -224,6 +224,37 @@ def test_bests_prefer_segments_and_fall_back_to_whole_sessions():
     assert loaded["ride"]["power"][2]["best"] is None
 
 
+def test_marathon_measured_a_little_short_still_counts():
+    race = act("2026-12-05", "run", 12000, 42000)
+    stats = {f"stream:{race['id']}": {"bests": {"d": {"5000": [1400] + [None] * 9}}}}
+    best = {d["label"]: d["best"] for d in insights.bests([race], stats, "2026-12-01", "2026-12-15")["run"]["distances"]}
+    assert best["Marathon"]["seconds"] == 12056 and not best["Marathon"]["segment"] and best["5 km"]["segment"]
+
+
+def test_swim_bests_from_laps():
+    lap = lambda start, seconds, meters, stroke="Kraul": {"start": start, "duration": seconds, "distance": meters, "stroke": stroke}  # noqa: E731
+    laps = [lap(0, 200, 200), {"start": 200, "duration": 30.0, "distance": 0.0, "kind": "rest"}, lap(230, 360, 400),
+            lap(590, 150, 300, "Technik"), lap(740, 1100, 1100)]
+    bests = zones.swim_bests(laps)["d"]
+    assert bests["400"][0] == 360 and bests["400"][1] is None  # die 300 m Technik in 2:30 zählen nicht
+    assert bests["1500"][0] == 1610  # 400 m und 1100 m samt der Technik dazwischen
+    assert set(bests) == {"400", "1500"} and zones.swim_bests([])["d"] == {} and zones.swim_bests([lap(0, 100, 400)])["d"] == {}
+    swim = act("2026-12-05", "swim", 1650, 1700)
+    best = insights.bests([swim], {f"stream:{swim['id']}": {"bests": {"d": bests}}}, "2026-12-01", "2026-12-15")["swim"]["distances"]
+    assert [d["best"] and (d["best"]["seconds"], d["best"]["segment"]) for d in best] == [(360, True), (1610, True), None, None]
+
+
+def test_swims_loaded_earlier_get_their_bests_without_a_new_download(monkeypatch):
+    db.upsert_activities([{**act(date.today().isoformat(), "swim", 700, 800), "id": "garmin:7"}])
+    db.set_cache("stream:garmin:7", "2026-12-01T10:00", {"hr": {"130": 700}, "power": {}, "swim": [[360, 1.1]]})
+    db.set_cache("laps:garmin:7", "2026-12-01T10:00", {"laps": [{"start": 0, "duration": 700, "distance": 800}]})
+    monkeypatch.setattr(TARGETS["garmin"], "is_connected", lambda: True)
+    monkeypatch.setattr(TARGETS["garmin"], "import_stream", lambda _: pytest.fail("nicht nötig"))
+    assert services.fill_stream_stats() == 1 and services.fill_stream_stats() == 0
+    entry = db.get_cache("stream:garmin:7")[1]
+    assert entry["bests"]["d"]["400"][0] == 350 and entry["hr"] == {"130": 700}
+
+
 def test_elapsed_time_comes_from_the_timestamps():
     raw = {"metricDescriptors": [{"key": k, "metricsIndex": i} for i, k in enumerate(("sumDuration", "directTimestamp", "sumDistance"))],
            "activityDetailMetrics": [{"metrics": m} for m in ([0, 1_000_000, 0], [10, 1_010_000, 30], [20, 1_080_000, 60])]}

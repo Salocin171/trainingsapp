@@ -346,9 +346,10 @@ Für Laufen, Rad und Rudern aus den Verläufen der Einheiten:
 ### Bestwerte
 
 - **Schnellste Zeiten** über Standardstrecken (`zones.BEST_DISTANCES`, z. B. 5 km bis Marathon) und beim Rad die **beste
-  Leistung** über 5 s bis 60 min, im Zeitraum und jemals. Mit Verlauf ist das die schnellste echte Teilstrecke, Pausen
-  zählen mit. Ohne Verlauf (und beim Schwimmen) steht ≈ davor: Dann zählen Einheiten, die 2 % kürzer bis 10 % länger
-  waren, mit ihrem Ø-Tempo auf die Strecke umgerechnet.
+  Leistung** über 5 s bis 60 min, im Zeitraum und jemals. Mit Verlauf ist das die schnellste echte Teilstrecke, beim
+  Schwimmen aus den Kraul-Runden; Pausen zählen mit. Fehlt der Verlauf, steht ≈ davor: Dann zählen Einheiten, die 2 %
+  kürzer bis 10 % länger waren, mit ihrem Ø-Tempo auf die Strecke umgerechnet. Das gilt auch für einen Wettkampf, den
+  die Uhr etwas zu kurz gemessen hat.
 - **Vorbelastung**: Der Bestwert beginnt erst, wenn 100 bis 2000 kJ geleistet sind, und zeigt so, was nach Stunden noch
   geht. Die Arbeit kommt aus den Watt, beim Laufen ohne Leistungsmesser aus Gewicht und Strecke (1 kJ je kg und km).
 - **Leistungskurve** 90 gegen 365 Tage mit FTP-Schätzungen (95 % von 20 min, Critical Power, 60 min).

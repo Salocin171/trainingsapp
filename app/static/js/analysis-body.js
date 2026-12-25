@@ -24,7 +24,7 @@ export function bodyTab(root, ctx) {
   }
   const change = (k) => {
     const [, format, unit] = VALUES[k], { average: now, previous: before } = b[k];
-    if (before == null) return `an ${b[k].days} Tagen gemessen`;
+    if (before == null) return b[k].days === 1 ? "an einem Tag gemessen" : `an ${b[k].days} Tagen gemessen`;
     const diff = now - before, text = format(Math.abs(diff));
     return /^0( min)?$/.test(text) ? "wie in der Vorperiode" : `${text} ${unit === "h" && text.includes("min") ? "" : unit} ${diff > 0 ? "mehr" : "weniger"} als in der Vorperiode`;
   };

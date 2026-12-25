@@ -47,7 +47,7 @@ HARD_ROTATION = {
     "transition": ["endurance"],
 }
 BRICK_MINUTES = {"build2": 20, "peak": 30, "taper": 15}
-POOR_HRV = {"LOW", "POOR", "UNBALANCED"}
+POOR_HRV = {"LOW": "niedrig", "POOR": "schlecht", "UNBALANCED": "unausgeglichen"}  # Garmin → Text
 
 HEAT_NOTE = ("\n\nHitzetraining: Indoor ohne Ventilator bzw. mit einer Lage mehr, locker bleiben (Puls zählt, "
              "nicht Watt/Tempo). Mit Elektrolyten trinken, vorher/nachher wiegen. "
@@ -191,7 +191,7 @@ def analyze(series: list[dict], activities: list[dict], wellness: dict, settings
     if wellness.get("readiness") is not None and wellness["readiness"] < 35:
         warnings.append(f"Garmin-Trainingsbereitschaft niedrig ({wellness['readiness']}). Heute eher locker.")
     if wellness.get("hrv_status") in POOR_HRV:
-        warnings.append(f"HRV-Status: {wellness['hrv_status']}. Hinweis auf unvollständige Erholung.")
+        warnings.append(f"HRV-Status {POOR_HRV[wellness['hrv_status']]}: Hinweis auf unvollständige Erholung.")
 
     recent = [a for a in activities if a["date"] >= (today - timedelta(days=28)).isoformat()
               and a["sport"] in ENDURANCE]

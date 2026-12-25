@@ -36,8 +36,8 @@ export function bestsTab(root, ctx) {
   const columns = [order.filter((s) => s !== "ride"), order.filter((s) => s === "ride")].filter((c) => c.length);
   root.innerHTML = columns.map((c) => `<div class="stack${columns.length === 1 ? " full" : ""}">${c.map(card).join("")}</div>`).join("")
     + `<section class="card full" id="card-curve" hidden></section>${records(ctx)}
-      <p class="muted small full">≈ heißt: Für diese Einheit gibt es noch keinen Verlauf, die Zeit ist aus Dauer und Strecke der ganzen Einheit umgerechnet.
-        Die App lädt die Verläufe des letzten Jahres bei jedem Import ein Stück weiter.${b.preload ? " Vorbelastung heißt: Diese Arbeit war vor dem Abschnitt schon geleistet." : ""}</p>`;
+      <p class="muted small full">≈ heißt: aus Dauer und Strecke der ganzen Einheit umgerechnet, weil der Verlauf noch fehlt oder die Strecke etwas zu kurz
+        gemessen ist. Die App lädt die Verläufe des letzten Jahres bei jedem Import ein Stück weiter.${b.preload ? " Vorbelastung heißt: Diese Arbeit war vor dem Abschnitt schon geleistet." : ""}</p>`;
   root.onclick = (e) => { const x = e.target.closest("[data-activity]"); if (x) openActivity(x.dataset.activity, x.dataset.date); };
   if (ctx.extra?.power_curve?.year.length && ctx.data.sports.selected.includes("ride")) curve(root.querySelector("#card-curve"), ctx.extra.power_curve);
 }

@@ -955,7 +955,7 @@ BEST_DISTANCES = {
 POWER_DURATIONS = [(5, "5 s"), (60, "1 min"), (300, "5 min"), (1200, "20 min"), (3600, "60 min")]
 # Vorbelastung in kJ: geleistete Arbeit, bevor der Bestwert beginnt (Ermüdungsresistenz)
 PRELOADS = (0, 100, 200, 300, 400, 500, 600, 1000, 1500, 2000)
-MAX_BEST_SPEED = {"run": 7, "ride": 20, "row": 7}  # m/s – schneller über mindestens 2 km ist kein Bestwert, sondern ein GPS-Fehler
+MAX_BEST_SPEED = {"run": 7, "ride": 20, "swim": 2, "row": 7}  # m/s – schneller ist über diese Strecken ein Messfehler, kein Bestwert
 RUN_KJ_PER_KG_KM = 1.0  # Arbeit beim Laufen ohne Leistungsmesser ≈ 1 kJ je kg und km (Größenordnung von Stryd und Garmin)
 
 
@@ -1001,6 +1001,24 @@ def _best_times(t: list, meters: list, distance: float, starts: list[float | Non
     return out
 
 
+def _best_distances(sport: str, clock: list, meters: list, starts: list[float | None]) -> dict[str, list[int | None]]:
+    return {str(d): times for d, _ in BEST_DISTANCES[sport]
+            if (times := _best_times(clock, meters, d, starts))[0] and d / times[0] <= MAX_BEST_SPEED[sport]}
+
+
+def swim_bests(laps: list[dict] | None) -> dict:
+    """Bestwerte einer Schwimmeinheit aus ihren Runden, Form wie _bests. Pausen am Beckenrand zählen mit. Nur Kraul: Die
+    Strecke von Technik-Runden trägt man von Hand ein."""
+    clock, meters = [0.0], [0.0]
+    for lap in laps or []:
+        start = max(clock[-1], lap.get("start") or 0)
+        crawl = lap.get("stroke") in (None, "Kraul")
+        clock += [start, start + (lap.get("duration") or 0)]
+        meters += [meters[-1], meters[-1] + (lap.get("distance") or 0) * crawl]
+    starts = [0.0] + [None] * (len(PRELOADS) - 1)  # geleistete Arbeit misst beim Schwimmen niemand
+    return {"d": _best_distances("swim", clock, meters, starts)}
+
+
 def _bests(stream: dict, sport: str, per_second: list, weight: float) -> dict:
     """Bestwerte einer Einheit je Vorbelastung (PRELOADS): {"d": {Meter: [Sekunden]}, "p": {Sekunden: [Watt]}}.
     Strecken zählen mit der Uhrzeit, also samt Pausen – anhalten macht nicht schneller."""
@@ -1028,8 +1046,7 @@ def _bests(stream: dict, sport: str, per_second: list, weight: float) -> dict:
         starts_p.append(sum(max(0, min(round(t[k + 1]) - round(t[k]), MAX_GAP)) for k in range(i)) if reached_at else None)
     out: dict = {}
     if meters and sport in BEST_DISTANCES:
-        out["d"] = {str(d): times for d, _ in BEST_DISTANCES[sport]
-                    if (times := _best_times(clock, meters, d, starts_d))[0] and d / times[0] <= MAX_BEST_SPEED[sport]}
+        out["d"] = _best_distances(sport, clock, meters, starts_d)
     if powered and sport == "ride":
         out["p"] = {str(d): watts for d, _ in POWER_DURATIONS if (watts := _best_power(per_second, d, starts_p))[0]}
     return {k: v for k, v in out.items() if v}
