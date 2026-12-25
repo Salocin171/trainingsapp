@@ -32,7 +32,7 @@ function headline(st) {
       `bis ${goal} am ${fmtDate(state.settings.goal_date, { day: "numeric", month: "long", year: "numeric" })}`];
   }
   const past = season.points.slice(0, dayIndex(season.today) + 1);
-  if (!past.length) return ["Hier entsteht deine Saison", "Mit den ersten Einheiten wächst deine Fitness als Bergkette."];
+  if (!past.length) return ["Deine Saison", "Mit jeder Einheit wächst hier deine Fitness."];
   const now = Math.round(st.ctl), before = Math.round(past.at(-29)?.[0] ?? past[0][0]), diff = now - before;
   return [`Fitness ${now}`, diff ? `${Math.abs(diff)} ${diff > 0 ? "mehr" : "weniger"} als vor vier Wochen` : "wie vor vier Wochen"];
 }
@@ -104,7 +104,7 @@ function draw() {
       return {
         title: fmtDate(iso, { weekday: "short", day: "numeric", month: "long", year: "numeric" }),
         rows: [[Math.round(pts[i][0]), "Fitness", "var(--sun)"], [Math.round(pts[i][1]), "Ermüdung", "var(--muted)"]],
-        note: race?.name || (iso > season.planned_until ? "geschätzt aus der Saisonplanung" : iso > season.today ? "mit den geplanten Workouts" : ""),
+        note: race?.name || (iso <= season.today ? "" : season.assumed_from && iso >= season.assumed_from ? "geschätzt aus der Saisonplanung" : "mit den geplanten Workouts"),
       };
     },
   });

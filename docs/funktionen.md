@@ -6,8 +6,8 @@ Wie die App rechnet und was die einzelnen Teile der Oberfläche tun. Kurzfassung
 
 - **Kopf**: Über dem Kalender steht die Saison als Bergkette ([`season.js`](../app/static/js/season.js), Daten
   `/api/season`): vorn die Fitness, dahinter die Ermüdung, bis heute aus den Einheiten, danach fortgeschrieben bis zum
-  Wettkampf – erst mit den geplanten Workouts, dann mit den Soll-Stunden der Saisonplanung. Die Sonne steht auf dem
-  heutigen Tag, Fahnen auf den Wettkämpfen, unten die Blöcke. Ohne Wettkampf reicht der Blick 8 Wochen voraus.
+  Wettkampf – mit den geplanten Workouts, in Wochen ohne Plan mit den Soll-Stunden der Saisonplanung. Die Sonne steht auf
+  dem heutigen Tag, Fahnen auf den Wettkämpfen, unten die Blöcke. Ohne Wettkampf reicht der Blick 8 Wochen voraus.
 - **Menü Mehr** (oben rechts **…**, auf dem Handy unten): Aktivitäten, Plan importieren, Hintergrund, Einstellungen, Hilfe.
 - **Hintergrund**: der Himmel zur Tageszeit oder eines von fünf Fotos. Urheber und Lizenzen von Fotos, Schrift und
   Symbolen stehen in [`LIZENZEN.md`](../app/static/LIZENZEN.md).
@@ -299,15 +299,15 @@ direkt davor. Rechnungen in [`app/insights.py`](../app/insights.py), dazu [`app/
   je für das Jahr und den Zeitraum. Vor der allerersten Einheit zählt nichts als Pause. Klick auf einen Tag öffnet ihn im
   Kalender.
 - **Fitness-Verlauf**: Fitness (CTL), Ermüdung (ATL) und Form (TSB) wie im Performance Management Chart von
-  TrainingPeaks. Ab heute gestrichelt die **Prognose** (höchstens ein Jahr): bis zum letzten geplanten Workout der
-  geschätzte TSS der noch nicht erledigten Workouts, Tage ohne Workout als Ruhetag; danach bis zum letzten Wettkampf die
-  Soll-Stunden der Saisonplanung (`periodization.TSS_PER_HOUR`). Vorschläge zählen nicht. Senkrechte Linien markieren A-,
-  B- und C-Wettkämpfe, Kachel und Tabelle zeigen Fitness und Form am Wettkampftag. Die Form steht in Bereichen nach Joe
-  Friel (`load.FORM_ZONES`), gerechnet in **% der Fitness** (TSB ÷ CTL): über +40 % Übergang, +5 bis +40 % frisch,
-  −10 bis +5 % neutral, −30 bis −10 % produktiv, darunter Risiko. Bei CTL 100 sind das Friels feste TSB-Werte – bis auf
-  die Obergrenze für „frisch“: Der wirksamste Taper (Bosquet et al. 2007) führt rechnerisch zu +27 bis +42 %. Wer
-  weniger oder mehr trainiert, bekommt passende Grenzen (unter CTL 60 gelten die von CTL 60). **Anstieg pro Woche** =
-  Fitness heute minus vor 7 Tagen, bewertet wie in der Seitenleiste (`periodization.RAMP_RISK`).
+  TrainingPeaks. Ab heute gestrichelt die **Prognose** (höchstens ein Jahr): in Wochen mit geplanten Workouts deren
+  geschätzter TSS, soweit noch nicht erledigt, Tage ohne Workout als Ruhetag; in Wochen ohne Plan bis zum letzten
+  Wettkampf die Soll-Stunden der Saisonplanung (`periodization.TSS_PER_HOUR`). Vorschläge zählen nicht. Senkrechte
+  Linien markieren A-, B- und C-Wettkämpfe, Kachel und Tabelle zeigen Fitness und Form am Wettkampftag. Die Form steht in
+  Bereichen nach Joe Friel (`load.FORM_ZONES`), gerechnet in **% der Fitness** (TSB ÷ CTL): über +40 % Übergang, +5 bis
+  +40 % frisch, −10 bis +5 % neutral, −30 bis −10 % produktiv, darunter Risiko. Bei CTL 100 sind das Friels feste
+  TSB-Werte – bis auf die Obergrenze für „frisch“: Der wirksamste Taper (Bosquet et al. 2007) führt rechnerisch zu +27
+  bis +42 %. Wer weniger oder mehr trainiert, bekommt passende Grenzen (unter CTL 60 gelten die von CTL 60). **Anstieg
+  pro Woche** = Fitness heute minus vor 7 Tagen, bewertet wie in der Seitenleiste (`periodization.RAMP_RISK`).
 - **Als Bild teilen** ([`share.js`](../app/static/js/share.js)): Umfang oder Trainingstage als Hochformat (1080 × 1920)
   mit Himmel, Foto, eigenem Foto oder durchsichtig als Sticker. Zahlen lassen sich einzeln abschalten, der Inhalt
   verschieben und vergrößern. Das Bild entsteht im Browser, auch ein eigenes Foto verlässt ihn nicht.

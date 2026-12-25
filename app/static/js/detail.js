@@ -18,7 +18,7 @@ let openToken = 0;  // nur die Antwort zum zuletzt geöffneten Workout anzeigen
 // Der KH-Block der Beschreibung steht schon im Ernährungsteil – oben nur den Rest zeigen
 function withoutFuelBlock(text) {
   return (text || "").split("\n")
-    .filter((line) => !/^\s*KH\s*\(.*kg\)\s*:?\s*$/i.test(line) && !/^\s*[-•·*]?\s*(Vorher|Während|Danach)\s*:/i.test(line))
+    .filter((line) => !/^\s*KH\s*(\(.*\))?\s*:?\s*$/i.test(line) && !/^\s*[-•·*]?\s*(Vorher|Während|Danach)\s*:/i.test(line))
     .join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 

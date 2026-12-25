@@ -921,25 +921,28 @@ REPORT_MONTHS = 12
 REPORT_MAX_YEARS = 10
 
 
-def _season_tss(settings: dict, after: str, until: str) -> dict[str, float]:
-    """Angenommener TSS je Tag nach dem letzten geplanten Workout: Soll-Stunden der Saisonplanung."""
-    out, day = {}, date.fromisoformat(after) + timedelta(days=1)
+def _season_tss(settings: dict, planned: dict[str, float], today: date, until: str) -> dict[str, float]:
+    """Angenommener TSS je Tag, wo noch nichts geplant ist (Wochen ohne Workout und nach dem letzten): Soll-Stunden der
+    Saisonplanung. Ein einzelnes weit entferntes Workout macht die Wochen davor nicht zur Trainingspause."""
+    weeks = {periodization.monday(day) for day in (today, *map(date.fromisoformat, planned))}
+    last, out, day = max(planned, default=today.isoformat()), {}, today + timedelta(days=1)
     while day.isoformat() <= until:
-        out[day.isoformat()] = periodization.week_info(settings, day)["target_hours"] * periodization.TSS_PER_HOUR / 7
+        if day.isoformat() > last or periodization.monday(day) not in weeks:
+            out[day.isoformat()] = periodization.week_info(settings, day)["target_hours"] * periodization.TSS_PER_HOUR / 7
         day += timedelta(days=1)
     return out
 
 
 def _fitness(today: date, settings: dict, activities: list[dict], past_workouts: list[dict]) -> dict:
-    """Fitness-Verlauf mit Prognose bis zum letzten Wettkampf: erst die geplanten Workouts (schon per Aktivität erledigte
-    zählen nicht doppelt), danach die Saisonplanung."""
+    """Fitness-Verlauf mit Prognose bis zum letzten Wettkampf: geplante Workouts (schon per Aktivität erledigte zählen
+    nicht doppelt), wo nichts geplant ist die Saisonplanung."""
     horizon = (today + timedelta(days=reports.FORECAST_MAX_DAYS)).isoformat()
     upcoming = compliance.mark_matched(db.list_workouts(today.isoformat(), horizon),
                                        [a for a in activities if a["date"] == today.isoformat()], today, settings)
     planned, races = reports.planned_tss(upcoming, today), conflicts.race_list(settings, db.list_races())
-    last_race = max((r["date"] for r in races if r["date"] <= horizon), default="")
+    end = max([*planned, *(r["date"] for r in races if r["date"] <= horizon)], default="")
     return reports.fitness_chart(daily_tss(activities, past_workouts), planned, races, today,
-                                 _season_tss(settings, max(planned, default=today.isoformat()), last_race))
+                                 _season_tss(settings, planned, today, end))
 
 
 def long_term(today: date, settings: dict, activities: list[dict]) -> dict:
@@ -985,7 +988,7 @@ def insights_data(period: str, first: str, last: str, unit: str, sports: list[st
     hard = volume.hard_ids(activities, workouts, today, settings)
     before = insights.previous(start, end)
     fitness = _fitness(today, settings, activities, workouts)
-    until = [x for x in items if x["date"] <= end.isoformat()], [a for a in mine if a["date"] <= end.isoformat()]
+    until = lambda rows: [x for x in rows if x["date"] <= end.isoformat()]  # noqa: E731
     return {
         "window": {"period": period, "start": start.isoformat(), "end": end.isoformat(), "days": (end - start).days + 1,
                    "unit": unit, "units": units, "previous": {"start": before[0].isoformat(), "end": before[1].isoformat()}},
@@ -999,7 +1002,7 @@ def insights_data(period: str, first: str, last: str, unit: str, sports: list[st
                   "period": insights.bests(mine, stats, start.isoformat(), end.isoformat(), preload),
                   "fresh": insights.bests(mine, stats, start.isoformat(), end.isoformat()) if preload else None,
                   "ever": insights.bests(mine, stats, "0000", "9999", preload)},
-        "records": reports.records(until[1], until[0], fitness["series"], start.isoformat()),
+        "records": reports.records(until(mine), until(items), until(fitness["series"]), start.isoformat()),
         "body": insights.body(db.list_wellness(), start, end, unit),
     }
 
@@ -1009,8 +1012,8 @@ SEASON_AHEAD = 56        # ohne Wettkampf so viele Tage voraus
 
 
 def season() -> dict:
-    """Saisonprofil: Fitness und Ermüdung der letzten Wochen, fortgeschrieben bis zum Wettkampf – erst mit den geplanten
-    Workouts, danach mit den Wochenstunden der Saisonplanung (periodization.TSS_PER_HOUR)."""
+    """Saisonprofil: Fitness und Ermüdung der letzten Wochen, fortgeschrieben bis zum Wettkampf – mit den geplanten
+    Workouts, wo nichts geplant ist mit den Wochenstunden der Saisonplanung (periodization.TSS_PER_HOUR)."""
     today, settings = date.today(), db.get_settings()
     race = periodization.race_date(settings)
     ahead = min((race - today).days, reports.FORECAST_MAX_DAYS) if race and race >= today else SEASON_AHEAD
@@ -1020,8 +1023,8 @@ def season() -> dict:
     activities = db.list_activities(today.isoformat(), today.isoformat())
     planned = reports.planned_tss(compliance.mark_matched(db.list_workouts(today.isoformat(), end.isoformat()), activities, today,
                                                           settings), today)
-    planned_until = max(planned, default=today.isoformat())
-    days = {**tss, **_season_tss(settings, planned_until, end.isoformat())}
+    assumed = _season_tss(settings, planned, today, end.isoformat())
+    days = {**tss, **assumed}
     for iso, value in planned.items():
         days[iso] = days.get(iso, 0.0) + value
     blocks: list[dict] = []
@@ -1030,7 +1033,8 @@ def season() -> dict:
             blocks.append({"key": week["block"], "name": week["block_name"], "start": max(week["week_start"], start.isoformat())})
         blocks[-1]["end"] = min((date.fromisoformat(week["week_start"]) + timedelta(days=6)).isoformat(), end.isoformat())
     return {
-        "start": start.isoformat(), "today": today.isoformat(), "end": end.isoformat(), "planned_until": planned_until,
+        "start": start.isoformat(), "today": today.isoformat(), "end": end.isoformat(),
+        "assumed_from": min(assumed, default=None),  # ab hier fließt die Saisonplanung ein
         "points": [[p["ctl"], p["atl"]] for p in compute_series(days, start, end)] if tss else [],
         "blocks": blocks if race else [], "races": [{k: r.get(k) for k in ("name", "date", "priority")}
                                                     for r in conflicts.race_list(settings, db.list_races())

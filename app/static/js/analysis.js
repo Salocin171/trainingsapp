@@ -101,7 +101,8 @@ function renderHead() {
   $("#an-chips").innerHTML = tab === "renntag" ? "" : [
     chip("period", "calendar", periodLabel()),
     ["uebersicht", "intensitaet", "koerper"].includes(tab) ? chip("unit", "unit", UNITS[data?.window.unit || filter.unit]) : "",
-    tab === "koerper" ? (data && Object.keys(data.body).length ? chip("body", "sliders", "Anpassen") : "") : chip("sports", "sports", sportsLabel()),
+    tab === "koerper" ? (data && Object.keys(data.body).length ? chip("body", "sliders", "Anpassen") : "")
+      : data && !data.sports.available.length ? "" : chip("sports", "sports", sportsLabel()),
     tab === "bestwerte" ? chip("preload", "sliders", preloadLabel(filter.preload)) : "",
   ].join("");
   $("#an-save").hidden = same(filter, saved());
@@ -205,5 +206,8 @@ export function bindAnalysis() {
   const scrolled = () => (top.hidden = Math.max(page.scrollTop, scrollY) < 500);
   page.addEventListener("scroll", scrolled, { passive: true });
   addEventListener("scroll", scrolled, { passive: true });
-  top.onclick = () => { page.scrollTo({ top: 0, behavior: "smooth" }); scrollTo({ top: 0, behavior: "smooth" }); };
+  top.onclick = () => {
+    const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    [page, window].forEach((el) => el.scrollTo({ top: 0, behavior }));
+  };
 }

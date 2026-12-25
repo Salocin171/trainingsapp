@@ -776,6 +776,16 @@ code { font-size: 12px; background: var(--bg); padding: 0 4px; border-radius: 4p
 #timer-dialog.manual .timer-phase { font-variant-numeric: tabular-nums; }
 #timer-dialog.manual .timer-bar div { opacity: .35; }
 #btn-t-done { font-size: 20px; padding: 10px 28px; }
+@media (max-width: 560px) {
+  /* Handy: Zurück, Pause bzw. Fertig und Weiter über die ganze Breite, alles andere darunter */
+  #timer-dialog[data-phase] .row-between:last-child { flex-wrap: wrap; gap: 10px; }
+  #timer-dialog[data-phase] .row-between:last-child .row { display: contents; }
+  #btn-t-prev, #btn-t-next { width: 56px; min-height: 56px; }
+  #btn-t-pause, #btn-t-done { flex: 1 0 calc(100% - 132px); min-height: 56px; order: -1; font-size: 20px; }
+  #btn-t-prev { order: -2; }
+  #btn-t-next { order: -1; }
+  #btn-t-full { margin-left: auto; }
+}
 
 /* Workout-Details mit Ernährung */
 #detail-dialog { width: min(680px, 96vw); }
@@ -795,11 +805,11 @@ a { color: var(--accent); }
 .detail-steps .abs { color: var(--accent); font-weight: 600; }
 .fuel { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
 .fuel h3 { font-size: 14px; margin: 0; }
-.fuel-grid { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 10px; border-radius: 10px; overflow: hidden;
+.fuel-grid { display: grid; grid-template: repeat(5, auto) / repeat(3, 1fr); margin-top: 10px; border-radius: 10px; overflow: hidden;
   border: 1px solid var(--border); }
-.fuel-col { display: flex; flex-direction: column; min-width: 0; }
+.fuel-col { display: grid; grid-row: 1 / -1; grid-template-rows: subgrid; min-width: 0; }  /* Zeilen aller drei Spalten auf einer Höhe */
 .fuel-col + .fuel-col { border-left: 1px solid var(--border); }
-.fuel-col h4 { margin: 0; padding: 7px 8px; font-size: 12px; font-weight: 600; color: var(--fuel-on); background: var(--phase); text-align: center; }
+.fuel-col h4 { margin: 0; padding: 7px 8px; font-size: 12px; font-weight: 600; color: var(--fuel-on); background: var(--phase); text-align: center; align-content: center; }
 .fuel-col.before { --phase: var(--fuel-before); }
 .fuel-col.during { --phase: var(--fuel-during); }
 .fuel-col.after { --phase: var(--fuel-after); }
@@ -809,7 +819,7 @@ a { color: var(--accent); }
 .fuel-cell b.none { color: var(--muted); font-weight: 400; }
 .fuel-cell .sub { font-size: 11px; color: var(--muted); }
 .fuel-cell .src { font-size: 10px; color: var(--phase); font-weight: 600; }
-.fuel-when { padding: 8px 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); flex: 1;
+.fuel-when { padding: 8px 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted);
   background: color-mix(in srgb, var(--phase) 6%, transparent); }
 .fuel-plan { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .fuel-plan div { font-size: 13px; padding: 6px 10px; border-radius: 6px; border-left: 3px solid var(--phase); background: var(--bg); }
@@ -827,7 +837,7 @@ a { color: var(--accent); }
   .fuel-col h4 { font-size: 11px; padding: 6px 4px; }
   .fuel-when { padding: 6px 7px; font-size: 11px; }
   .detail-actions, .detail-actions .row { width: 100%; }
-  .detail-actions .row button { flex: 1; }
+  .detail-actions .row button { flex: 1 1 auto; padding-inline: 10px; white-space: nowrap; }
 }
 
 /* Einrichtung */
@@ -1089,7 +1099,7 @@ dialog.onboarding { width: min(960px, 96vw); height: min(660px, 94vh); }
 @media (max-width: 700px) {
   dialog.sheet { height: 94vh; }
   .sheet-body, .onboarding .sheet-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-  .sheet-nav { flex-direction: row; overflow-x: auto; padding: 8px; border-right: 0; border-bottom: 1px solid var(--border); scrollbar-width: none; }
+  .sheet-nav { flex-direction: row; overflow-x: auto; scroll-padding-inline: 12px; padding: 8px; border-right: 0; border-bottom: 1px solid var(--border); scrollbar-width: none; }
   .sheet-nav button { white-space: nowrap; flex-shrink: 0; }
   .sheet-nav button[aria-current] { box-shadow: inset 0 -2px 0 var(--accent); }
   .sheet-panels, .onboarding .sheet-panels { padding: 16px; }
@@ -1351,6 +1361,8 @@ dialog.restore { width: min(540px, 94vw); }
 .phone-only { display: none !important; }
 
 /* Anmeldung (login.html, nur Online-Version) */
+body:has(> .login) { background: #1d3b57 url(/static/bg/bergketten.webp) center / cover fixed; }
+body:has(> .login)::before { content: none; }
 .login { width: min(360px, calc(100% - 32px)); margin: auto; display: flex; flex-direction: column; gap: 12px; }
 .login h1 { font-size: 20px; margin: 0; }
 .login p { margin: 0; }
@@ -1426,8 +1438,11 @@ dialog.restore { width: min(540px, 94vw); }
   .tile > b { font-size: 25px; }
   .an-controls { gap: 8px; }
   .bests td .best b { font-size: 17px; }
-  .race-row { grid-template-columns: 24px 1fr auto auto; }
-  .race-row > :nth-child(3) { grid-column: 2 / -1; grid-row: 2; }
+  .race-row { grid-template-columns: 24px auto 1fr auto; row-gap: 0; padding: 5px 0; }  /* Name, darunter Datum und Art */
+  .race-row > :nth-child(3) { grid-area: 1 / 2 / auto / 4; font-weight: 600; }
+  .race-row > :nth-child(2) { grid-area: 2 / 2; }
+  .race-row > :nth-child(4) { grid-area: 2 / 3; }
+  .race-row > :last-child { grid-area: 1 / 4 / 3; }
   dialog { padding: 16px; }
   /* Blätter kommen auf dem Handy von unten */
   #small-sheet, #background-dialog { width: 100%; max-width: none; margin: auto 0 0; border-radius: 20px 20px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }

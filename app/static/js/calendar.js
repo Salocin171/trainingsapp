@@ -113,8 +113,9 @@ function weekTag(w) {
   if (w.prelude) return { short: "Vorlauf", long: "Vorlauf vor dem ersten Zyklus" };
   if (!w.cycle_week) return { short: w.block_name, long: w.block_name };
   const week = w.recovery ? "Entlastungswoche" : `Belastungswoche ${w.cycle_week}`;
-  const block = w.cycle_no ? `Block ${w.cycle_no}` : w.block_name;
-  return { short: `${block}, ${w.recovery ? "Entlastung" : `Woche ${w.cycle_week}`}`, long: `${block}, ${week}` };
+  const short = w.recovery ? "Entlastung" : `Woche ${w.cycle_week}`;
+  if (!w.cycle_no) return { short, long: `${w.block_name}, ${week}` };  // ohne Wettkampf ist es immer derselbe Block
+  return { short: `Block ${w.cycle_no}, ${short}`, long: `Block ${w.cycle_no}, ${week}` };
 }
 
 // Farbe des Belastungszyklus (reihum) bzw. der Phase, wenn kein Zyklus läuft (Tapering, Regeneration)

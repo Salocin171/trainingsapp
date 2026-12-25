@@ -1,5 +1,5 @@
 // Seiten (Kalender, Analyse) über die Adresse #kalender bzw. #analyse/<Reiter>: So funktionieren Zurück und Lesezeichen.
-// Dazu das Menü „Mehr“ und die untere Leiste auf dem Handy, deren Knöpfe auf die im Kopf verweisen (data-click).
+// Dazu das Menü „Mehr“ und Knöpfe, die auf einen anderen verweisen (data-click): untere Leiste auf dem Handy, leere Seiten.
 import { $ } from "./core.js";
 
 const pages = {};  // Seite → Funktion, die beim Anzeigen läuft (bekommt den Teil hinter dem Schrägstrich)
@@ -20,7 +20,7 @@ function showPage() {
 export function initNav() {
   const menu = $("#more-menu");
   menu.addEventListener("click", (e) => e.target.closest("button") && menu.hidePopover());
-  document.querySelectorAll("[data-click]").forEach((b) => (b.onclick = () => $(`#${b.dataset.click}`).click()));
+  document.addEventListener("click", (e) => { const b = e.target.closest("[data-click]"); if (b) $(`#${b.dataset.click}`).click(); });
   addEventListener("hashchange", showPage);
   showPage();
 }

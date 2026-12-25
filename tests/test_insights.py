@@ -312,6 +312,22 @@ def test_insights_endpoint():
     assert client.get("/api/insights?first=gestern&last=heute").status_code == 422
 
 
+def test_past_window_does_not_look_ahead():
+    today = date.today()
+    db.upsert_activities([act((today - timedelta(days=i)).isoformat(), tss=200 - i) for i in range(1, 121)])  # Fitness steigt
+    day = lambda i: (today - timedelta(days=i)).isoformat()  # noqa: E731
+    d = TestClient(app).get(f"/api/insights?first={day(90)}&last={day(60)}").json()
+    assert d["records"]["peak_ctl"]["date"] == day(60) and d["records"]["sports"]["run"]["max_tss"][0]["date"] == day(60)
+
+
+def test_forecast_fills_only_weeks_without_a_plan():
+    monday, settings = date(2026, 12, 14), {**SETTINGS, "goal_date": "", "week_hours": 7, "recovery_every": 0}
+    planned = {"2026-12-16": 50.0, "2026-12-31": 80.0}  # diese Woche und übernächste, dazwischen noch nichts
+    days = services._season_tss(settings, planned, monday, "2027-01-04")
+    assert sorted(days) == [f"2026-12-{d}" for d in range(21, 28)] + [f"2027-01-0{d}" for d in range(1, 5)]
+    assert min(days.values()) > 0
+
+
 def test_season_endpoint_runs_to_race_day():
     client = TestClient(app)
     today = date.today()

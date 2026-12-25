@@ -17,7 +17,8 @@ export const preloadLabel = (kj) => (kj ? `nach ${fmtNum(kj).replace(/(\d)(\d{3}
 export function bestsTab(root, ctx) {
   const b = ctx.data.bests, order = ["run", "ride", "swim", "row"].filter((s) => b.ever[s]);
   if (!order.length) {
-    root.innerHTML = `<section class="card full empty-note"><b>Noch keine Bestwerte.</b><p>Sie entstehen aus Schwimm-, Rad-, Lauf- und Rudereinheiten mit gemessener Strecke.</p></section>`;
+    root.innerHTML = `<section class="card full empty-note"><b>Noch keine Bestwerte.</b><p>Sie entstehen aus Schwimm-, Rad-, Lauf- und Rudereinheiten mit gemessener Strecke.</p>
+      <button data-click="btn-import">Aktivitäten öffnen</button></section>`;
     return;
   }
   const weight = state.settings.weight, both = b.preload && ctx.filter.fresh;

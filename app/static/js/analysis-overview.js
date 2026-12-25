@@ -20,8 +20,10 @@ let view = "abschnitt", metric = "seconds", compare = "none", colorBy = "sport";
 export function overviewTab(root, ctx) {
   const { duration, consistency } = ctx.data;
   if (!consistency.sessions && !duration.total.count && !duration.previous.count) {
-    root.innerHTML = `<section class="card full empty-note"><b>In diesem Zeitraum gibt es keine Einheiten.</b>
-      <p>Wähle oben einen längeren Zeitraum oder lade Einheiten unter Mehr → Aktivitäten.</p></section>`;
+    const none = !ctx.data.sports.available.length;
+    root.innerHTML = `<section class="card full empty-note"><b>${none ? "Noch gibt es keine Einheiten." : "In diesem Zeitraum gibt es keine Einheiten."}</b>
+      <p>${none ? "Lade sie von deiner Uhr, als Datei hoch oder trag sie von Hand ein." : "Wähle oben einen längeren Zeitraum oder lade weitere Einheiten."}</p>
+      <button data-click="btn-import" class="${none ? "primary" : ""}">Aktivitäten öffnen</button></section>`;
     return;
   }
   root.innerHTML = `<section class="card full" id="card-volume"></section><section class="card full" id="card-days"></section>${fitnessCard(ctx)}`;

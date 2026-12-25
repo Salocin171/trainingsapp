@@ -24,10 +24,7 @@ export function fitnessCard(ctx) {
     tile("Anstieg pro Woche", f.ramp == null ? null : signed(f.ramp, 1), risk ? `<span class="${risk[1]}">${risk[0]}</span>` : ""),
     ...(next ? [tile(`Form am ${fmtDate(next.date)}`, signed(next.tsb), `${escapeHtml(next.name)}, Fitness ${Math.round(next.ctl)}`)] : []),
   ];
-  const last = f.series.at(-1).date;
-  const note = !running || !ahead ? "" : f.planned_until
-    ? `Gestrichelt: Prognose aus den geplanten Workouts bis ${long(f.planned_until)}${last > f.planned_until ? ", danach aus den Stunden der Saisonplanung" : ""}.`
-    : "Gestrichelt: Prognose aus den Stunden der Saisonplanung.";
+  const note = !running || !ahead ? "" : `Gestrichelt: Prognose ${f.planned_until ? "aus den geplanten Workouts, wo noch nichts geplant ist, " : ""}aus den Stunden der Saisonplanung.`;
   return `<section class="card full" id="card-fitness">
     <div class="card-head"><h2>Fitness-Verlauf</h2></div>
     <div class="tiles">${tiles.join("")}</div>

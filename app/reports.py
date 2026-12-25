@@ -3,8 +3,8 @@
 Alles aus den Zusammenfassungen der Aktivitäten (Dauer, Strecke, TSS, Leistungskurve) – ohne Sekundendaten.
 
 - Fitness-Verlauf (wie das Performance Management Chart von TrainingPeaks): CTL/ATL/TSB über die ganze Historie
-  (load.compute_series), in die Zukunft fortgeschrieben mit dem geschätzten TSS der geplanten Workouts. Tage ohne
-  Workout zählen als Ruhetag – die Prognose zeigt also, was der Plan bewirkt, nicht was die Vorschläge täten.
+  (load.compute_series), in die Zukunft fortgeschrieben mit dem geschätzten TSS der geplanten Workouts. In geplanten
+  Wochen zählen Tage ohne Workout als Ruhetag, wo noch nichts geplant ist, gelten die Soll-Stunden der Saisonplanung.
 - Umfang: Zeit, Strecke, TSS und Anzahl je Sport pro Woche, Monat oder Jahr.
 - Jahresvergleich: Zeit, Strecke und TSS dieses Jahr gegen das Vorjahr bis zum selben Tag.
 - Bestleistungen: längste und weiteste Einheit, höchste TSS je Sport, schnellstes Ø-Tempo über Standardstrecken,
@@ -68,15 +68,15 @@ def fitness_chart(tss: dict[str, float], planned: dict[str, float], races: list[
     """CTL/ATL/TSB von der ersten Einheit bis zum letzten geplanten Workout bzw. Wettkampf (höchstens 1 Jahr voraus).
 
     tss: tatsächlicher TSS je Tag (load.daily_tss), planned: geschätzter TSS geplanter Workouts ab heute,
-    races: [{name, date, priority}] (A/B/C), season: angenommener TSS je Tag nach dem letzten geplanten Workout (sonst
-    Ruhetage). Punkte nach heute haben forecast=True."""
+    races: [{name, date, priority}] (A/B/C), season: angenommener TSS je Tag, für den nichts geplant ist (sonst Ruhetag).
+    Punkte nach heute haben forecast=True."""
     today_iso = today.isoformat()
     limit = (today + timedelta(days=FORECAST_MAX_DAYS)).isoformat()
     days = dict(tss)
     planned = {d: v for d, v in planned.items() if today_iso <= d <= limit and v > 0}
     for d, v in planned.items():
         days[d] = days.get(d, 0.0) + v
-    days.update({d: v for d, v in (season or {}).items() if d > max(planned, default=today_iso)})
+    days.update(season or {})
     future_races = [r["date"] for r in races if today_iso < r["date"] <= limit]
     end = max([today_iso, *planned, *future_races])
     first = min([today_iso, *(d for d in tss if tss[d])]) if tss else today_iso
