@@ -1,6 +1,6 @@
 // Workout-Editor: Vorlage, Schritte, Vorschau, Speichern und an Geräte senden.
 import { $, api, dataChanged, meta, reportSync, state, toast, withBusy } from "./core.js";
-import { escapeHtml, fmtMin, todayIso } from "./format.js";
+import { escapeHtml, fmtMin, fmtNum, todayIso } from "./format.js";
 import { DEFAULT_TARGET, KIND_LABEL, TARGET_SHORT, TARGETS_FOR, TIMER_SPORTS } from "./labels.js";
 import { absoluteRange, convertPct, drawProfile, stepTarget, workoutStats } from "./workout.js";
 import { bindCircuitEditor, finishCircuit, noteOnlyExercises, openCircuitEditor } from "./circuit.js";
@@ -177,7 +177,7 @@ function renderSteps() {
 function updatePreview() {
   drawProfile($("#profile"), current.steps, form.sport.value, form.target.value);
   const st = workoutStats(current);
-  $("#stats").textContent = `Dauer ${fmtMin(st.duration)} · geschätzter TSS ${st.tss} · IF ${st.IF}`;
+  $("#stats").textContent = `Dauer ${fmtMin(st.duration)}, geschätzt ${st.tss} TSS, IF ${fmtNum(st.IF)}`;
 }
 
 // Kraft-Zirkel mit Übungen, die Garmin nicht kennt: vor dem Senden an Garmin fragen

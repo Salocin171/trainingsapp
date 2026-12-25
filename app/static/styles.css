@@ -157,12 +157,15 @@ input, select, textarea {
   font: inherit; color: var(--text); background: var(--bg);
   border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px;
 }
+input:not([type="checkbox"], [type="radio"]), select { min-height: 34px; }  /* Datum, Auswahl und Text nebeneinander gleich hoch */
+input::file-selector-button { font: inherit; font-weight: 560; margin-right: 10px; padding: 4px 11px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); color: var(--text); cursor: pointer; }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 fieldset { border: 1px solid var(--border); border-radius: 10px; margin: 12px 0; padding: 8px 10px; }
 legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .row-between.wrap { flex-wrap: wrap; gap: 4px 10px; }
+dialog .row-between > h2 { margin-bottom: 0; }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .grid > * { min-width: 0; }  /* lange Auswahltexte machen die Spalte nicht breiter als den Dialog */
 .grid .wide { grid-column: 1 / -1; }
@@ -196,12 +199,12 @@ body[data-photo]::before { inset: -90px; opacity: .38; background: var(--photo) 
 @media (prefers-color-scheme: dark) { body::before { opacity: .16; } body[data-photo]::before { opacity: .3; filter: blur(70px) saturate(1.5); } }
 
 /* --- Kopf: Leiste und Saison als Bergkette ---------------------------------------------------------------------------- */
-header { position: relative; flex-shrink: 0; color: #fff; background: var(--night); }
-header::before {  /* links dunkler: dort stehen Name und Überschrift */
+body > header { position: relative; flex-shrink: 0; color: #fff; background: var(--night); }
+body > header::before {  /* links dunkler: dort stehen Name und Überschrift */
   content: ""; position: absolute; inset: 0;
   background: linear-gradient(90deg, rgb(9 24 48 / .55), transparent 46%), var(--sky);
 }
-[data-photo] header::before {
+body[data-photo] > header::before {
   background: linear-gradient(90deg, rgb(7 18 36 / .5), transparent 50%), linear-gradient(180deg, rgb(7 18 36 / .72), rgb(7 18 36 / .1) 60%), var(--photo) center var(--focus) / cover;
 }
 
@@ -267,7 +270,7 @@ body[data-page="analyse"] #btn-sidebar { visibility: hidden; }  /* dort gibt es 
 .backgrounds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .backgrounds label { gap: 6px; font-size: 12.5px; color: var(--text); cursor: pointer; }
 .backgrounds input { position: absolute; opacity: 0; pointer-events: none; }
-.backgrounds .thumb { height: 74px; border-radius: 10px; background: linear-gradient(180deg, #0f3157, #245f92 52%, #7fb6d3) center / cover; }
+.backgrounds .thumb { height: 74px; border-radius: 10px; background: var(--sky) center / cover; }
 .backgrounds input:checked + .thumb { box-shadow: 0 0 0 3px var(--panel), 0 0 0 6px var(--sun); }
 .backgrounds input:focus-visible + .thumb { outline: 2px solid var(--accent); outline-offset: 7px; }
 
@@ -417,6 +420,7 @@ aside p { margin: 6px 0 0; }
 .fc-daygrid-event.activity, .fc-daygrid-event.done { background: color-mix(in srgb, var(--sport, var(--other)) 15%, var(--panel)); box-shadow: none; }
 .fc-daygrid-event.activity:hover, .fc-daygrid-event.done:hover { background: color-mix(in srgb, var(--sport, var(--other)) 24%, var(--panel)); }
 .fc-daygrid-event.suggestion { background: none; box-shadow: none; outline: 1.5px dashed var(--edge); outline-offset: -1.5px; }
+.fc-daygrid-event.unplanned { outline: 1px dashed color-mix(in srgb, var(--sport, var(--other)) 55%, var(--panel)); outline-offset: -1px; }
 .fc-daygrid-event.conflict { box-shadow: inset 0 0 0 2px var(--warn); }
 .fc-event.race { --sport: var(--text); font-weight: 680; }
 .fc-daygrid-event.race { background: var(--night); color: #fff; box-shadow: none; }
@@ -483,8 +487,8 @@ aside p { margin: 6px 0 0; }
 .an-head { display: none; position: relative; z-index: 2; padding: 2px 20px 12px; }
 body[data-page="analyse"] .an-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
 body[data-page="analyse"] #season { display: none; }
-body[data-page="analyse"] header::before { background: linear-gradient(180deg, rgb(9 24 48 / .5), rgb(9 24 48 / .72)), var(--sky); background-size: auto, 100% 250px; }
-body[data-page="analyse"][data-photo] header::before { background: linear-gradient(180deg, rgb(9 24 48 / .62), rgb(9 24 48 / .78)), var(--photo) center var(--focus) / cover; }
+body[data-page="analyse"] > header::before { background: linear-gradient(180deg, rgb(9 24 48 / .5), rgb(9 24 48 / .72)), var(--sky); background-size: auto, 100% 250px; }
+body[data-page="analyse"][data-photo] > header::before { background: linear-gradient(180deg, rgb(9 24 48 / .62), rgb(9 24 48 / .78)), var(--photo) center var(--focus) / cover; }
 .an-tabs { display: flex; gap: 2px; margin-left: -12px; overflow-x: auto; scrollbar-width: none; }
 .an-tabs a { padding: 6px 12px; border-radius: 9px; color: rgb(255 255 255 / .82); text-decoration: none; font-size: 21px; line-height: 1.2; font-weight: 640; font-stretch: 78%; white-space: nowrap; }
 .an-tabs a:hover { color: #fff; }
@@ -660,6 +664,7 @@ button.tips .ico { width: 17px; height: 17px; }
 .race-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .race-table th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 500; padding: 6px; border-bottom: 1px solid var(--border); }
 .race-table td { padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.race-table td:not(:first-child) { white-space: nowrap; padding-right: 14px; }
 .race-table tr.total td { font-weight: 700; border-bottom: 0; }
 .empty-note p { margin: 4px 0 12px; color: var(--muted); max-width: 70ch; }
 .empty-note p:last-child { margin-bottom: 0; }
@@ -829,7 +834,6 @@ a { color: var(--accent); }
 #setup-form .grid > label { min-width: 0; }
 #setup-form .grid input, #setup-form .grid select { width: 100%; min-width: 0; }
 #setup-form code { font-size: 12px; }
-.wide-note { flex-basis: 100%; margin: 4px 0 0; }
 select.mac-calendar { max-width: 14em; }
 
 /* --- Wochenübersicht (unter der Wochenansicht) ------------------------------------------------------------------- */
@@ -909,7 +913,7 @@ dialog.sheet[open] { display: flex; }
   border-right: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 55%, var(--panel));
 }
 .sheet-nav button {
-  position: relative; border: 0; background: none; text-align: left; padding: 7px 26px 7px 12px; border-radius: 8px;
+  position: relative; justify-content: flex-start; border: 0; background: none; padding: 7px 26px 7px 12px; border-radius: 8px;
   color: var(--muted); font-weight: 500;
 }
 .sheet-nav button:hover { color: var(--text); background: var(--bg); }
@@ -925,7 +929,7 @@ dialog.sheet[open] { display: flex; }
 /* Schwellen mit Herkunft darunter („geschätzt – Test empfohlen“): oben ausrichten, sonst springen die Felder */
 .sheet-panels .grid:has(.origin) { align-items: start; }
 label .origin { font-size: 11px; }
-label .origin.warn, #feedback-zones .warn, .ws-tile .warn, .zweek .warn { color: var(--warn); }
+label .origin.warn, #feedback-zones .warn, .ws-tile .warn { color: var(--warn); }
 #feedback-zones .ok { color: var(--done); }
 .sheet-panels .grid input, .sheet-panels .grid select, .sheet-panels textarea { width: 100%; min-width: 0; }
 .sheet-panels > section > label:not(.inline):not(.switch) { margin-bottom: 10px; }
@@ -995,7 +999,7 @@ dialog.onboarding { width: min(960px, 96vw); height: min(660px, 94vh); }
   border-right: 1px solid var(--border); background: color-mix(in srgb, var(--accent) 6%, var(--panel));
 }
 .sheet-brand { display: flex; align-items: center; gap: 9px; margin: 0; font-weight: 650; }
-.sheet-brand img { width: 26px; height: 26px; border-radius: 7px; }
+.sheet-brand img { width: 28px; height: 28px; border-radius: 7px; background: #fff; }
 .sheet-note { margin: auto 0 0; font-size: 12px; color: var(--muted); }
 .steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
 .steps li { counter-increment: step; position: relative; padding: 0 0 20px 38px; line-height: 26px; color: var(--muted); font-weight: 500; }
@@ -1055,8 +1059,14 @@ dialog.onboarding { width: min(960px, 96vw); height: min(660px, 94vh); }
 .autostart { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
 .autostart p { max-width: 72ch; }
 
+.feedback-plan { align-items: flex-end; margin-bottom: 10px; }
+.feedback-plan label { flex: 1; min-width: 200px; }
+
 /* --- Aktivitäten: laden, Datei, von Hand ----------------------------------------------------------------------- */
 #activities-dialog { width: min(720px, 96vw); }
+.tabs { display: inline-flex; gap: 2px; margin: 10px 0 14px; padding: 3px; border-radius: 9px; background: var(--bg); }
+.tabs button { border: 0; background: none; padding: 5px 13px; border-radius: 7px; font-size: 13px; font-weight: 500; }
+.tabs [aria-pressed="true"] { background: var(--panel); font-weight: 600; box-shadow: 0 1px 2px rgb(16 24 40 / .14); }
 #activities-form [data-apanel] { min-height: 250px; }
 #activities-form .grid input, #activities-form .grid select { width: 100%; min-width: 0; }
 .dropzone {
@@ -1223,8 +1233,6 @@ dialog.restore { width: min(540px, 94vw); }
   .help-terms { grid-template-columns: 1fr; gap: 0; }
   .help-terms dd { margin-bottom: 6px; }
 }
-.rec-table td { white-space: nowrap; }
-.rec-table td:last-child { white-space: normal; min-width: 12em; }
 /* --- Kraft-Zirkel im Editor und Übungsauswahl (Garmin-Katalog) ----------------------------------------------- */
 .circuit-box { --sport: var(--strength); }
 .circuit-box legend { color: var(--sport); font-weight: 600; }
@@ -1333,7 +1341,6 @@ dialog.restore { width: min(540px, 94vw); }
 #share-tools button, #share-stats button { border-radius: 99px; padding: 8px 14px 8px 11px; background: none; color: var(--muted); }
 #share-tools [aria-pressed="true"], #share-stats [aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); border-color: var(--accent); color: var(--text); }
 #share-backgrounds .thumb.ohne { background: repeating-conic-gradient(#2c425f 0 25%, #1c2e47 0 50%) 0 0 / 18px 18px; }
-#share-backgrounds .thumb.himmel { background: var(--sky); }
 #share-own { flex-direction: column; align-items: stretch; gap: 6px; padding: 0; border: 0; background: none; font-size: 12.5px; font-weight: 400; text-align: left; }
 #share-own .thumb { display: grid; place-items: center; background: none; border: 1.5px dashed var(--border); }
 #share-own:hover .thumb { border-color: var(--accent); }
@@ -1349,6 +1356,7 @@ dialog.restore { width: min(540px, 94vw); }
 .login p { margin: 0; }
 
 /* --- Fenstergrößen: Kopf, Seiten, Kalender --------------------------------------------------------------------------- */
+@media (max-width: 1300px) { :is(.fc-dayGridMonth-view, .fc-dayGridBlock-view) .ev-time { display: none; } }  /* schmale Spalten: lieber den Namen */
 @media (max-width: 1240px) { .pill-label { display: none; } .pills { gap: 7px; } }
 @media (max-width: 1040px) { .split { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {
@@ -1358,10 +1366,11 @@ dialog.restore { width: min(540px, 94vw); }
   #calendar-area { flex: none; order: -1; overflow: visible; }
   #calendar { overflow: visible; }
   aside { width: 100%; overflow: visible; }
+  #season { height: 206px; }
   .season-head { width: auto; right: 14px; }
   .fc { padding: 12px; }
   #btn-sidebar { display: none !important; }
-  body[data-page="analyse"] header { position: sticky; top: -52px; z-index: 6; }  /* Reiter und Filter bleiben beim Scrollen stehen */
+  body[data-page="analyse"] > header { position: sticky; top: -52px; z-index: 6; }  /* Reiter und Filter bleiben beim Scrollen stehen */
   #page-analyse { overflow: visible; }
   .an-body { grid-template-columns: minmax(0, 1fr); padding: 10px 10px 90px; gap: 10px; }
   .an-body .card { padding: 16px; }
@@ -1393,7 +1402,6 @@ dialog.restore { width: min(540px, 94vw); }
   .topbar .main-nav button.new .ico { width: 26px; height: 26px; }
   .menu .bar-only { display: flex !important; }
   .menu { inset: auto 0 0; width: 100%; border-radius: 20px 20px 0 0; padding: 12px 10px calc(14px + env(safe-area-inset-bottom)); }
-  #season { height: 178px; }
   .season-head { left: 14px; top: 6px; }
   .season-head h1 { font-size: 36px; }
   .save-bar { bottom: calc(74px + env(safe-area-inset-bottom)); }

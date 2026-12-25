@@ -331,7 +331,7 @@ async function saveSettings() {
   refreshStatus();
 }
 
-// --- Verbindungen (Punkte oben rechts) und Leistungswerte von Garmin
+// --- Verbindungen (Punkte im Kopf) und Leistungswerte von Garmin
 
 export async function refreshStatus() {
   const s = state.connected = await api("/api/status");

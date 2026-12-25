@@ -623,7 +623,7 @@ def import_file(filename: str, data: bytes, sport: str = "") -> dict:
     db.upsert_activities([activity])
     if stream:  # Datei wird nicht gespeichert: Verlauf gleich zusammenfassen (eigene Zonen, Abgleich, Drift)
         db.set_cache(f"stream:{activity['id']}", datetime.now().isoformat(timespec="minutes"),
-                     {**zones.stream_stats(stream, activity["sport"]),
+                     {**zones.stream_stats(stream, activity["sport"], db.get_settings()["weight"]),
                       "decoupling": analysis.decoupling(stream, activity["sport"], zones.signal_base("run", db.get_settings())
                                                         if activity["sport"] == "run" else None)})
     return activity

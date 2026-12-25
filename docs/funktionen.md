@@ -2,6 +2,16 @@
 
 Wie die App rechnet und was die einzelnen Teile der Oberfläche tun. Kurzfassung in der [README](../README.md).
 
+## Oberfläche
+
+- **Kopf**: Über dem Kalender steht die Saison als Bergkette ([`season.js`](../app/static/js/season.js), Daten
+  `/api/season`): vorn die Fitness, dahinter die Ermüdung, bis heute aus den Einheiten, danach fortgeschrieben bis zum
+  Wettkampf – erst mit den geplanten Workouts, dann mit den Soll-Stunden der Saisonplanung. Die Sonne steht auf dem
+  heutigen Tag, Fahnen auf den Wettkämpfen, unten die Blöcke. Ohne Wettkampf reicht der Blick 8 Wochen voraus.
+- **Menü Mehr** (oben rechts **…**, auf dem Handy unten): Aktivitäten, Plan importieren, Hintergrund, Einstellungen, Hilfe.
+- **Hintergrund**: der Himmel zur Tageszeit oder eines von fünf Fotos. Urheber und Lizenzen von Fotos, Schrift und
+  Symbolen stehen in [`LIZENZEN.md`](../app/static/LIZENZEN.md).
+
 ## Sportarten und Einrichtung
 
 Beim ersten Start führt die **Einrichtung** in fünf Schritten durch: Sport, Uhr, Werte, Ziel, Zeiten & Autostart.
@@ -77,7 +87,7 @@ Sicherheit der Schätzung: „gut belegt“, wenn mehrere Ergebnisse gut zusamme
 
 ## Aktivitäten ohne Garmin
 
-Knopf **Aktivitäten** oben:
+Menü **Mehr** (…) → **Aktivitäten**:
 
 - **Laden** von Garmin und/oder intervals.icu (2 Wochen, 3 Monate oder 1 Jahr).
 - **Datei hochladen** (FIT, GPX, TCX; mehrere auf einmal, auch per Drag & Drop) – [`app/activity_files.py`](../app/activity_files.py).
@@ -144,8 +154,9 @@ der Navigation zeigt, in welchem Bereich. Wer mit Änderungen schließt (✕, Ab
 - **„Speichern & senden“** überträgt an die angehakten Geräte. Übertragene Workouts werden bei jeder Änderung (auch
   Verschieben per Drag & Drop) aktualisiert und beim Löschen auch dort entfernt.
 - **Beim Öffnen** gleicht die App FTP, LTHR (Rad und Laufen getrennt), Max-Puls und Schwellentempo mit Garmin ab
-  (abschaltbar; der neuere Wert gewinnt, siehe Schwellen) und lädt die Aktivitäten der letzten 14 Tage. Eine *neue* CSS-Messung von Garmin wird übernommen, ein eigener CSS-Wert
-  sonst nicht überschrieben. **„Aktivitäten importieren“** holt 365 Tage plus Trainingsbereitschaft/HRV des Tages.
+  (abschaltbar; der neuere Wert gewinnt, siehe Schwellen) und lädt die Aktivitäten der letzten 14 Tage. Eine *neue*
+  CSS-Messung von Garmin wird übernommen, ein eigener CSS-Wert sonst nicht überschrieben. Weiter zurück geht es unter
+  *Mehr → Aktivitäten* (bis 1 Jahr). Jeder Import lädt auch Körperwerte und Verläufe nach (siehe Analyse).
 
 ## Wochenübersicht (Wochenansicht)
 
@@ -217,7 +228,7 @@ jünger sind als das FIT-Profil der App – ältere Uhren kennen sie evtl. noch 
 
 ## Zirkel-Timer (Kraft/Stabi)
 
-Im Workout **„▶ Zirkel-Timer“** oder oben **„⏱ Timer“** ohne Workout. Belastung und Pause in Sekunden, Runden (max. 60,
+Im Workout **„▶ Zirkel-Timer“** oder oben **Timer** ohne Workout. Belastung und Pause in Sekunden, Runden (max. 60,
 eine Runde = jede Übung einmal), Pause nach jeder Runde, Übungen (eine pro Zeile). Beim Stabi-Workout werden Übungen und
 40/20 aus der Beschreibung übernommen.
 
@@ -241,8 +252,9 @@ und Quellen in [`app/nutrition.py`](../app/nutrition.py).
 
 ## Auswertung
 
-- **Compliance** (wie TrainingPeaks): farbiger Streifen an geplanten Workouts – grün 80–120 % der geplanten Dauer, gelb
-  50–79 % / 121–150 %, orange darüber/darunter, rot = verpasst. Ungeplante Aktivitäten sind gestrichelt.
+- **Compliance** (wie TrainingPeaks): farbiges Zeichen am geplanten Workout – grün 80–120 % der geplanten Dauer, gelb
+  50–79 % / 121–150 %, orange darüber/darunter, rotes Kreuz = verpasst. Erledigtes ist farbig gefüllt, Geplantes weiß mit
+  farbigem Rand, ungeplante Aktivitäten haben einen gestrichelten Rand.
 - **Training erkennen** ([`app/compliance.py`](../app/compliance.py)): Eine importierte Aktivität wird dem Workout
   desselben Tags und Sports zugeordnet, wenn es grob passt: gleicher Name, oder Dauer ungefähr gleich (60–160 %,
   Schwimmen 50–200 %, Stabi/Dehnen 40–200 %) und die Härte stimmt. Geprüft wird zuerst das Ziel des Plans: Watt (beste
@@ -253,7 +265,7 @@ und Quellen in [`app/nutrition.py`](../app/nutrition.py).
   Pulszone, nur gleichmäßige Minuten nach 10 min Einwärmen. Steigt der Puls nur in der zweiten Hälfte, heißt es
   Puls-Drift statt falsche Zone; Wärme, Rolle und Koppellauf werden als Grund genannt. Steht im Aktivitätsdialog unter
   den Zonen (dazu Zonen nach Watt/Tempo und die Puls-Drift), im Kalender-Tooltip, in der Wochenübersicht und unter
-  Analyse → Zonen. Über 6 Wochen: liegt der Puls in lockeren Einheiten (mindestens 4, über 2 Wochen) dauerhaft
+  Analyse → Intensität. Über 6 Wochen: liegt der Puls in lockeren Einheiten (mindestens 4, über 2 Wochen) dauerhaft
   höher oder niedriger, nennt die App, welche Schwelle vermutlich nicht stimmt, mit Zahlen – die nicht gemessene bzw.
   ältere zuerst.
 - **Feedback** ([`app/feedback.py`](../app/feedback.py)): Klick auf eine Aktivität → RPE (0–10), Befinden (1–5), Notiz.
@@ -263,53 +275,107 @@ und Quellen in [`app/nutrition.py`](../app/nutrition.py).
 - **Doppelte Aktivität löschen**: Klick auf eine Aktivität → **Aktivität löschen**, z. B. wenn Zwift dieselbe Einheit
   zusätzlich zur Uhr zu Garmin hochgeladen hat. Sie verschwindet aus Kalender, Belastung und Analysen und kommt beim
   nächsten Import nicht wieder; bei Garmin selbst bleibt sie bestehen.
-- **Analyse** (Knopf oben), Rechnungen in [`app/reports.py`](../app/reports.py) und [`app/analysis.py`](../app/analysis.py):
-  - *Fitness*: Fitness (CTL), Ermüdung (ATL) und Form (TSB) wie im Performance Management Chart von TrainingPeaks, über
-    3 Monate, 6 Monate, 1 Jahr oder die ganze Historie. Ab heute gestrichelt die **Prognose**: der geschätzte TSS der
-    geplanten (noch nicht erledigten) Workouts, bis zum letzten geplanten Workout bzw. zum nächsten Wettkampf
-    (höchstens ein Jahr); Tage ohne Workout zählen als Ruhetag, Vorschläge nicht. Senkrechte Linien markieren A-, B- und
-    C-Wettkämpfe; Kacheln und Tabelle zeigen Fitness und Form am Wettkampftag. Die Form steht in Bereichen nach Joe
-    Friel (`load.FORM_ZONES`), gerechnet in **% der Fitness** (TSB ÷ CTL): über +40 % Übergang, +5 bis +40 % frisch,
-    −10 bis +5 % neutral, −30 bis −10 % produktiv, darunter Risiko. Bei CTL 100 sind das Friels feste TSB-Werte – bis auf
-    die Obergrenze für „frisch“: Der wirksamste Taper (Bosquet et al. 2007) führt rechnerisch zu +27 bis +42 %. Wer
-    weniger oder mehr trainiert, bekommt passende Grenzen (unter CTL 60 gelten die von CTL 60). **Rampe** = Fitness heute
-    minus vor 7 Tagen, bewertet wie in der Seitenleiste (`periodization.RAMP_RISK`).
-    Fadenkreuz mit allen Werten des Tages (auch per Tastatur: Diagramm fokussieren, ← →).
-  - *Umfang*: Zeit, Strecke oder TSS je Sport als gestapelte Balken für die letzten 12 Wochen, 12 Monate oder alle Jahre,
-    darunter als Tabelle. **Jahresvergleich**: kumuliert dieses Jahr gegen das Vorjahr, Tag für Tag, gesamt oder je
-    Sport; die Kacheln vergleichen bis zum selben Kalendertag. Es zählen importierte Aktivitäten und von Hand als
-    erledigt markierte Workouts ohne Aktivität am selben Tag (mit geplanter Dauer).
-  - *Rekorde* (alle Zeit, letzte 365 Tage oder dieses Jahr): höchste Fitness, größte Woche (Stunden und TSS), je Sport
-    längste und weiteste Einheit und höchster TSS, schnellstes Ø-Tempo über Standardstrecken (`reports.BEST_DISTANCES`,
-    z. B. 5 km bis Marathon) und beim Rad die beste Leistung über 5 s bis 60 min. Weil keine Sekundendaten vorliegen,
-    zählen für eine Strecke Einheiten, die 2 % kürzer bis 10 % länger waren, mit dem Ø-Tempo der ganzen Einheit auf die
-    Strecke umgerechnet; Wettkämpfe (Garmin) sind markiert. Je Wert die besten drei.
-  - *Kennzahlen* von Garmin: Trainingsstatus, VO2max, Endurance Score, Hitzeanpassung, Renn-Prognosen,
-    FTP-/VO2max-Verlauf (6 h zwischengespeichert, „↻ Garmin“ lädt neu).
-  - *Leistungskurve* 90 vs. 365 Tage mit FTP-Schätzungen (95 % von 20 min, Critical Power, 60 min).
-  - *Effizienz*: Watt bzw. Tempo bei gleichem Puls (Referenzpuls) lockerer Einheiten mit 28-Tage-Trend. Der Filter
-    nach NP/FTP greift nur mit gemessener FTP (sonst fielen bei einer falschen Standard-FTP alle Fahrten heraus).
-  - *Zonen*: Zeit je Zone pro Woche, Anteil locker nach Puls und nach Watt/Tempo, harte/alle Einheiten (80/20 meint
-    meist den Anteil harter Einheiten, Richtwert etwa 20 %; der Zeitanteil fällt lockerer aus) und wie oft der Puls
-    nicht zu Watt/Tempo passte. Schwimmen wird nach dem Runden-Tempo im Verhältnis zur CSS gerechnet (nur Kraul; andere
-    Schwimmarten und Technik zählen als locker), weil der Puls am Handgelenk unter Wasser ungenau ist. Die übrigen Zonen
-    rechnet die App selbst aus der eigenen LTHR (Zonenmodell): Beim Garmin-Import lädt sie den Verlauf jeder Einheit (bis
-    365 Tage zurück, höchstens 20 s je Import) einmal und merkt sich Sekunden je Pulsschlag, je Watt bzw. Tempo,
-    Minutenmittel, die besten Watt und die Puls-Drift; Dateien (FIT, GPX, TCX) gleich beim Hochladen. Neue Schwellen
-    gelten damit auch rückwirkend; ohne Verlauf bleiben die Zonen der Uhr bzw. von intervals.icu (auf 5 Zonen gebracht).
-  - *TSS erledigter Einheiten*: Wert von Garmin, intervals.icu oder aus der Datei, sonst aus NP (Rad), dem Puls (über
-    die Pulsspalte des Zonenmodells), der Anstrengung oder pauschal (Kraft und Dehnen wie geplant). TSS aus NP und Puls
-    rechnet die App mit der Schwelle vom Tag der Einheit neu, wenn sich Schwellen ändern (`threshold_history`).
-  - *Renntag*: Zielwerte, Zeiten und Verpflegung je Disziplin. Strecken, Rad-IF, Lauf-%, Schwimmzuschlag, Wechselzeiten
-    und Kohlenhydrate sind passend zur Wettkampfart, zu den Schwellen und zum Gewicht vorbelegt (`nutrition.race_preset`),
-    alles ist änderbar und wird gespeichert; nach einem Wechsel der Wettkampfart gelten die neuen Vorgaben. Trinkmenge aus
-    der eigenen Schweißrate (Verlust 1–2 % des Gewichts), sonst grob nach Temperatur. Übrige Annahmen in `RACE_DEFAULTS`
-    ([`app/static/js/raceday.js`](../app/static/js/raceday.js)).
+- **TSS erledigter Einheiten**: Wert von Garmin, intervals.icu oder aus der Datei, sonst aus NP (Rad), dem Puls (über
+  die Pulsspalte des Zonenmodells), der Anstrengung oder pauschal (Kraft und Dehnen wie geplant). TSS aus NP und Puls
+  rechnet die App mit der Schwelle vom Tag der Einheit neu, wenn sich Schwellen ändern (`threshold_history`). Von Hand
+  abgehakte Workouts zählen mit, wenn es am selben Tag keine Aktivität dieser Sportart gibt.
 
-Alle Analysen nutzen die Zusammenfassungen der Aktivitäten (Dauer, Strecke, TSS, Puls, NP, Zonen, Bestleistungen) –
-Sekundendaten werden nicht geladen. Fitness, Umfang und Rekorde funktionieren mit jeder Quelle (Garmin, intervals.icu,
-Datei, von Hand); Kennzahlen, Leistungskurve und Zonen brauchen Garmin-Daten, die Effizienz rechnet mit Puls und
-Leistung bzw. Tempo und wird mit Garmin-Daten am genauesten.
+## Analyse
+
+Ein Filter gilt für alle Reiter: **Zeitraum** (letzte Woche bis letzte 12 Monate, dieses Jahr, ganze Monate oder einzelne
+Tage, höchstens 2 Jahre), **Auflösung** (Tag, Woche, Monat, Quartal; Tage nur bis 100 Tage) und **Sportarten**. Wer ihn
+speichert, sieht ihn beim nächsten Öffnen wieder (`analysis_filter`). *Vorperiode* heißt überall: gleich viele Tage
+direkt davor. Rechnungen in [`app/insights.py`](../app/insights.py), dazu [`app/reports.py`](../app/reports.py)
+(Fitness, Rekorde) und [`app/analysis.py`](../app/analysis.py) (Effizienz, Leistungskurve).
+
+### Übersicht
+
+- **Umfang**: Dauer, Strecke oder TSS je Abschnitt als Balken nach Sportart oder **kumulativ** Tag für Tag, dazu Summe,
+  Durchschnitt (angebrochene Wochen zählen anteilig) und Anteil je Sportart. Vergleichen lässt sich mit der Vorperiode
+  oder, kumulativ, mit den beiden Vorjahren (dieselben Kalendertage). Es zählen Aktivitäten und von Hand als erledigt
+  markierte Workouts ohne Aktivität am selben Tag (mit geplanter Dauer).
+- **Trainingstage**: ein Jahr mit einem Feld je Tag, gefärbt nach Sportart oder Dauer, dazu aktive Tage, Trainingstage
+  pro Woche, längste Pause (Tage ohne Einheit) und längste Serie (Kalenderwochen in Folge mit mindestens einer Einheit),
+  je für das Jahr und den Zeitraum. Vor der allerersten Einheit zählt nichts als Pause. Klick auf einen Tag öffnet ihn im
+  Kalender.
+- **Fitness-Verlauf**: Fitness (CTL), Ermüdung (ATL) und Form (TSB) wie im Performance Management Chart von
+  TrainingPeaks. Ab heute gestrichelt die **Prognose** (höchstens ein Jahr): bis zum letzten geplanten Workout der
+  geschätzte TSS der noch nicht erledigten Workouts, Tage ohne Workout als Ruhetag; danach bis zum letzten Wettkampf die
+  Soll-Stunden der Saisonplanung (`periodization.TSS_PER_HOUR`). Vorschläge zählen nicht. Senkrechte Linien markieren A-,
+  B- und C-Wettkämpfe, Kachel und Tabelle zeigen Fitness und Form am Wettkampftag. Die Form steht in Bereichen nach Joe
+  Friel (`load.FORM_ZONES`), gerechnet in **% der Fitness** (TSB ÷ CTL): über +40 % Übergang, +5 bis +40 % frisch,
+  −10 bis +5 % neutral, −30 bis −10 % produktiv, darunter Risiko. Bei CTL 100 sind das Friels feste TSB-Werte – bis auf
+  die Obergrenze für „frisch“: Der wirksamste Taper (Bosquet et al. 2007) führt rechnerisch zu +27 bis +42 %. Wer
+  weniger oder mehr trainiert, bekommt passende Grenzen (unter CTL 60 gelten die von CTL 60). **Anstieg pro Woche** =
+  Fitness heute minus vor 7 Tagen, bewertet wie in der Seitenleiste (`periodization.RAMP_RISK`).
+- **Als Bild teilen** ([`share.js`](../app/static/js/share.js)): Umfang oder Trainingstage als Hochformat (1080 × 1920)
+  mit Himmel, Foto, eigenem Foto oder durchsichtig als Sticker. Zahlen lassen sich einzeln abschalten, der Inhalt
+  verschieben und vergrößern. Das Bild entsteht im Browser, auch ein eigenes Foto verlässt ihn nicht.
+
+### Leistung
+
+Für Laufen, Rad und Rudern aus den Verläufen der Einheiten:
+
+- **Schwellenpace bzw. Schwellenleistung**: Jede Einheit mit mindestens 5 gleichmäßigen Minuten (nach 10 min Einwärmen,
+  Puls ab Zone 2) ergibt über das Zonenmodell die Schwelle, zu der Tempo bzw. Watt und Puls zusammenpassen. Je näher der
+  Puls an der LTHR lag, desto mehr zählt sie; ältere Einheiten verlieren alle 3 Wochen die Hälfte ihres Gewichts, Hitze,
+  Rolle und Koppellauf zählen zu einem Viertel. Nötig sind 3 Einheiten in 9 Wochen. Das Band zeigt, wo die Schwelle mit
+  etwa 80 % Wahrscheinlichkeit liegt. Wie die Unsicherheit mit dem Abstand zur LTHR wächst, ist eine eigene Festlegung
+  der App (`insights.SESSION_SIGMA`), keine veröffentlichte Formel. Die Einstellungen ändert die Schätzung nicht; Tipps
+  sagen, was sie genauer macht und ob die eingestellte Schwelle noch passt.
+- **Prognostizierte Zeiten** (5 km bis Marathon) aus der geschätzten Schwelle nach Daniels.
+- **Pace und Puls** bzw. **Leistung und Puls**: Ø Puls je Tempo- bzw. Wattbereich, gegen die Vorperiode.
+- **Effizienz**: Watt bzw. Tempo bei gleichem Puls (Referenzpuls) lockerer Einheiten mit 28-Tage-Trend. Der Filter
+  nach NP/FTP greift nur mit gemessener FTP (sonst fielen bei einer falschen Standard-FTP alle Fahrten heraus).
+- **Kennzahlen** von Garmin: Trainingsstatus, VO2max, Endurance Score, Hitzeanpassung, Renn-Prognosen und FTP-Verlauf
+  (6 h zwischengespeichert).
+
+### Intensität
+
+- **Verteilung**: Zeit locker (Zone 1 und 2), mittel (Zone 3) und hart (Zone 4 und 5) nach Puls, Leistung oder Pace, in
+  Prozent oder Stunden, gesamt und je Sportart. Daraus die Art (`insights.distribution`): *hochintensiv*, wenn hart den
+  größten Teil ausmacht; *schwellenlastig* ab 35 % mittel; *grundlagenbetont* ab 90 % locker; *polarisiert* bei einem
+  Polarisierungs-Index über 2 (Treff et al. 2019); sonst *pyramidal*. Die 35 und 90 % sind eigene Grenzen der App.
+- **Harte Einheiten**: Anteil an allen Einheiten (80/20 meint meist diesen Anteil, Richtwert etwa 20 %; der Zeitanteil
+  fällt lockerer aus) und wie oft der Puls nicht zu Watt/Tempo passte.
+- **Zonen**: Schwimmen wird nach dem Runden-Tempo im Verhältnis zur CSS gerechnet (nur Kraul; andere Schwimmarten und
+  Technik zählen als locker), weil der Puls am Handgelenk unter Wasser ungenau ist. Die übrigen Zonen rechnet die App
+  selbst aus der eigenen LTHR (Zonenmodell). Neue Schwellen gelten damit auch rückwirkend; ohne Verlauf bleiben die Zonen
+  der Uhr bzw. von intervals.icu (auf 5 Zonen gebracht).
+
+### Bestwerte
+
+- **Schnellste Zeiten** über Standardstrecken (`zones.BEST_DISTANCES`, z. B. 5 km bis Marathon) und beim Rad die **beste
+  Leistung** über 5 s bis 60 min, im Zeitraum und jemals. Mit Verlauf ist das die schnellste echte Teilstrecke, Pausen
+  zählen mit. Ohne Verlauf (und beim Schwimmen) steht ≈ davor: Dann zählen Einheiten, die 2 % kürzer bis 10 % länger
+  waren, mit ihrem Ø-Tempo auf die Strecke umgerechnet.
+- **Vorbelastung**: Der Bestwert beginnt erst, wenn 100 bis 2000 kJ geleistet sind, und zeigt so, was nach Stunden noch
+  geht. Die Arbeit kommt aus den Watt, beim Laufen ohne Leistungsmesser aus Gewicht und Strecke (1 kJ je kg und km).
+- **Leistungskurve** 90 gegen 365 Tage mit FTP-Schätzungen (95 % von 20 min, Critical Power, 60 min).
+- **Rekorde** im Zeitraum: höchste Fitness, größte Woche (Stunden und TSS), je Sportart längste und weiteste Einheit und
+  höchster TSS.
+
+### Körper
+
+Gewicht, Ruhepuls, HRV, Schlaf und Trainingsbereitschaft als Durchschnitt gegen die Vorperiode und im Verlauf; *Anpassen*
+blendet Werte aus. Garmin bzw. intervals.icu liefern sie bei jedem Import: die letzten Tage neu, ältere Stück für Stück
+zurück bis zu einem Jahr (höchstens 10 s je Import).
+
+### Renntag
+
+Nur beim Schwerpunkt Triathlon: Zielwerte, Zeiten und Verpflegung je Disziplin. Strecken, Rad-IF, Lauf-%,
+Schwimmzuschlag, Wechselzeiten und Kohlenhydrate sind passend zur Wettkampfart, zu den Schwellen und zum Gewicht vorbelegt
+(`nutrition.race_preset`), alles ist änderbar und wird gespeichert; nach einem Wechsel der Wettkampfart gelten die neuen
+Vorgaben. Trinkmenge aus der eigenen Schweißrate (Verlust 1–2 % des Gewichts), sonst grob nach Temperatur. Übrige Annahmen
+in `RACE_DEFAULTS` ([`app/static/js/raceday.js`](../app/static/js/raceday.js)).
+
+### Welche Daten nötig sind
+
+Umfang, Trainingstage, Fitness und Rekorde funktionieren mit jeder Quelle (Garmin, intervals.icu, Datei, von Hand). Für
+Leistung, Zonen aus der eigenen LTHR, echte Teilstrecken und Vorbelastung braucht die App den **Verlauf** der Einheit:
+Beim Garmin-Import lädt sie ihn für jede Einheit einmal (bis 365 Tage zurück, höchstens 20 s je Import, neueste zuerst),
+bei Dateien (FIT, GPX, TCX) gleich beim Hochladen. Gespeichert wird nur eine Zusammenfassung: Sekunden je Pulsschlag, Watt
+bzw. Tempo, Minutenmittel, Bestwerte und Puls-Drift. Von intervals.icu kommen keine Verläufe.
 
 ## Datensicherung und Datenschutz
 
@@ -329,7 +395,8 @@ Leistung bzw. Tempo und wird mit Garmin-Daten am genauesten.
   Update-Prüfung bei GitHub (`git fetch`, ohne Trainingsdaten).
   Anders bei der Online-Version mit Konten: dort liegen die Daten auf dem Server, siehe [online.md](online.md).
 
-Die **Hilfe** (Knopf **?** oben rechts) erklärt die ersten Schritte und die Begriffe TSS, CTL, ATL, TSB und Schwellen.
+Die **Hilfe** (*Mehr → Hilfe und erste Schritte*) erklärt die ersten Schritte und die Begriffe TSS, CTL, ATL, TSB und
+Schwellen.
 
 ## Saisonplanung und Wettkämpfe
 

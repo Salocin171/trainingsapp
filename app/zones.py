@@ -1174,7 +1174,7 @@ def zone_agreement(sport: str, minutes: list, s: dict, context: dict | None = No
         text = (f"Passt am Anfang, später Puls-Drift (+{second - first:.0f} % LTHR in der zweiten Hälfte) – Ermüdung, "
                 "Wärme oder zu wenig getrunken, keine falsche Zone.")
     elif fits:
-        text = f"Puls passt zu {signal_word.split()[1]} (Zone {measured}, erwartet {expected})."
+        text = f"Puls passt zu {signal_word.split()[1]}" + (f" (Zone {measured})." if measured == expected else ".")
     else:
         direction = "höher" if mean > 0 else "niedriger"
         zone = f"Zone {measured} statt {expected}, " if measured != expected else ""

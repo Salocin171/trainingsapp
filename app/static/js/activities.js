@@ -19,7 +19,7 @@ export async function importActivities(days) {
 
 function showTab(name) {
   aform.querySelectorAll("[data-apanel]").forEach((p) => (p.hidden = p.dataset.apanel !== name));
-  aform.querySelectorAll("[data-atab]").forEach((b) => b.classList.toggle("active", b.dataset.atab === name));
+  aform.querySelectorAll("[data-atab]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.atab === name));
 }
 
 export function openActivities() {

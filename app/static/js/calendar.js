@@ -142,7 +142,7 @@ function paintDay(el, showTag) {
     }
     const t = weekTag(w);
     const list = el.classList.contains("fc-list-day");  // in der Liste ist Platz für den vollen Text
-    tag.textContent = list ? t.long : t.short;
+    tag.textContent = list ? t.long : innerWidth > 1300 ? t.short : t.short.split(",")[0];  // schmale Spalten: nur „Block 2“
     tag.title = t.long;
   } else tag?.remove();
 }

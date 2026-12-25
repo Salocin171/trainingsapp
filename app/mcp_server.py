@@ -218,9 +218,10 @@ def get_analysis(section: str = "all") -> dict:
     Renn-Prognosen, FTP-Verlauf), 'power' (Leistungskurve + FTP-Schätzungen), 'efficiency' (Leistung bzw. Tempo bei
     Referenzpuls, Rad/Laufen mit Trend, letzte 10 Werte), 'zones' (pro Woche Zeit je Zone – Schwimmen nach Tempo –
     sowie 'hard' von 'sessions' Einheiten; 80/20 meint den Anteil harter Einheiten),
-    'fitness' (CTL/ATL/TSB heute, Rampe, Höchstwert, Prognose aus geplanten Workouts für jeden Wettkampf, Wochenwerte
-    der letzten 26 Wochen und der Prognose), 'volume' (Stunden/km/TSS je Sport für 12 Wochen, 12 Monate, alle Jahre;
-    dieses Jahr gegen das Vorjahr zum selben Datum), 'records' (Bestleistungen aller Zeit je Sport) oder 'all'."""
+    'fitness' (CTL/ATL/TSB heute, Rampe, Höchstwert, Prognose für jeden Wettkampf – bis planned_until aus den geplanten
+    Workouts, danach aus den Soll-Stunden der Saisonplanung –, Wochenwerte der letzten 26 Wochen und der Prognose),
+    'volume' (Stunden/km/TSS je Sport für 12 Wochen, 12 Monate, alle Jahre; dieses Jahr gegen das Vorjahr zum selben
+    Datum), 'records' (Bestleistungen aller Zeit je Sport) oder 'all'."""
     d = _api("GET", "/api/analysis")
     out = {
         "metrics": d.get("garmin"),

@@ -7,7 +7,7 @@ import { openSheet } from "./sheet.js";
 
 const clock = (sec) => fmtMin(sec).replace(/ h$/, "");
 const VALUES = {
-  weight: ["Gewicht", (v) => fmtNum(v), "kg"], resting_hr: ["Ruhepuls", (v) => fmtNum(Math.round(v)), "bpm"], hrv: ["HRV", (v) => fmtNum(Math.round(v)), "ms"],
+  weight: ["Gewicht", (v) => fmtNum(Math.round(v * 10) / 10), "kg"], resting_hr: ["Ruhepuls", (v) => fmtNum(Math.round(v)), "bpm"], hrv: ["HRV", (v) => fmtNum(Math.round(v)), "ms"],
   sleep: ["Schlaf", clock, "h"], readiness: ["Trainingsbereitschaft", (v) => fmtNum(Math.round(v)), "Punkte"],
 };
 

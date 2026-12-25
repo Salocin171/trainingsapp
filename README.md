@@ -78,8 +78,8 @@ Für mehrere Nutzer mit Konten auf einem eigenen Server: [`docs/online.md`](docs
 Einmal übertragene Workouts werden bei jeder Änderung aktualisiert und beim Löschen auch dort entfernt.
 
 **Aktivitäten** (erledigte Einheiten) holt die App von Garmin oder intervals.icu – dort lassen sich **Polar, Suunto,
-Coros und Wahoo** verbinden. Ohne diese Wege: oben *Aktivitäten → Datei hochladen* (FIT, GPX, TCX) oder *Von Hand
-eintragen*.
+Coros und Wahoo** verbinden. Ohne diese Wege: Menü *Mehr (…) → Aktivitäten → Datei hochladen* (FIT, GPX, TCX) oder
+*Von Hand eintragen*.
 
 ## Was die App kann
 
@@ -104,10 +104,16 @@ eintragen*.
   in die Vorschläge ein.
 - **Abschnitte** jeder Einheit: Zwischenzeiten, Pace/Watt und Puls je Intervall, verglichen mit dem Ziel aus dem Plan.
 - **Ernährung** vor, während und nach jeder Einheit.
-- **Analyse**: Fitness-Verlauf (CTL/ATL/TSB) über die ganze Historie mit Prognose aus den geplanten Workouts und Form am
-  Wettkampftag; Umfang je Woche, Monat und Jahr mit Vergleich zum Vorjahr; Rekorde je Sport; dazu Garmin-Kennzahlen,
-  Leistungskurve, Effizienz, Pulszonen und Renntag-Planung.
-- **Datensicherung** zum Herunterladen und Wiederherstellen; **Hilfe** mit ersten Schritten und Begriffen (Knopf **?**).
+- **Saison auf einen Blick**: Fitness und Ermüdung als Bergkette bis zum Wettkampf, dahinter der Himmel zur Tageszeit oder
+  ein Foto.
+- **Analyse** mit einem Filter für Zeitraum, Auflösung und Sportarten:
+  - *Übersicht*: Umfang gegen Vorperiode und Vorjahre, Trainingstage des Jahres, Fitness-Verlauf (CTL/ATL/TSB) mit
+    Prognose bis zum Wettkampf; Umfang und Trainingstage auch **als Bild zum Teilen**.
+  - *Leistung*: geschätzte Schwelle mit Bandbreite, Prognosezeiten, Puls bei gleichem Tempo, Effizienz, Garmin-Kennzahlen.
+  - *Intensität*: Verteilung locker/mittel/hart nach Puls, Leistung oder Pace.
+  - *Bestwerte*: schnellste Teilstrecken und beste Leistung, auch nach Vorbelastung; Leistungskurve und Rekorde.
+  - *Körper*: Gewicht, Ruhepuls, HRV und Schlaf. *Renntag*: Zielwerte, Zeiten und Verpflegung.
+- **Datensicherung** zum Herunterladen und Wiederherstellen; **Hilfe** mit ersten Schritten und Begriffen (Menü *Mehr*).
 - **Plan-Import** als JSON, auch von einer beliebigen KI („KI-Auftrag kopieren“).
 
 Details, Regeln und Formeln: [docs/funktionen.md](docs/funktionen.md) · Plan-Format: [docs/plan-format.md](docs/plan-format.md)
@@ -164,13 +170,13 @@ app/
   sync/             Garmin, intervals.icu, Zwift, Kalender-App – je push() / remove()
   …                 Fachlogik als reine Funktionen ohne Datenbank:
                     workouts, templates, load, periodization, recommend, compliance, feedback,
-                    volume, nutrition, analysis, reports (Langzeit-Analyse), races, conflicts, plan_import,
+                    volume, nutrition, insights (Analyse-Seite), analysis, reports, races, conflicts, plan_import,
                     plan_prompt, availability, activity_files (FIT/GPX/TCX und von Hand),
                     exercises (Garmin-Übungskatalog), library (Kopieren und eigene Bibliothek), zones (Zonenrechner)
   backup.py         Datensicherung: alle Tabellen als JSON, prüfen, wiederherstellen
   mcp_server.py     MCP-Server für Claude (nutzt die HTTP-API)
   static/
-    index.html, styles.css
+    index.html, styles.css, icons.svg (alle Symbole), fonts/, bg/ (Hintergründe), LIZENZEN.md
     js/             Oberfläche als ES-Module, ein Modul je Bereich (main.js startet alles)
 scripts/            Mac: ensure_venv.sh · Windows: launcher.py (Start, Update, Autostart) und find_python.bat
 tests/              pytest, eine Datei je Bereich; jeder Test bekommt eine eigene leere Datenbank

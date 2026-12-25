@@ -34,13 +34,13 @@ export function openFeedback(a, plan, dayWorkouts = []) {
   const facts = [
     [SPORT_LABEL[a.sport] || a.sport, a.date.split("-").reverse().join(".")],
     ["Dauer", fmtMin(a.duration)],
-    a.distance ? ["Distanz", `${(a.distance / 1000).toFixed(a.sport === "swim" ? 2 : 1)} km`] : null,
+    a.distance ? ["Distanz", `${fmtNum((a.distance / 1000).toFixed(a.sport === "swim" ? 2 : 1))} km`] : null,
     ["TSS", Math.round(a.tss)],
     m.avg_hr ? ["Ø Puls", `${Math.round(m.avg_hr)} bpm`] : null,
     m.np ? ["NP", `${Math.round(m.np)} W`] : null,
-    ef ? ["EF", ef.toFixed(2)] : null,
+    ef ? ["EF", fmtNum(ef.toFixed(2))] : null,
   ].filter(Boolean);
-  $("#feedback-title").textContent = a.name;
+  $("#feedback-title").textContent = plan?.name || a.name;
   $("#feedback-facts").innerHTML = facts.map(([k, v]) => `<div><span class="label">${escapeHtml(k)}</span><b>${escapeHtml(v)}</b></div>`).join("");
   // Pulszonen (eigene, sonst die der Uhr), darunter Zonen nach Watt/Tempo und der Abgleich – Schwimmen nach Tempo
   const source = { own: "Pulszonen (deine Schwellen)", device: "Pulszonen der Uhr bzw. von intervals.icu", pace: "Zonen nach Tempo (CSS)" };
