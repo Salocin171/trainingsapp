@@ -88,13 +88,9 @@ def test_year_compare_same_day_last_year():
     items = reports.done_items([act("2025-01-10", "run", 3600, 10000), act("2025-12-20", "run", 3600, 12000),
                                 act("2026-01-05", "run", 1800, 6000), act("2026-02-01", "ride", 3600, 30000)], [])
     cmp_ = reports.year_compare(items, date(2026, 12, 4))
-    assert cmp_["years"] == [2025, 2026] and cmp_["sports"] == ["ride", "run"]
+    assert cmp_["years"] == [2025, 2026] and list(cmp_["to_date"]) == ["all", "ride", "run"]
     assert cmp_["to_date"]["all"]["seconds"] == [3600, 5400]          # Vorjahr nur bis 4.12.
     assert cmp_["to_date"]["run"]["meters"] == [10000, 6000]
-    assert cmp_["full_last_year"]["run"]["meters"] == 22000
-    last, this = cmp_["cumulative"]["all"]["seconds"]
-    assert len(last) == 365 and len(this) == date(2026, 12, 4).timetuple().tm_yday
-    assert last[-1] == 7200 and this[-1] == 5400
 
 
 def test_year_compare_leap_day():

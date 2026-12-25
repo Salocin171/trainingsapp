@@ -144,6 +144,21 @@ def import_profile(settings: dict | None = None) -> dict:
     return parse_profile(r.json())
 
 
+def parse_body(rows: list[dict]) -> dict[str, dict]:
+    """Wellness-Einträge → {Tag: {"weight" (kg), "resting_hr", "hrv" (ms), "sleep" (Sekunden), "readiness"}}."""
+    keys = {"weight": "weight", "restingHR": "resting_hr", "hrv": "hrv", "sleepSecs": "sleep", "readiness": "readiness"}
+    days = {row["id"]: {ours: row[theirs] for theirs, ours in keys.items() if row.get(theirs)} for row in rows if row.get("id")}
+    return {day: values for day, values in days.items() if values}
+
+
+def import_body(settings: dict, start: date, end: date) -> dict[str, dict]:
+    client, athlete = _http(settings)
+    with client as h:
+        r = h.get(f"/athlete/{athlete}/wellness", params={"oldest": start.isoformat(), "newest": end.isoformat()})
+        r.raise_for_status()
+    return parse_body(r.json())
+
+
 def import_activities(settings: dict, days: int = 120) -> list[dict]:
     """Einheiten, die über Strava zu intervals.icu kamen, darf die API nicht weitergeben: Sie liefert nur Kennung und
     Startzeit ("_note"). Solche Einträge kommen als {"withheld": True, "start_time"} zurück, damit die App es sagen kann."""

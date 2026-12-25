@@ -59,6 +59,8 @@ DEFAULT_SETTINGS = {
     "availability": "",          # eigene Angaben, wann trainiert werden kann (wird im KI-Auftrag mitgeschickt)
     "race_plan": {},             # Eingaben der Renntag-Planung (Analyse → Renntag)
     "zone_inputs": {},           # Eingaben des Zonenrechners (Wettkampf- und Testergebnisse je Sport)
+    "analysis_filter": {},       # gespeicherter Filter der Analyse (Zeitraum, Auflösung, Sportarten)
+    "background": "",            # Hintergrund oben: "" = Himmel nach Tageszeit, sonst ein Foto aus static/bg
     # Wochenmuster: Einheiten je Wochentag (leere Liste = Ruhetag).
     # type: recovery | easy | hard | long; sport: swim | ride | run | strength | mobility
     "week_pattern": {
@@ -482,15 +484,24 @@ def save_feedback(activity_id: str, data: dict) -> None:
             c.execute("DELETE FROM feedback WHERE activity_id = ?", (activity_id,))
 
 
-def upsert_wellness(date: str, data: dict) -> None:
+def upsert_wellness(days: dict[str, dict]) -> None:
+    """{Tag: {Wert: …}} ergänzen. Was die Quelle nicht (mehr) liefert, bleibt stehen."""
     with connect() as c:
-        c.execute("REPLACE INTO wellness(date, data) VALUES (?, ?)", (date, json.dumps(data)))
+        for day, data in days.items():
+            row = c.execute("SELECT data FROM wellness WHERE date = ?", (day,)).fetchone()
+            merged = {**(json.loads(row["data"]) if row else {}), **{k: v for k, v in data.items() if v is not None}}
+            c.execute("REPLACE INTO wellness(date, data) VALUES (?, ?)", (day, json.dumps(merged)))
 
 
 def get_wellness(date: str) -> dict:
     with connect() as c:
         row = c.execute("SELECT data FROM wellness WHERE date = ?", (date,)).fetchone()
     return json.loads(row["data"]) if row else {}
+
+
+def list_wellness() -> dict[str, dict]:
+    with connect() as c:
+        return {r["date"]: json.loads(r["data"]) for r in c.execute("SELECT date, data FROM wellness")}
 
 
 # --- Ziele -----------------------------------------------------------------

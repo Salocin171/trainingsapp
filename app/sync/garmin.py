@@ -354,7 +354,8 @@ def parse_laps(raw: dict, sport: str) -> list[dict]:
 
 def parse_stream(raw: dict) -> dict | None:
     """Verlauf aus get_activity_details → {"t": [s], "hr": [...], "power": [...], "cadence": [...], "distance": [m],
-    "speed"/"gap": [m/s]} (gap = steigungsbereinigt, nur Laufen). t = Timer-Zeit in Sekunden (ohne Pausen), passend zu den Schrittdauern eines Workouts."""
+    "speed"/"gap": [m/s]} (gap = steigungsbereinigt, nur Laufen). t = Timer-Zeit in Sekunden (ohne Pausen), passend zu den
+    Schrittdauern eines Workouts; "elapsed" = Uhrzeit seit dem Start samt Pausen (für Bestzeiten)."""
     index = {m["key"]: m["metricsIndex"] for m in raw.get("metricDescriptors") or []}
     rows = [r["metrics"] for r in raw.get("activityDetailMetrics") or []]
     if not rows or "sumDuration" not in index and "directTimestamp" not in index:
@@ -363,6 +364,8 @@ def parse_stream(raw: dict) -> dict | None:
     time = [r[index["sumDuration"]] if "sumDuration" in index else (r[index["directTimestamp"]] - t0) / 1000 for r in rows]
     cadence_key = next((k for k in ("directBikeCadence", "directRunCadence", "directDoubleCadence") if k in index), None)
     stream = {"t": [round(x or 0, 1) for x in time]}
+    if "directTimestamp" in index and t0:
+        stream["elapsed"] = [round(((r[index["directTimestamp"]] or t0) - t0) / 1000, 1) for r in rows]
     for name, key in (("hr", "directHeartRate"), ("power", "directPower"), ("cadence", cadence_key),
                       ("distance", "sumDistance"), ("speed", "directSpeed"), ("gap", "directGradeAdjustedSpeed")):
         if key in index:
@@ -449,6 +452,44 @@ def import_wellness(day: str) -> dict:
     except Exception:
         pass
     return out
+
+
+def parse_body(rhr, sleep, hrv, weight) -> dict[str, dict]:
+    """Antworten der Tagesreihen → {Tag: {"resting_hr", "sleep" (Sekunden), "hrv" (ms, letzte Nacht), "weight" (kg)}}."""
+    days: dict[str, dict] = {}
+
+    def add(day, key, value) -> None:
+        if day and value:
+            days.setdefault(str(day)[:10], {})[key] = value
+
+    for row in rhr or []:
+        add(row.get("calendarDate"), "resting_hr", row.get("value"))
+    for row in sleep or []:
+        values = {**row, **(row.get("values") or {})}
+        add(row.get("calendarDate"), "sleep", values.get("totalSleepTimeInSeconds") or values.get("sleepTimeSeconds"))
+    for row in hrv or []:
+        add(row.get("calendarDate"), "hrv", row.get("lastNightAvg"))
+    for summary in (weight or {}).get("dailyWeightSummaries") or []:
+        latest = summary.get("latestWeight") or next(iter(summary.get("allWeightMetrics") or []), {})
+        grams = latest.get("weight")
+        add(summary.get("summaryDate") or latest.get("calendarDate"), "weight", grams and round(grams / 1000, 1))
+    return days
+
+
+def import_body(settings: dict, start: date, end: date) -> dict[str, dict]:
+    """Ruhepuls, Schlaf, HRV und Gewicht je Tag. Was die Uhr nicht misst, fehlt; ohne jede Antwort ist die Verbindung weg."""
+    g, first, last = client(), start.isoformat(), end.isoformat()
+    answers, errors = [], []
+    for fetch in (lambda: g.get_rhr_daily(first, last), lambda: g.get_sleep_daily(first, last),
+                  lambda: (g.get_hrv_data_range(first, last) or {}).get("hrvSummaries"), lambda: g.get_weigh_ins(first, last)):
+        try:
+            answers.append(fetch())
+        except Exception as e:  # noqa: BLE001 – z. B. keine Waage
+            answers.append(None)
+            errors.append(e)
+    if len(errors) == len(answers):
+        raise errors[0]
+    return parse_body(*answers)
 
 
 # --- Kennzahlen, die Garmin selbst berechnet -------------------------------

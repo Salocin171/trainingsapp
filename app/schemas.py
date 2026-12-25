@@ -332,6 +332,8 @@ class SettingsIn(BaseModel):
     availability: str = None
     race_plan: dict = None
     zone_inputs: dict = None
+    analysis_filter: dict = None
+    background: Literal["", "bergsee", "bergketten", "winterstrasse", "kueste", "abendsonne"] = None
     week_pattern: dict[Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"], list[PatternSlot]] = None
 
     @field_validator("goal_date", "cycle_start")

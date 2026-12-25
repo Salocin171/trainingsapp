@@ -6,7 +6,7 @@ Alles aus den Zusammenfassungen der Aktivitäten (Dauer, Strecke, TSS, Leistungs
   (load.compute_series), in die Zukunft fortgeschrieben mit dem geschätzten TSS der geplanten Workouts. Tage ohne
   Workout zählen als Ruhetag – die Prognose zeigt also, was der Plan bewirkt, nicht was die Vorschläge täten.
 - Umfang: Zeit, Strecke, TSS und Anzahl je Sport pro Woche, Monat oder Jahr.
-- Jahresvergleich: kumulierte Zeit, Strecke und TSS dieses Jahr gegen das Vorjahr, Tag für Tag.
+- Jahresvergleich: Zeit, Strecke und TSS dieses Jahr gegen das Vorjahr bis zum selben Tag.
 - Bestleistungen: längste und weiteste Einheit, höchste TSS je Sport, schnellstes Ø-Tempo über Standardstrecken,
   beste Leistung je Dauer (Rad, aus der Leistungskurve), größte Woche, höchste Fitness.
 """
@@ -17,25 +17,18 @@ from . import periodization
 from .load import FORM_MIN_CTL, FORM_ZONES, compute_series, form_label, form_pct
 from .templates import ENDURANCE_SPORTS
 from .workouts import estimate_tss, total_duration
+from .zones import BEST_DISTANCES, POWER_DURATIONS
 
 FORECAST_MAX_DAYS = 365   # so weit reicht die Prognose höchstens (geplante Workouts, Wettkämpfe)
 RAMP_DAYS = 7             # Rampe = CTL heute − CTL vor 7 Tagen
 
 MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
 
-# Standardstrecken für „schnellstes Ø-Tempo“ (Meter). Gezählt wird eine Einheit, deren Strecke höchstens
+# Schnellstes Ø-Tempo über Standardstrecken (zones.BEST_DISTANCES): Gezählt wird eine Einheit, deren Strecke höchstens
 # DISTANCE_TOLERANCE darüber liegt (und höchstens 2 % darunter – GPS-Ungenauigkeit); die Zeit wird mit dem Ø-Tempo
-# der ganzen Einheit auf die Standardstrecke umgerechnet. Ohne Sekundendaten gibt es keine echten Teilstrecken.
-BEST_DISTANCES = {
-    "run": [(5000, "5 km"), (10000, "10 km"), (21097, "Halbmarathon"), (42195, "Marathon")],
-    "ride": [(20000, "20 km"), (40000, "40 km"), (90000, "90 km"), (180000, "180 km")],
-    "swim": [(400, "400 m"), (1500, "1500 m"), (1900, "1,9 km"), (3800, "3,8 km")],
-    "row": [(2000, "2000 m"), (5000, "5000 m"), (10000, "10 km"), (21097, "Halbmarathon")],
-}
+# der ganzen Einheit auf die Standardstrecke umgerechnet. Echte Teilstrecken aus dem Verlauf: insights.bests.
 DISTANCE_TOLERANCE = 0.10
 DISTANCE_UNDER = 0.02
-# Rad: beste Leistung je Dauer (Sekunden) aus metrics["mmp"] (Garmin)
-POWER_DURATIONS = [(5, "5 s"), (60, "1 min"), (300, "5 min"), (1200, "20 min"), (3600, "60 min")]
 TOP_N = 3
 
 
@@ -121,27 +114,37 @@ def fitness_chart(tss: dict[str, float], planned: dict[str, float], races: list[
 
 # --- Umfang je Woche, Monat, Jahr ------------------------------------------------------------------------------
 
-def _period_start(day: date, unit: str) -> date:
+def period_start(day: date, unit: str) -> date:
+    if unit == "day":
+        return day
     if unit == "week":
         return periodization.monday(day)
     if unit == "month":
         return day.replace(day=1)
+    if unit == "quarter":
+        return day.replace(month=day.month - (day.month - 1) % 3, day=1)
     return day.replace(month=1, day=1)
 
 
-def _next_start(start: date, unit: str) -> date:
-    if unit == "week":
-        return start + timedelta(weeks=1)
-    if unit == "month":
-        return (start + timedelta(days=monthrange(start.year, start.month)[1])).replace(day=1)
-    return start.replace(year=start.year + 1)
+def next_start(start: date, unit: str) -> date:
+    if unit in ("day", "week"):
+        return start + timedelta(days=7 if unit == "week" else 1)
+    if unit == "year":
+        return start.replace(year=start.year + 1)
+    for _ in range(3 if unit == "quarter" else 1):
+        start += timedelta(days=monthrange(start.year, start.month)[1])
+    return start
 
 
-def _label(start: date, unit: str) -> str:
+def period_label(start: date, unit: str) -> str:
+    if unit == "day":
+        return f"{start.day}.{start.month}."
     if unit == "week":
         return f"KW {start.isocalendar()[1]}"
     if unit == "month":
         return f"{MONTHS[start.month - 1]} {start:%y}"
+    if unit == "quarter":
+        return f"Q{(start.month + 2) // 3} {start:%y}"
     return str(start.year)
 
 
@@ -161,78 +164,51 @@ def _rounded(entry: dict) -> dict:
             "count": entry["count"]}
 
 
+def sums(items: list[dict]) -> dict:
+    """→ {"sports": {Sportart: {seconds, meters, tss, count}}, "total": {…}}"""
+    sports: dict[str, dict] = {}
+    total = _empty()
+    for it in items:
+        _add(sports.setdefault(it["sport"], _empty()), it)
+        _add(total, it)
+    return {"sports": {k: _rounded(v) for k, v in sports.items()}, "total": _rounded(total)}
+
+
 def periods(items: list[dict], today: date, unit: str, count: int) -> list[dict]:
     """Die letzten `count` Wochen/Monate/Jahre bis einschließlich der laufenden, älteste zuerst.
 
     → [{start, end, label, current, sports: {sport: {seconds, meters, tss, count}}, total: {…}}]"""
     if unit not in ("week", "month", "year"):
         raise ValueError(f"Unbekannter Zeitraum: {unit}")
-    starts = [_period_start(today, unit)]
+    starts = [period_start(today, unit)]
     while len(starts) < count:
-        starts.insert(0, _period_start(starts[0] - timedelta(days=1), unit))
+        starts.insert(0, period_start(starts[0] - timedelta(days=1), unit))
     out = []
     for start in starts:
-        end = _next_start(start, unit) - timedelta(days=1)
-        sports: dict[str, dict] = {}
-        total = _empty()
-        for it in items:
-            if start.isoformat() <= it["date"] <= end.isoformat():
-                _add(sports.setdefault(it["sport"], _empty()), it)
-                _add(total, it)
-        out.append({"start": start.isoformat(), "end": end.isoformat(), "label": _label(start, unit),
+        end = next_start(start, unit) - timedelta(days=1)
+        out.append({"start": start.isoformat(), "end": end.isoformat(), "label": period_label(start, unit),
                     "current": start <= today <= end,
-                    "sports": {k: _rounded(v) for k, v in sports.items()}, "total": _rounded(total)})
+                    **sums([it for it in items if start.isoformat() <= it["date"] <= end.isoformat()])})
     return out
 
 
 # --- Jahresvergleich -----------------------------------------------------------------------------------------------
 
-def _same_day(year: int, day: date) -> date:
+def same_day(year: int, day: date) -> date:
     """Derselbe Kalendertag in einem anderen Jahr (29.2. → 28.2.)."""
     return day.replace(year=year, day=min(day.day, monthrange(year, day.month)[1]))
 
 
 def year_compare(items: list[dict], today: date) -> dict:
-    """Dieses Jahr gegen das Vorjahr: kumulierte Werte je Kalendertag, gesamt und je Sport.
+    """Dieses Jahr bis heute gegen das Vorjahr bis zum selben Kalendertag, gesamt ("all") und je Sport.
 
-    → {years: [Vorjahr, Jahr], sports: [...], cumulative: {key: {metric: [Vorjahr-Liste, Jahr-Liste]}},
-       to_date: {key: {metric: [Vorjahr bis zum selben Tag, Jahr bis heute]}}, full_last_year: {key: {metric: x}}}
-    key = "all" oder Sportart; metric = seconds | meters | tss. Die Liste des laufenden Jahres endet heute."""
-    year, last = today.year, today.year - 1
-    sports = sorted({it["sport"] for it in items if it["date"][:4] in (str(year), str(last))})
-    keys = ["all", *sports]
-    metrics = ("seconds", "meters", "tss")
-    out = {"years": [last, year], "sports": sports, "cumulative": {}, "to_date": {}, "full_last_year": {}}
-    same_day_last = _same_day(last, today).isoformat()
-    for key in keys:
-        chosen = [it for it in items if key == "all" or it["sport"] == key]
-        per_day = {}
-        for it in chosen:
-            if it["date"][:4] in (str(year), str(last)):
-                d = per_day.setdefault(it["date"], dict.fromkeys(metrics, 0.0))
-                for m in metrics:
-                    d[m] += it[m]
-        out["cumulative"][key] = {m: [] for m in metrics}
-        out["to_date"][key] = {}
-        out["full_last_year"][key] = {}
-        for y, stop in ((last, date(last, 12, 31)), (year, today)):
-            day, sums = date(y, 1, 1), dict.fromkeys(metrics, 0.0)
-            lists = {m: [] for m in metrics}
-            while day <= stop:
-                for m in metrics:
-                    sums[m] += per_day.get(day.isoformat(), {}).get(m, 0.0)
-                    lists[m].append(round(sums[m]))
-                if y == last and day.isoformat() == same_day_last:
-                    for m in metrics:
-                        out["to_date"][key].setdefault(m, [0, 0])[0] = round(sums[m])
-                day += timedelta(days=1)
-            for m in metrics:
-                out["cumulative"][key][m].append(lists[m])
-                if y == year:
-                    out["to_date"][key].setdefault(m, [0, 0])[1] = round(sums[m])
-                else:
-                    out["full_last_year"][key][m] = round(sums[m])
-    return out
+    → {years: [Vorjahr, Jahr], to_date: {key: {seconds|meters|tss: [Vorjahr, Jahr]}}}"""
+    spans = [(f"{day.year}-01-01", day.isoformat()) for day in (same_day(today.year - 1, today), today)]
+    totals = [sums([it for it in items if first <= it["date"] <= last]) for first, last in spans]
+    keys = sorted({k for t in totals for k in t["sports"]})
+    return {"years": [today.year - 1, today.year], "to_date": {
+        key: {m: [(t["total"] if key == "all" else t["sports"].get(key, _empty()))[m] for t in totals]
+              for m in ("seconds", "meters", "tss")} for key in ["all", *keys]}}
 
 
 # --- Bestleistungen --------------------------------------------------------------------------------------------
@@ -244,6 +220,14 @@ def _ref(a: dict) -> dict:
 def _top(candidates: list[dict], key: str) -> list[dict]:
     """Die TOP_N größten Werte, bei Gleichstand der frühere zuerst."""
     return sorted(candidates, key=lambda c: (-c[key], c["date"]))[:TOP_N]
+
+
+def whole_distance(a: dict, meters: float) -> int | None:
+    """Zeit über die Standardstrecke mit dem Ø-Tempo der ganzen Einheit – nur, wenn sie ungefähr so lang war."""
+    dist, seconds = _distance(a), a.get("duration") or 0
+    if seconds and meters * (1 - DISTANCE_UNDER) <= dist <= meters * (1 + DISTANCE_TOLERANCE):
+        return round(seconds * meters / dist)
+    return None
 
 
 def records(activities: list[dict], items: list[dict], fitness: list[dict], since: str = "") -> dict:
@@ -265,12 +249,9 @@ def records(activities: list[dict], items: list[dict], fitness: list[dict], sinc
             "best_distances": [],
         }
         for meters, label in BEST_DISTANCES.get(sport, []):
-            fits = []
-            for a in mine:
-                dist, secs = _distance(a), a.get("duration") or 0
-                if secs and meters * (1 - DISTANCE_UNDER) <= dist <= meters * (1 + DISTANCE_TOLERANCE):
-                    fits.append({**_ref(a), "seconds": round(secs * meters / dist), "meters_done": round(dist),
-                                 "race": str((a.get("metrics") or {}).get("event_type") or "").lower() == "race"})
+            fits = [{**_ref(a), "seconds": seconds, "meters_done": round(_distance(a)),
+                     "race": str((a.get("metrics") or {}).get("event_type") or "").lower() == "race"}
+                    for a in mine if (seconds := whole_distance(a, meters))]
             if fits:
                 entry["best_distances"].append({"label": label, "meters": meters,
                                                 "entries": sorted(fits, key=lambda f: (f["seconds"], f["date"]))[:TOP_N]})

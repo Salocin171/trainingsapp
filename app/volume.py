@@ -106,7 +106,7 @@ def goal_progress(goal: dict, activities: list[dict], workouts: list[dict], toda
 # Pulszonen daraus): locker = Z1–2, mittel = Z3 (Tempo), hart = Sweet Spot aufwärts bzw. Puls Z4–5.
 
 
-def _intensity_from_zones(zone_seconds: list) -> dict:
+def intensity_from_zones(zone_seconds: list) -> dict:
     """Zonen 1–5 → locker (1–2), mittel (3), hart (4–5)."""
     z = zones.five(zone_seconds)
     return {"easy": z[0] + z[1], "moderate": z[2], "hard": z[3] + z[4]}
@@ -114,7 +114,7 @@ def _intensity_from_zones(zone_seconds: list) -> dict:
 
 def _activity_item(a: dict) -> dict:
     zs = (a.get("metrics") or {}).get("hr_zones")
-    intensity = _intensity_from_zones(zs) if zs and sum(zs) else None
+    intensity = intensity_from_zones(zs) if zs and sum(zs) else None
     hard = zones.activity_level(a.get("sport"), a.get("metrics") or {})[1]
     check = (a.get("metrics") or {}).get("zone_check")
     return {"date": a["date"], "sport": a.get("sport") or "other", "name": a.get("name") or "", "done": True,

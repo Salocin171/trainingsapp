@@ -1,5 +1,7 @@
 """Einstellungen, Verbindungen, Import, Analyse, Einrichtung, Autostart und Updates."""
-from fastapi import APIRouter, Depends, HTTPException, Request
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from .. import autostart, config, db, exercises, periodization, plan_import, services, updater, zones
 from ..schemas import (FtpTestDecisionIn, GarminLoginIn, IntervalsSetupIn, ManualActivityIn, NoticeSeenIn, SettingsIn,
@@ -8,6 +10,8 @@ from ..sync import TARGETS
 from ..workouts import FLAT_TSS_PER_HOUR
 
 router = APIRouter(prefix="/api")
+
+DAY_OR_MONTH = r"^(\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$"
 
 
 def local_only() -> None:
@@ -139,6 +143,23 @@ def ftp_test_decide(activity_id: str, body: FtpTestDecisionIn):
 def get_analysis(refresh: bool = False):
     """Efficiency Factor, Zonen, Leistungskurve (aus importierten Aktivitäten) und Garmin-Kennzahlen (gecacht)."""
     return services.analysis_data(refresh)
+
+
+@router.get("/insights")
+def get_insights(period: str = "", first: Annotated[str, Query(pattern=DAY_OR_MONTH)] = "",
+                 last: Annotated[str, Query(pattern=DAY_OR_MONTH)] = "", unit: str = "week", sports: str = "",
+                 year: Annotated[int | None, Query(ge=1990, le=2100)] = None, preload: int = 0):
+    """Analyse-Seite: Zeitraum relativ (period: 1w, 4w, 3m, 6m, year, 12m) oder von/bis (first, last: Tag oder Monat),
+    Auflösung (unit: day, week, month, quarter), Sportarten (Komma-Liste, leer = alle), Jahr der Heatmap, Vorbelastung in kJ."""
+    if not period and not (first and last):
+        period = "3m"
+    return services.insights_data(period, first, last, unit, [s for s in sports.split(",") if s], year, preload)
+
+
+@router.get("/season")
+def get_season():
+    """Saisonprofil für die Kopfleiste: Fitness und Ermüdung bis zum Wettkampf, Blöcke und Wettkämpfe."""
+    return services.season()
 
 
 # --- Einrichtung (erster Start) und Autostart -----------------------------------

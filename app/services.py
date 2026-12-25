@@ -8,15 +8,18 @@ Schichten der App:
 
 Services kennen kein HTTP. Erwartbare Fehler werfen sie als ServiceError (→ 400) oder ExternalError (→ 502).
 """
+import logging
 import time
 from datetime import date, datetime, timedelta
 
-from . import (activity_files, analysis, availability, compliance, conflicts, db, duplicates, feedback, laps, library, nutrition,
+from . import (activity_files, analysis, availability, compliance, conflicts, db, duplicates, feedback, insights, laps, library, nutrition,
                periodization, plan_import, plan_prompt, recommend, reports, volume, zones)
 from .load import compute_series, daily_tss
 from .sync import TARGETS, available, supports
 from .sync import status as sync_status
-from .workouts import estimate_tss, lthr_for, summarize
+from .workouts import SPORTS, estimate_tss, lthr_for, summarize
+
+log = logging.getLogger(__name__)
 
 GARMIN_METRICS_MAX_AGE = timedelta(hours=6)
 HISTORY_DAYS = 180  # so weit zurück zählen Aktivitäten für Vorschläge und Rückmeldungen
@@ -455,12 +458,43 @@ def import_activities(source: str, days: int) -> dict:
         known = db.list_activities((date.today() - timedelta(days=days + 1)).isoformat(), date.today().isoformat()) if withheld else []
         if source == "garmin":
             today = date.today().isoformat()
-            db.upsert_wellness(today, TARGETS["garmin"].import_wellness(today))
+            db.upsert_wellness({today: TARGETS["garmin"].import_wellness(today)})
     except Exception as e:  # noqa: BLE001
         raise ExternalError(f"Import fehlgeschlagen: {e}") from e
+    fill_body(source)
     if source == "garmin":
         fill_stream_stats()
     return {"imported": count, "withheld": sum(not duplicates.twin(a, known) for a in withheld)}
+
+
+BODY_DAYS = 365          # so weit zurück lädt die App Gewicht, Ruhepuls, HRV und Schlaf
+BODY_CHUNK = 28          # Tage je Abruf (mehr liefert Garmin bei Schlaf und HRV nicht auf einmal)
+BODY_OVERLAP = 3         # die letzten Tage noch einmal: Uhren übertragen Schlaf und Gewicht oft später
+BODY_FETCH_SECONDS = 10  # je Import höchstens so lange; ältere Tage kommen beim nächsten
+
+
+def fill_body(source: str, seconds: float = BODY_FETCH_SECONDS) -> None:
+    """Körperwerte seit dem letzten Import nachladen, danach Stück für Stück ältere. Klappt es nicht, bleibt der
+    Aktivitäten-Import trotzdem gültig; der nächste Import setzt an derselben Stelle fort."""
+    key, today = f"body:{source}", date.today()
+    known = (db.get_cache(key) or (None, {}))[1]
+    first = date.fromisoformat(known["from"]) if known else today + timedelta(days=1)  # ab hier lückenlos geladen
+    deadline = time.monotonic() + seconds
+    try:
+        if known:
+            start = max(date.fromisoformat(known["until"]) - timedelta(days=BODY_OVERLAP), today - timedelta(days=BODY_DAYS))
+            while start <= today:
+                end = min(start + timedelta(days=BODY_CHUNK - 1), today)
+                db.upsert_wellness(TARGETS[source].import_body(db.get_settings(), start, end))
+                db.set_cache(key, datetime.now().isoformat(timespec="minutes"), {"from": first.isoformat(), "until": end.isoformat()})
+                start = end + timedelta(days=1)
+        while first > today - timedelta(days=BODY_DAYS) and time.monotonic() < deadline:
+            start = max(first - timedelta(days=BODY_CHUNK), today - timedelta(days=BODY_DAYS))
+            db.upsert_wellness(TARGETS[source].import_body(db.get_settings(), start, first - timedelta(days=1)))
+            first = start
+            db.set_cache(key, datetime.now().isoformat(timespec="minutes"), {"from": first.isoformat(), "until": today.isoformat()})
+    except Exception as e:  # noqa: BLE001
+        log.warning("Körperwerte von %s nicht geladen: %s", source, e)
 
 
 STREAM_DAYS = 365          # so weit zurück lädt die App Verläufe (eigene Pulszonen, FTP-Tests)
@@ -491,7 +525,7 @@ def _load_stream_stats(activity: dict) -> dict:
     if stats is None:
         stream = TARGETS["garmin"].import_stream(activity["id"].partition(":")[2])
         speed = zones.signal_base("run", db.get_settings()) if activity["sport"] == "run" else None
-        stats = {**zones.stream_stats(stream, activity["sport"]),
+        stats = {**zones.stream_stats(stream, activity["sport"], db.get_settings()["weight"]),
                  "decoupling": analysis.decoupling(stream, activity["sport"], speed)}
         if cached and "swim" in cached[1]:
             stats["swim"] = cached[1]["swim"]
@@ -887,18 +921,21 @@ REPORT_MONTHS = 12
 REPORT_MAX_YEARS = 10
 
 
+def _fitness(today: date, settings: dict, activities: list[dict], past_workouts: list[dict]) -> dict:
+    """Fitness-Verlauf mit Prognose aus geplanten Workouts ab heute; schon per Aktivität erledigte zählen nicht doppelt."""
+    horizon = (today + timedelta(days=reports.FORECAST_MAX_DAYS)).isoformat()
+    upcoming = compliance.mark_matched(db.list_workouts(today.isoformat(), horizon),
+                                       [a for a in activities if a["date"] == today.isoformat()], today, settings)
+    return reports.fitness_chart(daily_tss(activities, past_workouts), reports.planned_tss(upcoming, today),
+                                 conflicts.race_list(settings, db.list_races()), today)
+
+
 def long_term(today: date, settings: dict, activities: list[dict]) -> dict:
     """Fitness-Verlauf mit Prognose, Umfang, Jahresvergleich und Bestleistungen aus allen Aktivitäten."""
     past_workouts = db.list_workouts("0000-01-01", today.isoformat())
     first = min([a["date"] for a in activities] + [w["date"] for w in past_workouts if w.get("status") == "done"],
                 default=today.isoformat())
-    tss = daily_tss(activities, past_workouts)
-    # Prognose: geplante Workouts ab heute; schon per Aktivität erledigte zählen nicht noch einmal
-    horizon = (today + timedelta(days=reports.FORECAST_MAX_DAYS)).isoformat()
-    upcoming = compliance.mark_matched(db.list_workouts(today.isoformat(), horizon),
-                                       [a for a in activities if a["date"] == today.isoformat()], today, settings)
-    fitness = reports.fitness_chart(tss, reports.planned_tss(upcoming, today), conflicts.race_list(settings, db.list_races()),
-                                    today)
+    fitness = _fitness(today, settings, activities, past_workouts)
     items = reports.done_items(activities, past_workouts)
     years = min(REPORT_MAX_YEARS, today.year - int(first[:4]) + 1)
     year_ago = (today - timedelta(days=365)).isoformat()
@@ -910,6 +947,87 @@ def long_term(today: date, settings: dict, activities: list[dict]) -> dict:
         "year_compare": reports.year_compare(items, today),
         "records": {scope: reports.records(activities, items, fitness["series"], since)
                     for scope, since in (("all", ""), ("year", year_ago), ("season", f"{today.year}-01-01"))},
+    }
+
+
+def insights_data(period: str, first: str, last: str, unit: str, sports: list[str], year: int | None, preload: int) -> dict:
+    """Alle Bereiche der Analyse-Seite zu einem Filter (insights.py), dazu Fitness-Verlauf und Rekorde."""
+    today = date.today()
+    if preload not in zones.PRELOADS:
+        raise ServiceError(f"Vorbelastung muss einer dieser Werte sein (kJ): {', '.join(map(str, zones.PRELOADS))}")
+    try:
+        start, end = insights.window(period, first, last, today)
+    except ValueError as e:
+        raise ServiceError(str(e)) from None
+    units = insights.units(start, end)
+    unit = unit if unit in units else "week"
+    settings = db.get_settings()
+    activities = db.list_activities("0000-01-01", today.isoformat())
+    workouts = db.list_workouts("0000-01-01", today.isoformat())
+    items = reports.done_items(activities, workouts)
+    available = [s for s in SPORTS if any(it["sport"] == s for it in items)]
+    chosen = [s for s in available if s in sports] or available
+    items = [it for it in items if it["sport"] in chosen]
+    mine = [a for a in activities if a["sport"] in chosen]
+    stats = db.cache_entries("stream:")
+    hard = volume.hard_ids(activities, workouts, today, settings)
+    before = insights.previous(start, end)
+    fitness = _fitness(today, settings, activities, workouts)
+    until = [x for x in items if x["date"] <= end.isoformat()], [a for a in mine if a["date"] <= end.isoformat()]
+    return {
+        "window": {"period": period, "start": start.isoformat(), "end": end.isoformat(), "days": (end - start).days + 1,
+                   "unit": unit, "units": units, "previous": {"start": before[0].isoformat(), "end": before[1].isoformat()}},
+        "sports": {"available": available, "selected": chosen},
+        "duration": insights.duration(items, start, end, unit),
+        "consistency": insights.consistency(items, start, end, year or end.year, today),
+        "fitness": fitness,
+        "performance": insights.performance(mine, stats, settings, start, end),
+        "intensity": insights.intensity(mine, start, end, unit, hard),
+        "bests": {"preloads": zones.PRELOADS, "preload": preload,
+                  "period": insights.bests(mine, stats, start.isoformat(), end.isoformat(), preload),
+                  "fresh": insights.bests(mine, stats, start.isoformat(), end.isoformat()) if preload else None,
+                  "ever": insights.bests(mine, stats, "0000", "9999", preload)},
+        "records": reports.records(until[1], until[0], fitness["series"], start.isoformat()),
+        "body": insights.body(db.list_wellness(), start, end, unit),
+    }
+
+
+SEASON_BACK = (42, 120)  # so viele Tage zurück zeigt das Saisonprofil mindestens bzw. höchstens
+SEASON_AHEAD = 56        # ohne Wettkampf so viele Tage voraus
+
+
+def season() -> dict:
+    """Saisonprofil: Fitness und Ermüdung der letzten Wochen, fortgeschrieben bis zum Wettkampf – erst mit den geplanten
+    Workouts, danach mit den Wochenstunden der Saisonplanung (periodization.TSS_PER_HOUR)."""
+    today, settings = date.today(), db.get_settings()
+    race = periodization.race_date(settings)
+    ahead = min((race - today).days, reports.FORECAST_MAX_DAYS) if race and race >= today else SEASON_AHEAD
+    start = today - timedelta(days=min(max(ahead // 2, SEASON_BACK[0]), SEASON_BACK[1]))
+    end = today + timedelta(days=ahead)
+    _, tss = load_context(today)
+    activities = db.list_activities(today.isoformat(), today.isoformat())
+    planned = reports.planned_tss(compliance.mark_matched(db.list_workouts(today.isoformat(), end.isoformat()), activities, today,
+                                                          settings), today)
+    planned_until = max(planned, default=today.isoformat())
+    days, day = dict(tss), today
+    while day <= end:
+        iso = day.isoformat()
+        if iso <= planned_until:
+            days[iso] = days.get(iso, 0.0) + planned.get(iso, 0.0)
+        else:
+            days[iso] = periodization.week_info(settings, day)["target_hours"] * periodization.TSS_PER_HOUR / 7
+        day += timedelta(days=1)
+    blocks: list[dict] = []
+    for week in periodization.calendar_weeks(settings, start, end):
+        if not blocks or blocks[-1]["key"] != week["block"]:
+            blocks.append({"key": week["block"], "name": week["block_name"], "start": max(week["week_start"], start.isoformat())})
+        blocks[-1]["end"] = min((date.fromisoformat(week["week_start"]) + timedelta(days=6)).isoformat(), end.isoformat())
+    return {
+        "start": start.isoformat(), "today": today.isoformat(), "end": end.isoformat(), "planned_until": planned_until,
+        "points": [[p["ctl"], p["atl"]] for p in compute_series(days, start, end)] if tss else [],
+        "blocks": blocks if race else [], "races": [{k: r.get(k) for k in ("name", "date", "priority")}
+                                                    for r in conflicts.race_list(settings, db.list_races())
+                                                    if start.isoformat() <= r["date"] <= end.isoformat()],
     }
 
 

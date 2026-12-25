@@ -38,7 +38,9 @@ VO2max (ml/kg/min), je Sportart mehrere Schätzungen; Vorschlag = Bereich, in de
 Zonen der App (templates.ZONES) stehen immer mit dabei – danach richten sich die Workouts.
 """
 import re
+from bisect import bisect_left
 from datetime import date
+from itertools import accumulate
 from math import exp, log, log10, sqrt
 from statistics import median, pstdev
 
@@ -941,7 +943,20 @@ MAX_GAP = 30  # s – Garmin liefert höchstens 2000 Punkte; größere Lücken s
 
 
 SIGNAL_STEP = {"power": 5, "gap": 0.05, "speed": 0.05}  # Histogramm in 5 W bzw. 0,05 m/s (≈ 1,5 % der Schwelle)
-STATS_VERSION = 2  # ältere Zusammenfassungen ohne Watt-/Tempo-Histogramm werden nachgeladen
+STATS_VERSION = 3  # ältere Zusammenfassungen (1: ohne Watt-/Tempo-Histogramm, 2: ohne Bestwerte) werden nachgeladen
+
+# Bestwerte: schnellste Zeit über Standardstrecken (Meter) und beste Ø-Leistung je Dauer (Sekunden)
+BEST_DISTANCES = {
+    "run": [(5000, "5 km"), (10000, "10 km"), (21097, "Halbmarathon"), (42195, "Marathon")],
+    "ride": [(20000, "20 km"), (40000, "40 km"), (90000, "90 km"), (180000, "180 km")],
+    "swim": [(400, "400 m"), (1500, "1500 m"), (1900, "1,9 km"), (3800, "3,8 km")],
+    "row": [(2000, "2000 m"), (5000, "5000 m"), (10000, "10 km"), (21097, "Halbmarathon")],
+}
+POWER_DURATIONS = [(5, "5 s"), (60, "1 min"), (300, "5 min"), (1200, "20 min"), (3600, "60 min")]
+# Vorbelastung in kJ: geleistete Arbeit, bevor der Bestwert beginnt (Ermüdungsresistenz)
+PRELOADS = (0, 100, 200, 300, 400, 500, 600, 1000, 1500, 2000)
+MAX_BEST_SPEED = {"run": 7, "ride": 20, "row": 7}  # m/s – schneller über mindestens 2 km ist kein Bestwert, sondern ein GPS-Fehler
+RUN_KJ_PER_KG_KM = 1.0  # Arbeit beim Laufen ohne Leistungsmesser ≈ 1 kJ je kg und km (Größenordnung von Stryd und Garmin)
 
 
 def signal_kind(sport: str, stream: dict) -> str | None:
@@ -953,10 +968,78 @@ def signal_kind(sport: str, stream: dict) -> str | None:
     return "speed" if sport == "row" and stream.get("speed") else None
 
 
-def stream_stats(stream: dict | None, sport: str = "") -> dict:
+def _best_power(per_second: list, seconds: int, starts: list[int | None]) -> list[int | None]:
+    """Beste Ø-Leistung über `seconds`, die frühestens bei Sekunde starts[k] beginnt (None = nie erreicht)."""
+    total, sums = 0.0, [0.0]
+    for w in per_second:
+        total += w
+        sums.append(total)
+    last = len(per_second) - seconds
+    later, best = [0.0] * (max(last, -1) + 2), 0.0  # beste Summe ab Sekunde i
+    for i in range(last, -1, -1):
+        best = later[i] = max(best, sums[i + seconds] - sums[i])
+    return [round(later[i] / seconds) or None if i is not None and i <= last else None for i in starts]
+
+
+def _best_times(t: list, meters: list, distance: float, starts: list[float | None]) -> list[int | None]:
+    """Schnellste Zeit über `distance`, die frühestens zur Zeit starts[k] beginnt (None = nie erreicht)."""
+    n, j, found = len(t), 0, []
+    for i in range(n):
+        while j < n and meters[j] - meters[i] < distance:
+            j += 1
+        if j == n:
+            break
+        step = meters[j] - meters[j - 1]  # > 0, sonst wäre die Strecke schon beim Punkt davor voll gewesen
+        found.append(t[j] - t[i] - (t[j] - t[j - 1]) * (meters[j] - meters[i] - distance) / step)
+    later = found[:]
+    for i in range(len(later) - 2, -1, -1):
+        later[i] = min(later[i], later[i + 1])
+    out = []
+    for start in starts:
+        i = bisect_left(t, start) if start is not None else n
+        out.append(round(later[i]) if i < len(later) else None)
+    return out
+
+
+def _bests(stream: dict, sport: str, per_second: list, weight: float) -> dict:
+    """Bestwerte einer Einheit je Vorbelastung (PRELOADS): {"d": {Meter: [Sekunden]}, "p": {Sekunden: [Watt]}}.
+    Strecken zählen mit der Uhrzeit, also samt Pausen – anhalten macht nicht schneller."""
+    t = stream["t"]
+    clock = list(accumulate(stream.get("elapsed") or t, max))  # fehlende Zeitpunkte (0) nie rückwärts
+    meters = stream.get("distance")
+    if not meters and stream.get("speed"):  # Dateien ohne Strecke im Verlauf
+        speed, meters = stream["speed"], [0.0]
+        for i in range(len(t) - 1):
+            meters.append(meters[-1] + (speed[i] or 0) * max(0, min(t[i + 1] - t[i], MAX_GAP)))
+    meters = list(accumulate((m or 0 for m in meters or []), max))  # Lücken füllen, nie rückwärts
+    powered, starts_p, starts_d = any(per_second), [], []
+    work, kj = [], 0.0  # Arbeit je Messpunkt bis dahin
+    for i in range(len(t)):
+        work.append(kj)
+        gap = max(0, min(t[i + 1] - t[i], MAX_GAP)) if i + 1 < len(t) else 0
+        if powered:
+            kj += ((stream["power"][i] or 0) if i < len(stream["power"]) else 0) * gap / 1000
+        elif sport == "run" and meters and i + 1 < len(t):
+            kj += (meters[i + 1] - meters[i]) / 1000 * weight * RUN_KJ_PER_KG_KM
+    for preload in PRELOADS:
+        i = bisect_left(work, preload) if preload else 0
+        reached_at = i < len(t)
+        starts_d.append(clock[i] if reached_at else None)
+        starts_p.append(sum(max(0, min(round(t[k + 1]) - round(t[k]), MAX_GAP)) for k in range(i)) if reached_at else None)
+    out: dict = {}
+    if meters and sport in BEST_DISTANCES:
+        out["d"] = {str(d): times for d, _ in BEST_DISTANCES[sport]
+                    if (times := _best_times(clock, meters, d, starts_d))[0] and d / times[0] <= MAX_BEST_SPEED[sport]}
+    if powered and sport == "ride":
+        out["p"] = {str(d): watts for d, _ in POWER_DURATIONS if (watts := _best_power(per_second, d, starts_p))[0]}
+    return {k: v for k, v in out.items() if v}
+
+
+def stream_stats(stream: dict | None, sport: str = "", weight: float = 0) -> dict:
     """Verlauf → kleine, schwellenunabhängige Zusammenfassung (neue Schwellen gelten so auch rückwirkend):
-    "hr" {bpm: Sekunden}, "power" {Sekunden: beste Ø Watt}, "signal" {Watt bzw. m/s: Sekunden} mit "signal_kind",
-    "minutes" [[Ø Watt bzw. m/s, Ø Puls], …] je voller Minute Bewegung (für den Abgleich Watt/Tempo gegen Puls)."""
+    "hr" {bpm: Sekunden}, "power" {Sekunden: beste Ø Watt}, "bests" (siehe _bests), "signal" {Watt bzw. m/s: Sekunden}
+    mit "signal_kind", "minutes" [[Ø Watt bzw. m/s, Ø Puls], …] je voller Minute Bewegung (für den Abgleich Watt/Tempo
+    gegen Puls). weight (kg) braucht nur die Vorbelastung bei Läufen ohne Leistungsmesser."""
     stream = stream or {}
     t = stream.get("t") or []
     gaps = [max(0, min(round(t[i + 1]) - round(t[i]), MAX_GAP)) for i in range(len(t) - 1)] + [0]
@@ -965,15 +1048,10 @@ def stream_stats(stream: dict | None, sport: str = "") -> dict:
         if value and n:
             hist[str(round(value))] = hist.get(str(round(value)), 0) + n
     per_second = [w or 0 for w, n in zip(stream.get("power") or [], gaps) for _ in range(n)]
-    bests = {}
-    for d in POWER_BESTS:
-        if len(per_second) >= d and any(per_second):
-            total = best = sum(per_second[:d])
-            for i in range(d, len(per_second)):
-                total += per_second[i] - per_second[i - d]
-                best = max(best, total)
-            bests[str(d)] = round(best / d)
-    out = {"hr": hist, "power": bests, "version": STATS_VERSION}
+    power = {str(d): w for d in POWER_BESTS if (w := _best_power(per_second, d, [0])[0])}
+    out = {"hr": hist, "power": power, "version": STATS_VERSION}
+    if len(t) > 1 and sport != "swim":
+        out["bests"] = _bests(stream, sport, per_second, weight or DEFAULT_WEIGHT)
     kind = signal_kind(sport, stream)
     if not kind:
         return out
@@ -1059,19 +1137,24 @@ def section_check(sport: str, value: float, hr: float, s: dict) -> dict | None:
             "fits": abs(hr_pct - hr_for_signal(sport, pct)) <= HR_TOLERANCE}
 
 
+def steady_minutes(minutes: list) -> list:
+    """Gleichmäßige Minuten nach dem Einwärmen: kurze Intervalle und der Beginn jedes Abschnitts zählen nicht, dort hinkt
+    der Puls hinterher."""
+    usable = minutes[WARMUP_MINUTES:]
+    return [m for i, m in enumerate(usable) if 0 < i < len(usable) - 1 and m[0] > 0
+            and all(abs(usable[j][0] - m[0]) <= STEADY_TOLERANCE * m[0] for j in (i - 1, i + 1))]
+
+
 def zone_agreement(sport: str, minutes: list, s: dict, context: dict | None = None) -> dict | None:
     """Passen Watt bzw. Tempo und Puls in einer Einheit zusammen? Erwarteter Puls aus dem Signal über das Zonenmodell
-    (hr_for_signal) gegen den gemessenen. Nur gleichmäßige Minuten nach dem Einwärmen: kurze Intervalle und der Beginn
-    jedes Abschnitts zählen nicht, dort hinkt der Puls hinterher. Steigt die Abweichung nur in der zweiten Hälfte, ist
-    es Puls-Drift, keine falsche Zone. context: {"heat", "indoor", "brick"} – Gründe für höheren Puls.
+    (hr_for_signal) gegen den gemessenen, nur in gleichmäßigen Minuten (steady_minutes). Steigt die Abweichung nur in der
+    zweiten Hälfte, ist es Puls-Drift, keine falsche Zone. context: {"heat", "indoor", "brick"} – Gründe für höheren Puls.
     → {"expected", "measured" (häufigste Zone), "fits", "diff" (Ø % LTHR), "bpm", "drift", "minutes", "text"} | None"""
     r = resolve(s)
     lthr, base = r.get(LTHR_KEY.get(sport, "")), signal_base(sport, r)
     if sport not in ("ride", "run", "row") or not lthr or not base or not minutes:
         return None
-    usable = minutes[WARMUP_MINUTES:]
-    steady = [m for i, m in enumerate(usable) if 0 < i < len(usable) - 1 and m[0] > 0
-              and all(abs(usable[j][0] - m[0]) <= STEADY_TOLERANCE * m[0] for j in (i - 1, i + 1))]
+    steady = steady_minutes(minutes)
     if len(steady) < MIN_STEADY_MINUTES:
         return None
     rows = [(signal_pct(sport, v, base), 100 * h / lthr) for v, h in steady]
