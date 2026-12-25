@@ -1230,6 +1230,24 @@ dialog.restore { width: min(540px, 94vw); }
 .restore-compare { margin: 10px 0; display: grid; gap: 2px 0; font-size: 13px; }
 .restore-compare dt { font-weight: 600; margin-top: 8px; }
 .restore-compare dd { margin: 0; color: var(--muted); }
+/* --- Einführung nach einem Update (js/tour.js): alles dunkel bis auf die erklärte Stelle -------------------------- */
+#tour { inset: 0; width: auto; max-width: none; height: auto; max-height: none; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: hidden; }
+#tour::backdrop { background: none; }
+.tour-spot { position: absolute; border-radius: 14px; outline: 2px solid var(--sun); box-shadow: 0 0 0 200vmax rgb(8 20 38 / .7); }
+.tour-spot.none { outline: 0; width: 0 !important; height: 0 !important; }
+.tour-card { position: absolute; width: min(390px, calc(100vw - 24px)); padding: 18px; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); box-shadow: 0 24px 70px rgb(5 15 30 / .45); }
+.tour-card .ghost { float: right; margin: -8px -8px 0 8px; }
+.tour-card h2 { font-size: 18px; }
+.tour-card p { margin: 0; line-height: 1.5; }
+.tour-foot { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+#tour-way { margin-right: auto; overflow: visible; fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+#tour-way .all { stroke: color-mix(in srgb, var(--muted) 45%, var(--panel)); }
+#tour-way .done { stroke: var(--sun); }
+#tour-way circle { fill: var(--sun); }
+@media (prefers-reduced-motion: no-preference) {
+  .tour-spot, .tour-card { transition: left .35s, top .35s, width .35s, height .35s; }
+  #tour-way circle { transition: transform .35s; }
+}
 #help-dialog { width: min(640px, 96vw); }
 .help-steps { margin: 8px 0 4px; padding-left: 22px; }
 .help-steps li { margin: 0 0 8px; line-height: 1.5; }
@@ -1370,6 +1388,7 @@ body:has(> .login)::before { content: none; }
 /* --- Fenstergrößen: Kopf, Seiten, Kalender --------------------------------------------------------------------------- */
 @media (max-width: 1700px) { :is(.fc-dayGridMonth-view, .fc-dayGridBlock-view) .ev-time { display: none; } }  /* schmale Spalten: lieber den Namen */
 @media (max-width: 1240px) { .pill-label { display: none; } .pills { gap: 7px; } }
+@media (min-width: 701px) and (max-width: 830px) { .brand span { display: none; } .topbar { padding-inline: 10px; } .topbar button:not(.primary, .update), .main-nav a { padding-inline: 9px; } }
 @media (max-width: 1040px) { .split { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {
   body { height: auto; min-height: 100dvh; }

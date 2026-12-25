@@ -13,11 +13,10 @@ export async function showNotice(openSettings) {
   $("#notice-values").textContent = presumed.map((p) => `${p.label} ${p.value}`).join(", ");
   box.returnValue = "";
   box.showModal();
-  box.addEventListener("close", async () => {
-    if (!box.returnValue) return;  // Escape: beim nächsten Öffnen wieder zeigen
-    const confirm = box.returnValue === "confirm" ? presumed.map((p) => p.key) : [];
-    state.settings = await api("/api/notice/seen", { method: "POST", body: { confirm } });
-    if (box.returnValue === "settings") openSettings("body");
-    dataChanged();
-  }, { once: true });
+  await new Promise((closed) => box.addEventListener("close", closed, { once: true }));
+  if (!box.returnValue) return;  // Escape: beim nächsten Öffnen wieder zeigen
+  const confirm = box.returnValue === "confirm" ? presumed.map((p) => p.key) : [];
+  state.settings = await api("/api/notice/seen", { method: "POST", body: { confirm } });
+  if (box.returnValue === "settings") openSettings("body");
+  dataChanged();
 }

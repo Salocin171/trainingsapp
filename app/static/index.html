@@ -751,6 +751,23 @@
     </form>
   </dialog>
 
+  <!-- Einführung nach einem Update: alles dunkel bis auf die erklärte Stelle (tour.js) -->
+  <dialog id="tour" aria-labelledby="tour-title" aria-describedby="tour-text">
+    <div class="tour-spot"></div>
+    <form method="dialog" class="tour-card">
+      <button value="close" class="ghost" aria-label="Einführung schließen">✕</button>
+      <div aria-live="polite">
+        <h2 id="tour-title"></h2>
+        <p id="tour-text"></p>
+      </div>
+      <div class="tour-foot">
+        <svg id="tour-way" height="28" role="img"><polyline class="all"/><polyline class="done"/><circle r="5"/></svg>
+        <button type="button" id="tour-back">Zurück</button>
+        <button type="button" id="tour-next" class="primary" autofocus></button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Rückfrage beim Schließen mit ungespeicherten Änderungen -->
   <dialog id="discard-dialog" class="confirm" aria-labelledby="discard-title" aria-describedby="discard-text">
     <form method="dialog">
@@ -1083,6 +1100,7 @@
           rechnen in Prozent davon.</dd>
       </dl>
       <div class="row-between help-foot">
+        <button type="button" id="btn-help-tour" class="link">Was ist neu?</button>
         <button type="button" id="btn-help-privacy" class="link">Daten &amp; Datenschutz</button>
         <a href="https://github.com/Salocin171/trainingsapp/blob/main/docs/funktionen.md" target="_blank" rel="noopener">Alle Funktionen im Detail</a>
       </div>

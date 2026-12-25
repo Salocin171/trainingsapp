@@ -322,6 +322,7 @@ class SettingsIn(BaseModel):
     garmin_seen: dict = None
     intervals_seen: dict = None
     notice_seen: str = None
+    tour_seen: str = None
     target_ctl: Number = None
     weight: Number = None
     sweat_rate: Number = None
@@ -336,7 +337,7 @@ class SettingsIn(BaseModel):
     background: Literal["", "bergsee", "bergketten", "winterstrasse", "kueste", "abendsonne"] = None
     week_pattern: dict[Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"], list[PatternSlot]] = None
 
-    @field_validator("goal_date", "cycle_start")
+    @field_validator("goal_date", "cycle_start", "tour_seen")
     @classmethod
     def _iso_date_or_empty(cls, value: str) -> str:
         if value:

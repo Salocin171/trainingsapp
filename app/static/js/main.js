@@ -19,6 +19,7 @@ import { bindSettings, openSettings, refreshFromGarmin, refreshStatus } from "./
 import { bindSetup, openSetup } from "./setup.js";
 import { bindSidebar, initSidebarToggle, refreshSidebar } from "./sidebar.js";
 import { bindTimer } from "./timer.js";
+import { bindTour, showTour } from "./tour.js";
 import { initUpdates } from "./update.js";
 import { bindZones, checkFtpTest } from "./zones.js";
 import { showNotice } from "./notice.js";
@@ -30,7 +31,8 @@ async function main() {
   ]);
   Object.assign(meta, serverMeta);
   document.body.classList.add(`platform-${meta.platform}`);  // blendet .mac-only / .win-only passend aus
-  onDataChanged(() => refreshSidebar().catch((e) => toast(e.message)));
+  let loaded;  // Kopf und Seitenleiste mit Daten gefüllt
+  onDataChanged(() => { loaded = refreshSidebar().catch((e) => toast(e.message)); });
   applyBackground();
 
   initCalendar();
@@ -51,6 +53,7 @@ async function main() {
   bindZones();
   bindBackup();
   bindAccess();
+  bindTour();
   onPage("kalender", (_, changed) => changed && updateCalendarSize());
   initNav();
   $("#btn-logout").onclick = withBusy($("#btn-logout"), async () => {
@@ -59,13 +62,14 @@ async function main() {
   });
 
   await refreshStatus().catch(() => {});
+  let intro;  // einmalige Hinweise nach einem Update, nacheinander
   if (!state.settings.setup_done) openSetup();
-  else showNotice(openSettings).catch(() => {});  // einmaliger Hinweis nach einem Update
+  else intro = showNotice(openSettings).then(() => loaded).then(() => showTour()).catch(() => {});
   dataChanged();
   refreshFromGarmin().catch((e) => toast(e.message, 6000));
   // Beim Öffnen die letzten 14 Tage nachladen, damit Wochenstunden und Ziele aktuell sind
   importActivities(14).then(({ sources }) => sources.length && dataChanged()).catch((e) => toast(`Import: ${e.message}`, 6000))
-    .then(() => checkFtpTest()).catch(() => {});  // erkannter FTP-Test → nachfragen
+    .then(() => intro).then(() => checkFtpTest()).catch(() => {});  // erkannter FTP-Test → nachfragen
   initUpdates();
 }
 

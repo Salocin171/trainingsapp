@@ -48,6 +48,7 @@ DEFAULT_SETTINGS = {
     "garmin_seen": {},           # zuletzt gesehene Garmin-Werte: übernommen wird nur, was sich bei Garmin geändert hat
     "intervals_seen": {},        # dasselbe für das Profil von intervals.icu
     "notice_seen": "",           # zuletzt gelesener Hinweis nach einem Update (NOTICE_VERSION)
+    "tour_seen": "",             # bis zu diesem Tag kennt der Nutzer die Neuerungen (Einführung, static/js/tour.js)
     "target_ctl": 0,             # Ziel-Fitness (CTL) zu Beginn des Taperings, 0 = aus
     "weight": 0,                 # kg, für Verpflegungsplan (von Garmin, falls vorhanden)
     "sweat_rate": 0,             # l/h Schweißverlust (vorher/nachher wiegen), 0 = unbekannt → Trinken nach Durst
@@ -138,8 +139,8 @@ def _migrate_thresholds(conn, new: bool) -> None:
     stored = _migrate_settings({r[0]: json.loads(r[1]) for r in conn.execute("SELECT key, value FROM settings")})
     garmin_at = "" if new or stored.get("garmin_profile") is False else stored.get("garmin_profile_at") or ""
     values, meta = {}, {}
-    if new:  # neue Nutzer kennen nur das neue Zonenmodell – kein Hinweis auf Änderungen
-        values["notice_seen"] = NOTICE_VERSION
+    if new:  # neue Nutzer kennen nur den heutigen Stand – kein Hinweis auf Änderungen davor
+        values.update(notice_seen=NOTICE_VERSION, tour_seen=date.today().isoformat())
     for key in THRESHOLD_KEYS:
         if new:
             meta[key] = {"source": "standard", "date": ""}

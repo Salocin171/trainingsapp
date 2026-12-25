@@ -2,6 +2,7 @@
 // Rückfrage), dazu die Hilfe „Erste Schritte“ im Kopf der App.
 import { $, api, meta, toast, withBusy } from "./core.js";
 import { escapeHtml, fmtDate } from "./format.js";
+import { showTour } from "./tour.js";
 
 const settingsDialog = $("#settings");
 const restoreDialog = $("#restore-dialog");
@@ -94,6 +95,7 @@ export function bindBackup() {
   });
 
   $("#btn-help").onclick = () => helpDialog.showModal();
+  $("#btn-help-tour").onclick = () => { helpDialog.close(); showTour(true).catch(() => {}); };
   $("#btn-help-privacy").onclick = () => {
     helpDialog.close();
     $("#btn-settings").click();

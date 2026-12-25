@@ -84,6 +84,24 @@ def test_new_database_starts_with_standard_values_and_no_notice():
     assert services.update_notice() is None
 
 
+def test_tour_shows_only_what_came_after_the_setup(tmp_path):
+    import sqlite3
+    from datetime import date
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    client = TestClient(app)
+    assert client.get("/api/settings").json()["tour_seen"] == date.today().isoformat()  # neu: kennt nur den heutigen Stand
+    with sqlite3.connect(tmp_path / "alt.db") as conn:
+        conn.executescript(db.SCHEMA)
+    db.set_db_path(tmp_path / "alt.db")
+    assert client.get("/api/settings").json()["tour_seen"] == ""  # bestehende Nutzer sehen die Einführung einmal
+    assert client.put("/api/settings", json={"tour_seen": "2026-12-25"}).json()["tour_seen"] == "2026-12-25"
+    assert client.put("/api/settings", json={"tour_seen": "gestern"}).status_code == 422
+
+
 def test_provider_profile_newer_value_wins():
     """Garmin/intervals.icu überschreiben einen getesteten Wert nur, wenn sich ihr Wert seitdem geändert hat."""
     from app import services
