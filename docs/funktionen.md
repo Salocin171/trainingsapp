@@ -211,7 +211,7 @@ Claude sieht den Stand über `get_status` (`illness`); melden lässt sich eine K
 
 Zwischenzeiten, Pace bzw. Leistung und Puls je Abschnitt, dazu je Intervall-Gruppe eine Kurzfassung
 („5 × 4:00 · Ø 1,02 km · Ø 3:55/km · Ø HF 183 · 5/5 im Ziel“) und die Gesamtwerte ([`app/laps.py`](../app/laps.py)).
-Laufen: Pace/km (steigungsbereinigt, falls vorhanden), Puls, Kadenz · Rad: Watt, NP, Puls, Kadenz · Rudern: Split/500 m ·
+Laufen: Pace/km (steigungsbereinigt, falls vorhanden), Puls, Watt, Kadenz · Rad: Watt, NP, Puls, Kadenz · Rudern: Split/500 m ·
 Schwimmen: Pace/100 m, SWOLF, Züge, Lage. Spalte **Puls passt?**: passt der Puls zur Watt- bzw. Tempozone (✓ oder „Z3
 statt Z2“) – erst ab 3 min, weil der Puls hinterherhinkt.
 
@@ -221,6 +221,8 @@ statt Z2“) – erst ab 3 min, weil der Puls hinterherhinkt.
   Einheit.
 - **Rolle ohne Workout auf der Uhr** (z. B. Zwift): der Verlauf wird nach den geplanten Schrittdauern ab Start
   geschnitten.
+- **Nur eine Runde für die ganze Einheit** (typisch Triathlon): der Verlauf wird nach Strecke geschnitten, Laufen und
+  Rudern je 1 km, Rad je 5 km, Schwimmen je 500 m (`laps.SPLIT_METERS`).
 - **Sonst** die Runden, wie aufgezeichnet; beim Schwimmen werden gleich lange Serien gruppiert (z. B. 6 × 100 m).
 
 Runden und Verlauf holt die App beim ersten Öffnen von Garmin und speichert sie dauerhaft zwischen.

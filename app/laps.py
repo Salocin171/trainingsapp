@@ -1,10 +1,11 @@
 """Abschnitte einer erledigten Einheit: Zwischenzeiten, Puls, Pace/Leistung je Intervall – mit Ziel aus dem Plan.
 
-Drei Wege, je nachdem, was Garmin liefert:
+Vier Wege, je nachdem, was Garmin liefert:
     steps  Workout lief auf der Uhr: Runden tragen den Workout-Schritt (wktStepIndex). Runden desselben Schritts
            werden zusammengefasst (z. B. 1000 m Auto-Runde + Rest), jeder Abschnitt bekommt sein Ziel aus dem Plan.
     plan   Keine Schritt-Runden, aber ein zugeordnetes Workout (typisch Rolle mit Zwift/ERG): der Verlauf wird nach
            den geplanten Schrittdauern ab Start der Aufzeichnung geschnitten.
+    splits Nur eine Runde für die ganze Einheit (typisch Triathlon): der Verlauf wird nach Strecke geschnitten.
     laps   Sonst die Runden, wie sie sind (Auto-Runden pro km, Schwimmserien mit Pausen).
 
 Reine Funktionen ohne Datenbank und Netz; Runden/Verlauf kommen aus sync/garmin.parse_laps bzw. parse_stream.
@@ -16,6 +17,7 @@ TARGET_TOLERANCE = 0.02  # 2 % Spielraum, bevor ein Abschnitt als „außerhalb�
 RATED_KINDS = ("interval", "steady")  # Pausen, Ein- und Auslaufen dürfen lockerer sein – dort keine Bewertung
 STEP_COVERAGE = 0.8  # so viel der Zeit müssen Runden mit Workout-Schritt abdecken (sonst lief das Workout nicht mit)
 PLAN_CUT_SPORTS = ("ride",)  # Rolle: Workouts laufen exakt nach Zeit; Laufen/Schwimmen weichen davon ab
+SPLIT_METERS = {"run": 1000, "ride": 5000, "swim": 500, "row": 1000}  # Länge der Abschnitte, wenn es keine Runden gibt
 HR_RATE_SECONDS = 180  # kürzere Abschnitte nicht nach Puls bewerten – der Puls hinkt 2–3 min hinterher
 
 
@@ -125,6 +127,48 @@ def _from_steps(laps: list[dict], workout: dict | None) -> list[dict]:
     return segments
 
 
+def _cut(stream: dict, start: float, stop: float) -> dict | None:
+    """Ausschnitt des Verlaufs von start bis stop (Sekunden) mit Mittelwerten wie eine Runde."""
+    idx = [i for i, x in enumerate(stream["t"]) if start <= x < stop]
+    if not idx:
+        return None
+
+    def avg(key, digits=1):
+        values = [stream[key][i] for i in idx if key in stream and stream[key][i]]
+        return round(sum(values) / len(values), digits) if values else None
+    duration = min(stop, stream["t"][-1]) - start
+    dist = stream.get("distance")
+    distance = (dist[idx[-1]] or 0) - (dist[idx[0]] or 0) if dist else 0
+    seg = {"start": round(start), "duration": round(duration, 1), "distance": round(distance, 1),
+           "speed": round(distance / duration, 3) if distance and duration else None,
+           "gap": avg("gap", 3), "hr": avg("hr"), "power": avg("power"), "cadence": avg("cadence"),
+           "max_hr": max((stream["hr"][i] for i in idx if "hr" in stream and stream["hr"][i]), default=None)}
+    return {k: v for k, v in seg.items() if v is not None}
+
+
+def _splits(stream: dict, sport: str) -> list[dict]:
+    """Verlauf nach Strecke schneiden, z. B. je 1 km. to = Meter ab Start am Ende des Abschnitts. Die Zeit an der Grenze
+    liegt zwischen zwei Messpunkten (alle paar Sekunden) und wird dazwischen linear gerechnet."""
+    points = [(t, d) for t, d in zip(stream["t"], stream.get("distance") or []) if d is not None]
+    points = [(t, d - points[0][1]) for t, d in points]  # im Triathlon zählt Garmin die Strecke über alle Teile weiter
+    step = SPLIT_METERS.get(sport)
+    if not step or not points or points[-1][1] < 2 * step:
+        return []
+    marks, goal = points[:1], step  # (Sekunde, Meter)
+    for (t0, d0), (t1, d1) in zip(points, points[1:]):
+        while d0 < goal <= d1:
+            marks.append((t0 + (t1 - t0) * (goal - d0) / (d1 - d0), goal))
+            goal += step
+    if points[-1][1] - marks[-1][1] >= step / 20:  # Rest am Ende, ein paar Meter fallen weg
+        marks.append(points[-1])
+    out = []
+    for (start, before), (stop, to) in zip(marks, marks[1:]):
+        if seg := _cut(stream, start, stop):
+            out.append({**seg, "distance": round(to - before, 1), "speed": round((to - before) / (stop - start), 3),
+                        "to": round(to), "laps": 1})
+    return out
+
+
 def _from_plan(stream: dict, workout: dict) -> list[dict]:
     """Verlauf nach den geplanten Schrittdauern schneiden (ab Start der Aufzeichnung)."""
     t = stream["t"]
@@ -134,20 +178,8 @@ def _from_plan(stream: dict, workout: dict) -> list[dict]:
         stop = start + float(step.get("duration", 0))
         if start >= end:
             break
-        idx = [i for i, x in enumerate(t) if start <= x < stop]
-        if idx:
-            def avg(key):
-                values = [stream[key][i] for i in idx if key in stream and stream[key][i]]
-                return round(sum(values) / len(values), 1) if values else None
-            duration = min(stop, end) - start
-            dist = stream.get("distance")
-            distance = (dist[idx[-1]] or 0) - (dist[idx[0]] or 0) if dist else 0
-            seg = {"start": round(start), "duration": round(duration, 1), "distance": round(distance, 1),
-                   "speed": round(distance / duration, 3) if distance and duration else None,
-                   "hr": avg("hr"), "power": avg("power"), "cadence": avg("cadence"),
-                   "max_hr": max((stream["hr"][i] for i in idx if "hr" in stream and stream["hr"][i]), default=None)}
-            segments.append({**{k: v for k, v in seg.items() if v is not None},
-                             "kind": step.get("kind"), "group": group, "laps": 1, "planned": step})
+        if seg := _cut(stream, start, stop):
+            segments.append({**seg, "kind": step.get("kind"), "group": group, "laps": 1, "planned": step})
         start = stop
     return segments
 
@@ -204,6 +236,8 @@ def build(activity: dict, laps: list[dict], stream: dict | None, workout: dict |
         source, segments = "steps", _from_steps(laps, workout)
     elif workout and stream and sport in PLAN_CUT_SPORTS and len(_leaf_steps(workout.get("steps", []))) > 1:
         source, segments = "plan", _from_plan(stream, workout)
+    elif stream and len(laps) <= 1 and (splits := _splits(stream, sport)):
+        source, segments = "splits", splits
     else:
         source, segments = "laps", [{**lap, "laps": 1} for lap in laps]
     for s in segments:

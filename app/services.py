@@ -252,8 +252,10 @@ def activity_laps(activity_id: str) -> dict:
             raise ExternalError(f"Runden von Garmin nicht abrufbar: {e}") from e
         db.set_cache(key, datetime.now().isoformat(timespec="minutes"), data)
     workout = _planned_for(activity, settings)
-    if workout and "stream" not in data and activity["sport"] in laps.PLAN_CUT_SPORTS and garmin.is_connected():
-        try:  # nur nötig, wenn nach Plan geschnitten wird (Rolle ohne Workout auf der Uhr)
+    by_plan = workout and activity["sport"] in laps.PLAN_CUT_SPORTS
+    by_distance = len(data["laps"]) <= 1 and activity["sport"] in laps.SPLIT_METERS
+    if (by_plan or by_distance) and "stream" not in data and garmin.is_connected():
+        try:  # nur nötig, wenn geschnitten wird: nach Plan (Rolle ohne Workout auf der Uhr) oder nach Strecke (ohne Runden)
             data["stream"] = garmin.import_stream(raw_id)
             db.set_cache(key, datetime.now().isoformat(timespec="minutes"), data)
         except Exception:  # noqa: BLE001 – dann eben nur die Runden

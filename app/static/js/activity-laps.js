@@ -13,6 +13,7 @@ const KIND = {
 const SOURCE_NOTE = {
   steps: "Abschnitte aus dem Workout auf der Uhr",
   plan: "Nach den Schritten des Plans geschnitten (ab Start der Aufzeichnung)",
+  splits: "Garmin hat hier nur eine Runde, die Abschnitte sind aus dem Verlauf geschnitten",
   laps: "Runden wie aufgezeichnet",
 };
 let token = 0;
@@ -43,7 +44,8 @@ function targetText(t, sport) {
 function label(s, sport, i) {
   const k = KIND[s.kind];
   let text = typeof k === "object" ? k[sport] || k.run : k;
-  if (!text) {  // Runden ohne Workout: Schwimmserie nach Strecke, sonst durchnummeriert
+  if (s.to) text = `bis ${fmtNum(Math.round(s.to / 100) / 10)} km`;  // aus dem Verlauf geschnitten
+  else if (!text) {  // Runden ohne Workout: Schwimmserie nach Strecke, sonst durchnummeriert
     text = sport === "swim" ? `${Math.round(s.distance)} m${s.stroke ? ` ${s.stroke}` : ""}` : `Runde ${i + 1}`;
   } else if (sport === "swim" && s.kind !== "rest" && s.distance) {
     text += ` ${Math.round(s.distance)} m`;
@@ -66,7 +68,8 @@ function columns(sport) {
   }
   // Laufen: steigungsbereinigt (GAP), wie die Bewertung des Ziels
   return [["Zeit", (s) => fmtTime(s.duration)], ["Strecke", (s) => dist(s.distance)],
-    [`Pace${paceUnit(sport)}`, (s) => pace(s.gap || s.speed, sport), "pace"], ...hr, ["Kadenz", (s) => num(s.cadence)]];
+    [`Pace${paceUnit(sport)}`, (s) => pace(s.gap || s.speed, sport), "pace"], ...hr, ["Ø Watt", (s) => num(s.power, " W"), "power"],
+    ["Kadenz", (s) => num(s.cadence)]];
 }
 
 function table(rows, sport, { total = null, targets = false } = {}) {

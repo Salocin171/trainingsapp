@@ -37,6 +37,7 @@ export function openFeedback(a, plan, dayWorkouts = []) {
     a.distance ? ["Distanz", `${fmtNum((a.distance / 1000).toFixed(a.sport === "swim" ? 2 : 1))} km`] : null,
     ["TSS", Math.round(a.tss)],
     m.avg_hr ? ["Ø Puls", `${Math.round(m.avg_hr)} bpm`] : null,
+    m.avg_power ? ["Ø Leistung", `${Math.round(m.avg_power)} W`] : null,
     m.np ? ["NP", `${Math.round(m.np)} W`] : null,
     ef ? ["EF", fmtNum(ef.toFixed(2))] : null,
   ].filter(Boolean);

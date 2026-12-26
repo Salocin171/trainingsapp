@@ -1,7 +1,7 @@
 """Abschnitte einer Aktivität: Runden nach Workout-Schritten, Verlauf nach Plan, Schwimmserien, Garmin-Format."""
 import pytest
 
-from app import laps
+from app import db, laps, services
 from app.sync import garmin
 from app.workouts import repeat, step
 
@@ -63,6 +63,24 @@ def test_ride_without_workout_on_the_device_is_cut_by_the_plan():
     assert [s["power"] for s in intervals] == [280, 280] and [s["rep"] for s in intervals] == ["1/2", "2/2"]
     assert intervals[0]["target"] == {"type": "power", "low": 270, "high": 285} and intervals[0]["in_target"]
     assert res["intervals"][0]["in_target"] == 2
+
+
+def test_single_lap_is_cut_by_distance(monkeypatch):
+    t = list(range(0, 901, 7))  # erster km in 300 s, dann 360 s je km; die Grenzen liegen zwischen zwei Messpunkten
+    meters = [x / 300 * 1000 if x <= 300 else 1000 + (x - 300) / 360 * 1000 for x in t]
+    stream = {"t": t, "distance": [d + 120_000 for d in meters],  # Laufen im Triathlon: Garmin zählt die Strecke weiter
+              "power": [400 if x < 300 else 350 for x in t], "hr": [160] * len(t)}
+    db.upsert_activities([{"id": "garmin:9", "date": "2026-06-07", "sport": "run", "name": "Kuckuckshausen Laufen", "duration": 900,
+                           "tss": 60, "distance": meters[-1], "metrics": {}}])
+    monkeypatch.setattr(garmin, "is_connected", lambda: True)
+    monkeypatch.setattr(garmin, "import_laps", lambda *a: [lap(None, None, 900, meters[-1], 160)])
+    monkeypatch.setattr(garmin, "import_stream", lambda *a: stream)
+    res = services.activity_laps("garmin:9")
+    assert res["source"] == "splits" and [s["to"] for s in res["segments"]] == [1000, 2000, round(meters[-1])]
+    assert [s["duration"] for s in res["segments"][:2]] == pytest.approx([300, 360], abs=0.2)
+    assert [s["power"] for s in res["segments"]] == [400, 350, 350]
+    two = [lap(None, None, 450, 1300, 160)] * 2  # echte Runden gehen vor
+    assert laps.build({"id": "garmin:9", "sport": "run", "metrics": {}}, two, stream, None, RUN_SETTINGS)["source"] == "laps"
 
 
 def test_swim_sets_of_equal_length_are_grouped():
