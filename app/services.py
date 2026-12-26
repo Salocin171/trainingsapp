@@ -442,6 +442,16 @@ def plan_brief(start: str, weeks_: int, notes: str | None) -> tuple[str, list[st
 
 # --- Garmin & andere Quellen -------------------------------------------------
 
+def _days_to_old_multisport() -> int:
+    """Einmal nach dem Update: so weit zurück laden, dass auch früher als „Sonstiges“ gespeicherte Triathlons in Teilen
+    ankommen (duplicates.replace_multisport) – beim Öffnen lädt die App sonst nur die letzten zwei Wochen."""
+    if db.get_cache("multisport"):
+        return 0
+    old = [a["date"] for a in db.list_activities("0001-01-01", date.today().isoformat())
+           if a["id"].startswith("garmin:") and a["sport"] == "other" and a["distance"]]
+    return (date.today() - date.fromisoformat(old[0])).days if old else 0
+
+
 def import_activities(source: str, days: int) -> dict:
     """→ {"imported": neue bzw. aktualisierte Einheiten ohne Doppelte, "withheld": Einheiten, die intervals.icu nicht
     herausgibt und die auch nicht von Garmin da sind}"""
@@ -449,14 +459,18 @@ def import_activities(source: str, days: int) -> dict:
         raise ServiceError("Quelle muss garmin oder intervals sein")
     if source == "intervals":  # Schwellen zuerst: TSS ohne icu_training_load rechnet damit
         refresh_settings_from_intervals()
+    else:
+        days = max(days, _days_to_old_multisport())
     try:
         items = TARGETS[source].import_activities(db.get_settings(), days)
         withheld = [a for a in items if a.get("withheld")]
         items = [a for a in items if not a.get("withheld")]
         count = db.upsert_activities(items)
+        duplicates.replace_multisport(items)
         count -= len(duplicates.clean_up() & {a["id"] for a in items})
         known = db.list_activities((date.today() - timedelta(days=days + 1)).isoformat(), date.today().isoformat()) if withheld else []
         if source == "garmin":
+            db.set_cache("multisport", datetime.now().isoformat(timespec="minutes"), True)
             today = date.today().isoformat()
             db.upsert_wellness({today: TARGETS["garmin"].import_wellness(today)})
     except Exception as e:  # noqa: BLE001
@@ -868,13 +882,14 @@ ZONE_SOURCE_DAYS = 730  # Wettkämpfe der letzten zwei Jahre als Vorschlag
 
 
 def zone_sources() -> dict:
-    """Eigene Daten für den Zonenrechner: als Wettkampf markierte Aktivitäten, Garmin-Prognosen und -CSS (nur aus dem
-    Zwischenspeicher, kein Abruf), FTP-Schätzungen aus der Leistungskurve, aktuelle Einstellungen."""
+    """Eigene Daten für den Zonenrechner: als Wettkampf markierte Aktivitäten (ohne Triathlon-Teile, die laufen mit
+    Vorermüdung), Garmin-Prognosen und -CSS (nur aus dem Zwischenspeicher, kein Abruf), FTP-Schätzungen aus der
+    Leistungskurve, aktuelle Einstellungen."""
     today = date.today()
     settings = db.get_settings()
     activities = db.list_activities((today - timedelta(days=ZONE_SOURCE_DAYS)).isoformat(), today.isoformat())
     races = [{"date": a["date"], "name": a["name"], "sport": a["sport"], "meters": a["distance"], "seconds": a["duration"]}
-             for a in activities if (a.get("metrics") or {}).get("event_type") == "race"
+             for a in activities if a["metrics"].get("event_type") == "race" and not a["metrics"].get("multisport")
              and a["sport"] in ("run", "swim", "row") and a.get("distance") and a.get("duration")]
     cached = db.get_cache("garmin_metrics")
     metrics = (cached[1] if cached else None) or {}

@@ -504,5 +504,10 @@ Dienst und Abschalten auf einem echten Windows.
 ist es dieselbe. Dann bleibt nur die von Garmin (sie hat auch Runden); RPE und Notiz wandern mit. Einheiten, die über Strava
 zu intervals.icu kamen, gibt dessen API nicht weiter. Die App überspringt sie und nennt nach dem Verbinden ihre Zahl.
 
+**Triathlon und Koppeltraining** speichert Garmin als eine Einheit „Multisport“ mit Teilen. Die App übernimmt die Teile:
+Schwimmen, Rad und Laufen zählen je für ihre Sportart (Umfang, Zonen, Bestwerte), die Wechselzeiten nicht. Ist der Triathlon
+bei Garmin als Wettkampf markiert, gilt das für jeden Teil; im Zonenrechner schlägt die App diese Zeiten nicht vor. Früher
+als „Sonstiges“ gespeicherte Triathlons ersetzt der erste Import nach dem Update (`duplicates.replace_multisport`).
+
 Warum Wahoo über intervals.icu? Die Wahoo-Cloud-API braucht einen freigeschalteten Entwickler-Account; intervals.icu
 ist offiziell angebunden und liefert zusätzlich Aktivitäten mit Trainingslast.

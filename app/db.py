@@ -377,10 +377,11 @@ def delete_workout(workout_id: int) -> None:
 # --- Aktivitäten & Wellness ------------------------------------------------
 
 def upsert_activities(items: list[dict]) -> int:
-    """Aktivitäten speichern; von Hand gelöschte (deleted_activities) kommen beim nächsten Import nicht wieder."""
+    """Aktivitäten speichern; von Hand gelöschte (deleted_activities) kommen beim nächsten Import nicht wieder, auch nicht
+    in Teilen (Triathlon, metrics["multisport"])."""
     with connect() as c:
         deleted = {r["id"] for r in c.execute("SELECT id FROM deleted_activities")}
-        items = [a for a in items if a["id"] not in deleted]
+        items = [a for a in items if not deleted & {a["id"], (a.get("metrics") or {}).get("multisport")}]
         for a in items:
             c.execute(
                 "REPLACE INTO activities(id, date, sport, name, duration, tss, distance, metrics) "

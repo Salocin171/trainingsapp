@@ -175,7 +175,7 @@ def import_activities(settings: dict, days: int = 120) -> list[dict]:
     withheld = [{"withheld": True, "start_time": a["start_date_local"]} for a in raw if a.get("_note") and not a.get("type")]
     out = []
     for a in raw:
-        if a.get("_note") and not a.get("type"):
+        if a.get("_note") and not a.get("type") or a.get("type") == "Transition":  # Wechsel im Triathlon: keine Einheit
             continue
         sport = sport_map.get(a.get("type"), "other")
         # ohne Belastung von intervals.icu nicht 0, sondern wie bei Dateien geschätzt (NP, Puls, pauschal)

@@ -71,6 +71,7 @@ function scrollList() {
 
 // „07:00 · Rad locker“ → Uhrzeit klein vorweg, damit der Name mehr Platz hat
 const START = /^(\d{1,2}:\d{2})\s*·\s*/;
+const clockOf = (name) => START.exec(name || "")?.[1].padStart(5, "0");  // zum Sortieren innerhalb eines Tages
 
 function eventCard(arg) {
   const p = arg.event.extendedProps, name = p.name || arg.event.title, time = START.exec(name)?.[1];
@@ -174,7 +175,7 @@ function workoutEvent(w) {
     start: w.date, allDay: true,
     classNames: ["planned", `sport-${w.sport || "other"}`, ...(w.status === "done" ? ["done"] : []),
       ...(c ? [`c-${c.color}`] : []), ...(clash ? ["conflict"] : [])],
-    extendedProps: { workout: w, tip: tips.join("\n"), name: w.name, icon: w.sport || "other",
+    extendedProps: { clock: clockOf(w.name), workout: w, tip: tips.join("\n"), name: w.name, icon: w.sport || "other",
       mark: clash ? "warn" : c?.color === "red" ? "close" : w.status === "done" ? "check" : "",
       meta, sent, note: c?.reason ? `anders als geplant: ${c.reason}` : "" },
   };
@@ -194,7 +195,7 @@ function activityEvent(a, workouts, workoutById) {
   return {
     title: `${same?.name || a.name}${km}, ${Math.round(a.tss)} TSS${rpe}`, start: a.date, allDay: true, editable: false,
     classNames: ["activity", `sport-${a.sport || "other"}`, ...(a.unplanned ? ["unplanned"] : []), ...(c ? [`c-${c.color}`] : [])],
-    extendedProps: { activity: a, plan: same, dayWorkouts: workouts.filter((w) => w.date === a.date), icon: a.sport || "other", mark: "check",
+    extendedProps: { clock: a.metrics?.start_time?.slice(11, 16) || clockOf(same?.name || a.name), activity: a, plan: same, dayWorkouts: workouts.filter((w) => w.date === a.date), icon: a.sport || "other", mark: "check",
       tip: [tip, pulse, "Klick für Details und Feedback"].filter(Boolean).join("\n"),
       name: same?.name || a.name, meta: `${fmtMin(a.duration)}${km}, ${Math.round(a.tss)} TSS${rpe}` },
   };
@@ -255,6 +256,7 @@ export function initCalendar() {
     listDaySideFormat: false,
     stickyHeaderDates: false,
     eventContent: eventCard,
+    eventOrder: "order,clock,title",  // Wettkampf zuerst, dann nach Uhrzeit (Triathlon: Schwimmen, Rad, Laufen)
     datesSet: (info) => {
       scrollListToToday = info.view.type === "listMonth" && !STACKED.matches;
       setTimeout(scrollList);

@@ -56,3 +56,47 @@ def test_strava_entries_are_not_imported_as_empty_activities(monkeypatch):
     items = intervals.import_activities(db.get_settings(), 14)
     assert [a.get("id") for a in items] == [None, "intervals:i2"] and items[0]["withheld"]
     assert services.import_activities("intervals", 14) == {"imported": 1, "withheld": 1} and ids() == {"intervals:i2"}
+
+
+def test_garmin_triathlon_arrives_in_parts(monkeypatch):
+    day = (date.today() - timedelta(days=200)).isoformat()  # älter als das, was beim Öffnen geladen wird
+
+    def raw(id_, kind, start, seconds, parent=None, event="uncategorized"):
+        return {"activityId": id_, "parentId": parent, "activityType": {"typeKey": kind}, "activityName": f"Kuckuckshausen {kind}",
+                "startTimeLocal": f"{day} {start}", "movingDuration": seconds, "distance": 1000.0, "averageHR": 150.0,
+                "eventType": {"typeKey": event}}
+
+    listed = [raw(1, "multi_sport", "08:00:00", 9000, event="race"), raw(2, "open_water_swimming", "08:00:00", 1500, 1),
+              raw(3, "transition_v2", "08:25:00", 200, 1), raw(4, "road_biking", "08:29:00", 4800, 1),
+              raw(5, "running", "09:50:00", 2500, 1), raw(6, "multi_sport", "15:00:00", 600)]  # 6: Garmin nennt keine Teile
+    asked = []
+
+    class Client:
+        def connectapi(self, path, params):
+            asked.append(params["startDate"])
+            assert params["excludeChildren"] == "false"
+            return [a for a in listed if a["startTimeLocal"][:10] >= params["startDate"]] if params["start"] == "0" else []
+
+    monkeypatch.setattr(TARGETS["garmin"], "client", Client)
+    monkeypatch.setattr(TARGETS["garmin"], "import_wellness", lambda day: {})
+    db.upsert_activities([{**act("garmin:1", "08:00:00", 150, "other"), "date": day}])  # so speicherten es frühere Versionen
+    db.save_feedback("garmin:1", {"rpe": 9})
+
+    services.import_activities("garmin", 14)
+    got = {a["id"]: a for a in db.list_activities(day, day)}
+    assert {i: a["sport"] for i, a in got.items()} == {"garmin:2": "swim", "garmin:4": "ride", "garmin:5": "run", "garmin:6": "other"}
+    assert all(got[f"garmin:{i}"]["metrics"]["event_type"] == "race" for i in (2, 4, 5))
+    assert got["garmin:4"]["feedback"] == {"rpe": 9}
+    assert services.zone_sources()["races"] == []
+
+    services.import_activities("garmin", 14)  # nur einmal so weit zurück
+    assert min(asked) <= day < asked[-1]
+    services.import_activities("garmin", 365)  # die Teile bleiben, auch nach erneutem Laden
+    assert len(db.list_activities(day, day)) == 4
+
+
+def test_deleted_triathlon_does_not_come_back_in_parts():
+    db.upsert_activities([act("garmin:1", "08:00:00", 150, "other")])
+    db.delete_activity("garmin:1")
+    part = act("garmin:2", "08:00:00", 25, "swim")
+    assert db.upsert_activities([{**part, "metrics": {**part["metrics"], "multisport": "garmin:1"}}]) == 0 and ids() == set()

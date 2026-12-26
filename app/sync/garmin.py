@@ -289,12 +289,30 @@ def activity_metrics(a: dict, sport: str) -> dict:
     return {k: v for k, v in m.items() if v is not None}
 
 
+def _list_activities(start: str, end: str) -> list[dict]:
+    """Wie get_activities_by_date der Bibliothek, aber mit den Teilen eines Triathlons (excludeChildren)."""
+    params, out = {"startDate": start, "endDate": end, "limit": "100", "excludeChildren": "false"}, []
+    for first in range(0, 100_000, 100):  # begrenzt, falls Garmin nie eine leere Seite liefert
+        page = client().connectapi("/activitylist-service/activities/search/activities", params={**params, "start": str(first)})
+        if not page:
+            break
+        out += page
+    return out
+
+
 def import_activities(settings: dict, days: int = 120) -> list[dict]:
-    start = (date.today() - timedelta(days=days)).isoformat()
-    raw = client().get_activities_by_date(start, date.today().isoformat())
+    """Mehrsport (Triathlon, Koppeltraining) kommt in Teilen: Schwimmen, Rad und Laufen zählen je für ihre Sportart, die
+    Wechsel nicht. metrics["multisport"] = Kennung der Gesamteinheit, von ihr kommt auch das Kennzeichen „Wettkampf“."""
+    raw = _list_activities((date.today() - timedelta(days=days)).isoformat(), date.today().isoformat())
+    by_id, split = {a["activityId"]: a for a in raw}, {a.get("parentId") for a in raw}
     out = []
     for a in raw:
-        sport = sport_from_text(a.get("activityType", {}).get("typeKey", ""))
+        type_key, parent = (a.get("activityType") or {}).get("typeKey", ""), a.get("parentId")
+        if a["activityId"] in split or parent and "transition" in type_key:
+            continue
+        if parent in by_id:
+            a = {**a, "eventType": by_id[parent].get("eventType")}
+        sport = sport_from_text(type_key)
         tss, source = activity_tss(a, settings, sport)
         out.append({
             "id": f"garmin:{a['activityId']}",
@@ -304,7 +322,7 @@ def import_activities(settings: dict, days: int = 120) -> list[dict]:
             "duration": int(a.get("movingDuration") or a.get("duration") or 0),
             "tss": round(tss, 1),
             "distance": float(a.get("distance") or 0),
-            "metrics": {**activity_metrics(a, sport), "tss_source": source},
+            "metrics": {**activity_metrics(a, sport), "tss_source": source, **({"multisport": f"garmin:{parent}"} if parent else {})},
         })
     return out
 
