@@ -38,10 +38,11 @@ Später: *Einstellungen → Einrichtung erneut durchgehen*.
 
 ## Zonenrechner
 
-Knopf **Zonen** oben (oder *Einstellungen → Körper & Schwellen → Aus Wettkampfzeiten berechnen*). Je Sportart Ergebnisse
-eintragen; die App schätzt die Schwelle und zeigt **Zone 2** aus dem Zonenmodell der App, andere Modelle als Balken zum
-Vergleich. „Übernehmen“ schreibt den Wert mit Herkunft „Test“ in die Einstellungen – Garmin ersetzt ihn nur noch durch
-einen neueren Garmin-Wert. Rechnung in [`app/zones.py`](../app/zones.py), Eingaben werden gemerkt (`zone_inputs`).
+Seite **Zonen** oben, auf dem Handy unter *Mehr* (oder *Einstellungen → Körper & Schwellen → Aus Wettkampfzeiten
+berechnen*). Je Sportart Ergebnisse eintragen; die App schätzt die Schwelle und zeigt **Zone 2** aus dem Zonenmodell der
+App, andere Modelle als Balken zum Vergleich. „Übernehmen“ schreibt den Wert mit Herkunft „Test“ in die Einstellungen –
+Garmin ersetzt ihn nur noch durch einen neueren Garmin-Wert. Rechnung in [`app/zones.py`](../app/zones.py), Eingaben
+werden gemerkt (`zone_inputs`).
 
 **Ein Zonenmodell je Sportart** (`zones.ZONE_MODEL`): Zone 2 nach Watt bzw. Tempo ist Zone 2 nach Puls. Daraus kommen die
 Zonen im Rechner, die Pulszonen, die Einordnung locker/mittel/hart, der Abgleich Watt/Tempo gegen Puls und die Zonen im

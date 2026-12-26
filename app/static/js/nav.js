@@ -1,4 +1,4 @@
-// Seiten (Kalender, Analyse) über die Adresse #kalender bzw. #analyse/<Reiter>: So funktionieren Zurück und Lesezeichen.
+// Seiten (Kalender, Analyse, Zonen) über die Adresse, z. B. #analyse/<Reiter>: So funktionieren Zurück und Lesezeichen.
 // Dazu das Menü „Mehr“ und Knöpfe, die auf einen anderen verweisen (data-click): untere Leiste auf dem Handy, leere Seiten.
 import { $ } from "./core.js";
 

@@ -1,10 +1,10 @@
 // Zonenrechner: Wettkampf- und Testzeiten → Schwellen, wahrscheinliche Zone 2 und alle Zonen (Modelle: app/zones.py).
 // Jede Eingabe rechnet sofort neu; die Eingaben merkt sich der Server (Einstellung zone_inputs).
-import { $, api, dataChanged, meta, state, toast } from "./core.js";
+import { $, api, dataChanged, meta, onDataChanged, state, toast } from "./core.js";
 import { escapeHtml, fmtDate, fmtNum, secToPace } from "./format.js";
-import { showPanel } from "./sheet.js";
+import { onPage } from "./nav.js";
 
-const dialog = $("#zones-dialog");
+const page = $("#page-zonen");
 const DIST = {  // feste Strecken je Sport; weitere frei eingeben
   run: [[5000, "5 km"], [10000, "10 km"], [21097.5, "Halbmarathon"], [42195, "Marathon"]],
   swim: [[400, "400 m"], [200, "200 m"]],
@@ -193,7 +193,7 @@ function rideHtml() {
 }
 
 async function planFtpTest(kind) {
-  const date = dialog.querySelector("[data-test-date]").value;
+  const date = page.querySelector("[data-test-date]").value;
   if (!date) return toast("Erst ein Datum wählen.");
   const t = await api(`/api/templates/${kind}?sport=ride`);
   const workout = Object.fromEntries(["sport", "name", "description", "target", "template", "steps"].map((k) => [k, t[k]]));
@@ -256,7 +256,7 @@ function vo2Html() {
 }
 
 function renderInputs() {
-  for (const el of dialog.querySelectorAll("[data-zc]")) {
+  for (const el of page.querySelectorAll("[data-zc]")) {
     const sport = el.dataset.zc;
     el.innerHTML = sport === "ride" ? rideHtml() : sport === "hr" ? hrHtml() : sport === "vo2" ? vo2Html() : rowsHtml(sport);
   }
@@ -432,7 +432,7 @@ function renderVo2(v) {
   const blocks = sports.map(([k, label]) => {
     const s = v[k];
     const notes = s.estimates.filter((e) => e.note && !noted.has(e.key) && noted.add(e.key)).map((e) => `<li><b>${escapeHtml(e.name)}:</b> ${escapeHtml(e.note)}</li>`).join("");
-    return `<section class="zc-vo2"><h4>${label}: wahrscheinlich ${fmtNum(s.result.value)} <small>ml/kg/min</small></h4>
+    return `<section class="zc-vo2"><h3>${label}: wahrscheinlich ${fmtNum(s.result.value)} <small>ml/kg/min</small></h3>
       ${vo2Chart(s.estimates, s.result)}${confidence(s.result.confidence)}
       ${s.missing.length ? `<p class="hint">Weitere Methoden mit: ${s.missing.map(escapeHtml).join(", ")}.</p>` : ""}
       ${notes ? `<ul class="zc-notes">${notes}</ul>` : ""}</section>`;
@@ -478,29 +478,42 @@ async function apply(sport, value) {
   state.settings = await api("/api/settings", { method: "PUT", body });
   toast("In die Einstellungen übernommen");
   (state.settings.threshold_hints || []).forEach((h) => toast(h.text, 10000));
-  dataChanged();
-  calculate();
+  dataChanged();  // rechnet auch hier neu (bindZones)
 }
 
-// --- Öffnen und Verdrahten
+// --- Anzeigen und Verdrahten
 
-export async function openZones(section) {
-  sources = await api("/api/zones/sources");
-  initRows(sources.inputs || {});
-  renderInputs();
-  const main = state.settings.main_sport;
-  showPanel(dialog, section || (main === "triathlon" ? "run" : main) || "run");
-  dialog.showModal();
-  await calculate();
+// Bei jedem Öffnen der Seite; angefangene Eingaben bleiben stehen
+async function load() {
+  const say = (html) => page.querySelectorAll(".zc-out").forEach((el) => (el.innerHTML = html));
+  if (!rows.run) say(empty("Lade deine Zeiten und Schwellen …"));
+  try {
+    sources = await api("/api/zones/sources");
+    if (!rows.run) initRows(sources.inputs || {});
+    renderInputs();
+    await calculate();
+  } catch (e) {
+    say(empty(`Die Zonen ließen sich nicht laden. ${escapeHtml(e.message)}`));
+  }
+}
+
+function showSection(part) {
+  const tabs = [...$("#zones-tabs").children], find = (name) => tabs.find((a) => a.hash === `#zonen/${name}`);
+  const tab = find(part) || find(state.settings.main_sport) || tabs[0];
+  tabs.forEach((a) => (a === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  tab.scrollIntoView({ block: "nearest", inline: "center" });
+  page.querySelectorAll("[data-panel]").forEach((p) => (p.hidden = tab.hash !== `#zonen/${p.dataset.panel}`));
 }
 
 export function bindZones() {
-  $("#btn-zones").onclick = () => openZones().catch((e) => toast(e.message, 6000));
-  $("#zones-nav").onclick = (e) => {
-    const b = e.target.closest("[data-section]");
-    if (b) showPanel(dialog, b.dataset.section);
-  };
-  dialog.addEventListener("input", (e) => {
+  onPage("zonen", (part, changed) => {
+    showSection(part);
+    if (changed || !rows.run) load();
+    else { page.scrollTo(0, 0); scrollTo(0, 0); }  // schmal scrollt das Fenster statt der Seite
+  });
+  // z. B. Schwellen in den Einstellungen geändert, die sich über dieser Seite öffnen
+  onDataChanged(() => { if (rows.run && document.body.dataset.page === "zonen") calculate().catch((e) => toast(e.message, 6000)); });
+  page.addEventListener("input", (e) => {
     const t = e.target, d = t.dataset;
     if (d.field) {
       const row = rows[d.sport][d.i];
@@ -518,11 +531,11 @@ export function bindZones() {
       if (!last.preset && (last.meters || last.time)) {
         rows[d.sport].push({ meters: null, label: "", preset: false, time: "" });
         t.closest(".zc-in").innerHTML = rowsHtml(d.sport);
-        dialog.querySelector(`[data-sport="${d.sport}"][data-i="${d.i}"][data-field="${d.field}"]`)?.focus();
+        page.querySelector(`[data-sport="${d.sport}"][data-i="${d.i}"][data-field="${d.field}"]`)?.focus();
       }
     } else if ("test" in d) {
       ftpTest = t.value;
-      const box = dialog.querySelector('[data-zc="ride"]');
+      const box = page.querySelector('[data-zc="ride"]');
       box.innerHTML = rideHtml();
       box.querySelector("[data-test]:checked").focus();
       return;
@@ -534,13 +547,13 @@ export function bindZones() {
     } else if (d.hr) {
       hr[d.hr] = t.value;
       // Maximalpuls steht in „Puls“ und „VO2max“ – das andere Feld mitziehen
-      dialog.querySelectorAll(`[data-hr="${d.hr}"]`).forEach((el) => { if (el !== t) el.value = t.value; });
+      page.querySelectorAll(`[data-hr="${d.hr}"]`).forEach((el) => { if (el !== t) el.value = t.value; });
     } else if (d.vo2) {
       vo2[d.vo2] = d.vo2 === "row_experienced" ? t.value === "true" : t.value;
     } else return;
     schedule();
   });
-  dialog.addEventListener("click", (e) => {
+  page.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.dataset.ftpTest) {
@@ -565,6 +578,4 @@ export function bindZones() {
       schedule();
     }
   });
-  // Enter in einem Feld soll den Dialog nicht schließen
-  dialog.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") e.preventDefault(); });
 }

@@ -20,7 +20,7 @@
       <nav class="main-nav" aria-label="Bereiche">
         <a href="#kalender" data-nav="kalender"><svg class="ico"><use href="/static/icons.svg#calendar"/></svg>Kalender</a>
         <a href="#analyse" data-nav="analyse"><svg class="ico"><use href="/static/icons.svg#analysis"/></svg>Analyse</a>
-        <button id="btn-zones" class="wide-only" title="Schwellen und Zonen aus Wettkampf- und Testzeiten"><svg class="ico"><use href="/static/icons.svg#zones"/></svg>Zonen</button>
+        <a href="#zonen" data-nav="zonen" id="nav-zones" class="wide-only"><svg class="ico"><use href="/static/icons.svg#zones"/></svg>Zonen</a>
         <button class="bar-only new" data-click="btn-new" aria-label="Neues Workout"><svg class="ico"><use href="/static/icons.svg#plus"/></svg></button>
         <button id="btn-timer" title="Intervall-Timer für Kraft/Stabi"><svg class="ico"><use href="/static/icons.svg#timer"/></svg>Timer</button>
         <button class="bar-only" popovertarget="more-menu"><svg class="ico"><use href="/static/icons.svg#dots"/></svg>Mehr</button>
@@ -37,16 +37,27 @@
         <p id="season-sub"></p>
       </div>
     </section>
-    <section class="an-head" aria-label="Analyse">
+    <section class="an-head" data-head="analyse" aria-label="Analyse">
       <h1 class="sr-only">Analyse</h1>
       <nav id="an-tabs" class="an-tabs" aria-label="Bereiche der Analyse"></nav>
       <div id="an-chips" class="an-chips"></div>
+    </section>
+    <section class="an-head" data-head="zonen" aria-label="Zonen">
+      <h1 class="sr-only">Zonen</h1>
+      <nav id="zones-tabs" class="an-tabs" aria-label="Bereiche der Zonen">
+        <a href="#zonen/run">Laufen</a>
+        <a href="#zonen/ride">Rad</a>
+        <a href="#zonen/swim">Schwimmen</a>
+        <a href="#zonen/row">Rudern</a>
+        <a href="#zonen/hr">Puls</a>
+        <a href="#zonen/vo2">VO2max</a>
+      </nav>
     </section>
   </header>
   <div id="more-menu" class="menu" popover>
     <button id="btn-import"><svg class="ico"><use href="/static/icons.svg#refresh"/></svg><span>Aktivitäten<small>Laden, Datei hochladen, von Hand eintragen</small></span></button>
     <button id="btn-plan"><svg class="ico"><use href="/static/icons.svg#import"/></svg><span>Plan importieren<small>Ganze Blöcke auf einmal, auch von einer KI</small></span></button>
-    <button class="bar-only" data-click="btn-zones"><svg class="ico"><use href="/static/icons.svg#zones"/></svg><span>Zonen<small>Schwellen aus Wettkampf- und Testzeiten</small></span></button>
+    <button class="bar-only" data-click="nav-zones"><svg class="ico"><use href="/static/icons.svg#zones"/></svg><span>Zonen<small>Schwellen aus Wettkampf- und Testzeiten</small></span></button>
     <button id="btn-background"><svg class="ico"><use href="/static/icons.svg#photo"/></svg><span>Hintergrund<small>Himmel oder Foto über der Saison</small></span></button>
     <button id="btn-settings"><svg class="ico"><use href="/static/icons.svg#settings"/></svg><span>Einstellungen</span></button>
     <button id="btn-help"><svg class="ico"><use href="/static/icons.svg#help"/></svg><span>Hilfe und erste Schritte</span></button>
@@ -122,6 +133,63 @@
       <button id="btn-filter-save" class="primary">Speichern</button>
     </div>
     <button id="btn-top" class="icon" title="Nach oben" aria-label="Nach oben" hidden><svg class="ico"><use href="/static/icons.svg#update"/></svg></button>
+  </main>
+
+  <!-- Zonenrechner: Schwellen und Zone 2 aus Wettkampf- und Testergebnissen (js/zones.js) -->
+  <main id="page-zonen" hidden>
+    <div class="zc-page">
+      <section class="zc" data-panel="run">
+        <div class="card">
+          <h2>Deine Zeiten</h2>
+          <p class="lead">Trag aktuelle Wettkampf- oder Testzeiten ein. Je mehr Strecken, desto genauer wird deine persönliche Ausdauerkurve.</p>
+          <div class="zc-in" data-zc="run"></div>
+        </div>
+        <div class="card zc-out" id="zc-out-run"></div>
+      </section>
+      <section class="zc" data-panel="ride" hidden>
+        <div class="card">
+          <h2>Deine Leistung</h2>
+          <p class="lead">Ein Wert reicht. Mehrere Tests werden zusammengeführt, die Spanne zeigt, wie gut sie übereinstimmen.</p>
+          <div class="zc-in" data-zc="ride"></div>
+        </div>
+        <div class="card zc-out" id="zc-out-ride"></div>
+      </section>
+      <section class="zc" data-panel="swim" hidden>
+        <div class="card">
+          <h2>Deine Zeiten</h2>
+          <p class="lead">Der CSS-Test: nach dem Einschwimmen 400 m so schnell wie möglich, ein paar Minuten Pause, dann 200 m.</p>
+          <div class="zc-in" data-zc="swim"></div>
+        </div>
+        <div class="card zc-out" id="zc-out-swim"></div>
+      </section>
+      <section class="zc" data-panel="row" hidden>
+        <div class="card">
+          <h2>Deine Zeiten</h2>
+          <p class="lead">Am besten ein aktueller 2000-m-Test auf dem Ergometer, dazu gern eine längere Strecke (z. B. 6000 m).</p>
+          <div class="zc-in" data-zc="row"></div>
+        </div>
+        <div class="card zc-out" id="zc-out-row"></div>
+      </section>
+      <section class="zc" data-panel="hr" hidden>
+        <div class="card">
+          <h2>Deine Pulswerte</h2>
+          <p class="lead">Mit der Laktatschwellen-Herzfrequenz (LTHR) werden die Zonen individuell. Test: 30 min allein so schnell wie
+            möglich, LTHR = Ø Puls der letzten 20 Minuten.</p>
+          <div class="zc-in" data-zc="hr"></div>
+        </div>
+        <div class="card zc-out" id="zc-out-hr"></div>
+      </section>
+      <section class="zc" data-panel="vo2" hidden>
+        <div class="card">
+          <h2>Deine Angaben</h2>
+          <p class="lead">Mehrere Formeln, ein Vorschlag: Die App rechnet mit allem, was du angibst, und nimmt den Wert, bei dem
+            die meisten Methoden übereinstimmen – je Sportart getrennt.</p>
+          <div class="zc-in" data-zc="vo2"></div>
+        </div>
+        <div class="card zc-out" id="zc-out-vo2"></div>
+      </section>
+      <p class="muted small">Schätzungen aus veröffentlichten Modellen, kein Labortest. Eingaben werden gemerkt.</p>
+    </div>
   </main>
 
   <!-- Workout-Editor -->
@@ -658,65 +726,6 @@
           <button type="button" id="btn-manual-save" class="primary">Eintragen</button>
         </div>
       </section>
-    </form>
-  </dialog>
-
-  <!-- Zonenrechner: Schwellen und Zone 2 aus Wettkampf- und Testergebnissen -->
-  <dialog id="zones-dialog" class="sheet" aria-labelledby="zones-title">
-    <form method="dialog" class="sheet-form">
-      <header class="sheet-head">
-        <h2 id="zones-title">Zonenrechner</h2>
-        <button value="close" class="ghost" aria-label="Schließen">✕</button>
-      </header>
-      <div class="sheet-body">
-        <nav class="sheet-nav" id="zones-nav" aria-label="Sportarten">
-          <button type="button" data-section="run">Laufen</button>
-          <button type="button" data-section="ride">Rad</button>
-          <button type="button" data-section="swim">Schwimmen</button>
-          <button type="button" data-section="row">Rudern</button>
-          <button type="button" data-section="hr">Puls</button>
-          <button type="button" data-section="vo2">VO2max</button>
-        </nav>
-        <div class="sheet-panels">
-          <section data-panel="run">
-            <h3>Laufen</h3>
-            <p class="lead">Trag aktuelle Wettkampf- oder Testzeiten ein. Je mehr Strecken, desto genauer wird deine persönliche Ausdauerkurve.</p>
-            <div class="zc"><div class="zc-in" data-zc="run"></div><div class="zc-out" id="zc-out-run"></div></div>
-          </section>
-          <section data-panel="ride" hidden>
-            <h3>Rad</h3>
-            <p class="lead">Ein Wert reicht. Mehrere Tests werden zusammengeführt, die Spanne zeigt, wie gut sie übereinstimmen.</p>
-            <div class="zc"><div class="zc-in" data-zc="ride"></div><div class="zc-out" id="zc-out-ride"></div></div>
-          </section>
-          <section data-panel="swim" hidden>
-            <h3>Schwimmen</h3>
-            <p class="lead">Der CSS-Test: nach dem Einschwimmen 400 m so schnell wie möglich, ein paar Minuten Pause, dann 200 m.</p>
-            <div class="zc"><div class="zc-in" data-zc="swim"></div><div class="zc-out" id="zc-out-swim"></div></div>
-          </section>
-          <section data-panel="row" hidden>
-            <h3>Rudern</h3>
-            <p class="lead">Am besten ein aktueller 2000-m-Test auf dem Ergometer, dazu gern eine längere Strecke (z. B. 6000 m).</p>
-            <div class="zc"><div class="zc-in" data-zc="row"></div><div class="zc-out" id="zc-out-row"></div></div>
-          </section>
-          <section data-panel="hr" hidden>
-            <h3>Puls</h3>
-            <p class="lead">Mit der Laktatschwellen-Herzfrequenz (LTHR) werden die Zonen individuell. Test: 30 min allein so schnell wie
-              möglich, LTHR = Ø Puls der letzten 20 Minuten.</p>
-            <div class="zc"><div class="zc-in" data-zc="hr"></div><div class="zc-out" id="zc-out-hr"></div></div>
-          </section>
-          <section data-panel="vo2" hidden>
-            <h3>VO2max</h3>
-            <p class="lead">Mehrere Formeln, ein Vorschlag: Die App rechnet mit allem, was du angibst, und nimmt den Wert, bei dem
-              die meisten Methoden übereinstimmen – je Sportart getrennt.</p>
-            <div class="zc"><div class="zc-in" data-zc="vo2"></div><div class="zc-out" id="zc-out-vo2"></div></div>
-          </section>
-        </div>
-      </div>
-      <footer class="sheet-foot">
-        <span class="muted small">Schätzungen aus veröffentlichten Modellen, kein Labortest. Eingaben werden gemerkt.</span>
-        <span class="grow"></span>
-        <button value="close" class="primary">Fertig</button>
-      </footer>
     </form>
   </dialog>
 

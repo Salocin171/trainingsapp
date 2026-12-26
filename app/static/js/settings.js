@@ -7,7 +7,6 @@ import {
 } from "./labels.js";
 import { guardClose, showPanel } from "./sheet.js";
 import { openSetup } from "./setup.js";
-import { openZones } from "./zones.js";
 
 const settingsDialog = $("#settings");
 const sform = $("#settings-form");
@@ -429,7 +428,7 @@ export function bindSettings() {
   });
   $("#btn-open-setup").onclick = () => leaveForSetup("sport");
   $("#btn-garmin-connect").onclick = () => leaveForSetup("watch");
-  $("#btn-open-zones").onclick = () => leaveFor(() => openZones().catch((e) => toast(e.message, 6000)));
+  $("#btn-open-zones").onclick = () => leaveFor(() => { location.hash = "#zonen"; });
   $("#btn-save-settings").onclick = withBusy($("#btn-save-settings"), saveSettings);
   $("#btn-intervals-check").onclick = withBusy($("#btn-intervals-check"), async () => {
     if (!await connectIntervals("#intervals-check-state", sform.intervals_api_key, sform.intervals_athlete_id)) return;
