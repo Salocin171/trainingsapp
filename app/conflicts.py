@@ -11,6 +11,7 @@ Regeln (nur zukünftige, noch nicht erledigte Workouts):
 - Nach dem Rennen: Regenerationstage → nichts Hartes, nicht über 50 min, kein Stabi; Erholung → keine Intensität;
   Laufpause → Rad statt Laufen (oder entfernen, wenn am Tag schon Rad geplant ist)
 """
+import re
 from datetime import date
 
 from . import races, templates
@@ -26,13 +27,14 @@ def _minutes(w: dict) -> int:
     return round(total_duration(w.get("steps", [])) / 60)
 
 
-def _replacement(w: dict, kind: str, sport: str, minutes: int, race: dict) -> dict:
+def replacement(w: dict, kind: str, sport: str, minutes: int, why: str) -> dict:
     """Neues Workout am selben Tag, Sync-Infos bleiben erhalten (Geräte werden aktualisiert)."""
     new = templates.build(kind, sport, minutes)
+    clock, name = re.match(r"(\d{1,2}:\d{2}\s*·\s*)?(.*)", w.get("name") or "Workout", re.S).groups()  # Uhrzeit vorn bleibt
     return {
         **w, **new, "date": w["date"],
-        "name": f"{new['name']} (statt {w.get('name', 'Workout')})"[:120],
-        "description": f"Angepasst wegen {race['name']} am {race['date']}. {new['description']}",
+        "name": f"{clock or ''}{new['name']} (statt {name})"[:120],
+        "description": f"Angepasst wegen {why}. {new['description']}",
     }
 
 
@@ -58,7 +60,7 @@ def check(workouts: list[dict], race_list_: list[dict], today: date, rides: bool
         if not e:
             continue
         r, days, sport, minutes = e["race"], e["days"], w.get("sport"), _minutes(w)
-        prio = r.get("priority", "C")
+        prio, why = r.get("priority", "C"), f"{r['name']} am {r['date']}"
         found = None  # (Phase, Problem, Aktion, Vorschlag)
 
         if e["type"] == "race":
@@ -69,28 +71,28 @@ def check(workouts: list[dict], race_list_: list[dict], today: date, rides: bool
                 found = ("Taper", "Stabi/Kraft im Mini-Taper erzeugt Muskelkater.", "delete", None)
             elif sport in templates.ENDURANCE_SPORTS and prio != "C" and days == 1 and (templates.is_hard_workout(w) or minutes > limit):
                 found = ("Taper", "Am Vortag nur kurz aktivieren.", "update",
-                         _replacement(w, "openers", sport, 30 if sport == "ride" else 20, r))
+                         replacement(w, "openers", sport, 30 if sport == "ride" else 20, why))
             elif sport in templates.ENDURANCE_SPORTS and templates.is_hard_workout(w) and (prio == "C" or days <= 3):
                 found = ("Taper", f"Harte Einheit {days} Tag(e) vor dem Wettkampf.", "update",
-                         _replacement(w, "endurance", sport, min(minutes, limit), r))
+                         replacement(w, "endurance", sport, min(minutes, limit), why))
             elif sport in templates.ENDURANCE_SPORTS and prio != "C" and minutes > limit:
                 found = ("Taper", f"{minutes} min sind im Mini-Taper zu lang (max. {limit} min).", "update",
-                         _replacement(w, "recovery" if days <= 3 else "endurance", sport, limit, r))
+                         replacement(w, "recovery" if days <= 3 else "endurance", sport, limit, why))
         else:  # nach dem Rennen
             same_day_ride = any(x.get("sport") == "ride" and x is not w for x in by_day.get(w["date"], []))
             if sport == "run" and days <= e["no_run"]:
                 found = ("Laufpause", f"Laufpause nach dem Wettkampf (Tag {days}/{e['no_run']}).",
                          *(("delete", None) if same_day_ride or not rides else
-                           ("update", _replacement(w, "recovery", "ride", min(max(minutes, 30), 60), r))))
+                           ("update", replacement(w, "recovery", "ride", min(max(minutes, 30), 60), why))))
             elif days <= e["rest"]:
                 if sport == "strength":
                     found = ("Regeneration", "Kein Stabi in den ersten Tagen nach dem Wettkampf.", "delete", None)
                 elif sport in templates.ENDURANCE_SPORTS and (templates.is_hard_workout(w) or minutes > REST_TOLERANCE):
                     found = ("Regeneration", f"Tag {days} nach dem Wettkampf: nur kurz und sehr locker.", "update",
-                             _replacement(w, "recovery", sport, min(minutes, REST_MAX_MINUTES), r))
+                             replacement(w, "recovery", sport, min(minutes, REST_MAX_MINUTES), why))
             elif days <= e["recovery"] and sport in templates.ENDURANCE_SPORTS and templates.is_hard_workout(w):
                 found = ("Erholung", f"Intensität in der Erholung (Tag {days}/{e['recovery']}).", "update",
-                         _replacement(w, "endurance", sport, round(minutes * 0.8), r))
+                         replacement(w, "endurance", sport, round(minutes * 0.8), why))
 
         if found:
             phase, problem, action, proposal = found

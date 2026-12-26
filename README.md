@@ -100,6 +100,8 @@ Coros und Wahoo** verbinden. Ohne diese Wege: Menü *Mehr (…) → Aktivitäten
 - **Periodisierung und Vorschläge**: Blöcke rückwärts vom Wettkampf, Belastungs-/Entlastungswochen, Soll-Stunden,
   Hitzetraining (optional), Regeln für harte Einheiten, B-/C-Wettkämpfe mit Mini-Taper und Erholung. Vorschläge
   lassen sich abschalten.
+- **Krankheit**: krank melden pausiert den Plan und räumt die Geräte ab; die App fragt täglich nach, danach beginnt ein
+  lockerer Wiedereinstieg.
 - **Plan vs. Ist**: importierte Aktivitäten werden den Workouts zugeordnet (Compliance-Farben), RPE und Befinden fließen
   in die Vorschläge ein.
 - **Abschnitte** jeder Einheit: Zwischenzeiten, Pace/Watt und Puls je Intervall, verglichen mit dem Ziel aus dem Plan.

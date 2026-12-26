@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException
 
 from .. import db, services, volume
-from ..schemas import ApplyConflictsIn, GoalIn
+from ..schemas import ApplyConflictsIn, GoalIn, IllnessIn, RecoveredIn
 from ..workouts import summarize
 
 router = APIRouter(prefix="/api")
@@ -62,3 +62,44 @@ def save_goal(body: GoalIn):
 def delete_goal(goal_id: int):
     db.delete_goal(goal_id)
     return {"ok": True}
+
+
+# --- Krankheit ------------------------------------------------------------------
+
+@router.get("/illness")
+def list_illnesses():
+    return services.illnesses()
+
+
+@router.post("/illness")
+def report_illness(body: IllnessIn):
+    return services.report_illness(body.start, body.end, body.fever, body.easy)
+
+
+@router.post("/illness/devices")
+def update_devices(skip: int = 0):
+    """Geräte stückweise an den Plan angleichen (krank: abräumen, gesund: wieder senden)."""
+    return services.update_devices(max(0, skip))
+
+
+@router.post("/illness/{illness_id}/still")
+def still_ill(illness_id: int):
+    return _found(services.still_ill, illness_id)
+
+
+@router.post("/illness/{illness_id}/recovered")
+def recovered(illness_id: int, body: RecoveredIn):
+    return _found(services.recover, illness_id, body.end, body.fever, body.easy)
+
+
+@router.delete("/illness/{illness_id}")
+def delete_illness(illness_id: int):
+    """Krankmeldung zurücknehmen: herausgenommene Trainings kommen wieder in den Plan."""
+    return _found(services.delete_illness, illness_id)
+
+
+def _found(action, *args):
+    try:
+        return action(*args)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None

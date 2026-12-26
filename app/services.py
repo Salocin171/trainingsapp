@@ -11,9 +11,10 @@ Services kennen kein HTTP. Erwartbare Fehler werfen sie als ServiceError (→ 40
 import logging
 import time
 from datetime import date, datetime, timedelta
+from threading import Lock
 
-from . import (activity_files, analysis, availability, compliance, conflicts, db, duplicates, feedback, insights, laps, library, nutrition,
-               periodization, plan_import, plan_prompt, recommend, reports, volume, zones)
+from . import (activity_files, analysis, availability, compliance, conflicts, db, duplicates, feedback, illness, insights, laps, library,
+               nutrition, periodization, plan_import, plan_prompt, recommend, reports, volume, zones)
 from .load import compute_series, daily_tss
 from .sync import TARGETS, available, supports
 from .sync import status as sync_status
@@ -43,7 +44,11 @@ def connected(settings: dict | None = None) -> dict:
 # --- Workouts speichern, übertragen, löschen ---------------------------------
 
 def sync_workout(workout: dict, targets: list[str], settings: dict | None = None) -> dict:
-    """An die gewünschten Ziele senden. Fehler pro Ziel sammeln statt abzubrechen."""
+    """An die gewünschten Ziele senden. Fehler pro Ziel sammeln statt abzubrechen. Bei Krankheit wird nur gemerkt, wohin
+    das Workout soll (paused); update_devices holt es nach."""
+    if _current_illness():
+        saved = db.save_workout({**workout, "paused": sorted({*(workout.get("paused") or []), *targets})})
+        return {"workout": summarize(saved), "errors": {}, "warnings": [PAUSED]}
     settings = settings or db.get_settings()
     sync = dict(workout.get("sync") or {})
     errors = {}
@@ -55,7 +60,9 @@ def sync_workout(workout: dict, targets: list[str], settings: dict | None = None
             sync[name] = TARGETS[name].push(workout, settings)
         except Exception as e:  # noqa: BLE001 – Fehlermeldung geht an die Oberfläche
             errors[name] = str(e)
-    saved = db.save_workout({**workout, "sync": sync})
+    waiting = [t for t in workout.get("paused") or [] if t not in targets or t in errors]
+    saved = db.save_workout({**{k: v for k, v in workout.items() if k != "paused"}, "sync": sync,
+                             **({"paused": waiting} if waiting else {})})
     return {"workout": summarize(saved), "errors": errors, **_sync_warnings(saved, targets, settings)}
 
 
@@ -156,6 +163,8 @@ def bulk_sync(target: str, days: int, resend: bool) -> dict:
     """Alle geplanten, noch nicht übertragenen Workouts ab heute an ein Ziel senden (z. B. nach der Einrichtung)."""
     if target not in TARGETS:
         raise ServiceError(f"Unbekanntes Ziel: {target}")
+    if _current_illness():
+        raise ServiceError(PAUSED)
     today = date.today()
     settings = db.get_settings()
     pending = [w for w in db.list_workouts(today.isoformat(), (today + timedelta(days=days)).isoformat())
@@ -190,7 +199,9 @@ def calendar(start: str, end: str) -> dict:
     races = [{"name": settings["goal_name"] or "Wettkampf", "date": settings["goal_date"], "priority": "A"}] \
         if settings.get("goal_date") else []
     races += b_c_races
+    today_iso = today.isoformat()
     return {
+        "illnesses": [_illness_brief(i) for i in db.list_illnesses() if i["start"] <= end and (i["end"] or today_iso) >= start],
         "workouts": [{**summarize(w), "compliance": rating.get(w["id"]),
                       "conflict": {k: clash[w["id"]][k] for k in ("phase", "problem", "race")} if w["id"] in clash else None}
                      for w in workouts],
@@ -284,6 +295,22 @@ def load_series(days: int) -> list[dict]:
     return compute_series(tss, today - timedelta(days=days), today)
 
 
+def _ease(days: list[dict], workouts: list[dict], ill: dict) -> list[dict]:
+    """Vorschläge an den Wiedereinstieg nach einer Krankheit anpassen (illness.comeback)."""
+    suggested = [d["workout"] for d in days if d.get("workout")]
+    changes = {id(old): new for old, new in illness.comeback([*workouts, *suggested], ill["end"], ill["easy_until"])}
+    out = []
+    for d in days:
+        w = d.get("workout")
+        if id(w) not in changes:
+            out.append(d)
+        elif new := changes[id(w)]:
+            new["name"] = new["name"].split(" (statt ")[0]
+            out.append({**d, "kind": new["template"], "workout": new, "tss": estimate_tss(new),
+                        "reasons": ["Wiedereinstieg nach der Krankheit: kurz und locker"]})
+    return out
+
+
 def recommendations(horizon: int) -> dict:
     today = date.today()
     settings = db.get_settings()
@@ -305,13 +332,195 @@ def recommendations(horizon: int) -> dict:
     month_ago = (today - timedelta(days=28)).isoformat()
     hard = volume.hard_ids([a for a in activities if a["date"] >= month_ago],
                            db.list_workouts(month_ago, today.isoformat()), today, settings)
+    ill = illness_status()
+    # Vorschläge abgeschaltet (Einstellung "suggestions") oder krank: Zustand, Block und Warnungen bleiben
+    days = recommend.plan_days(settings, today, state, workouts, activities, wellness, horizon, fb, races) \
+        if settings.get("suggestions", True) and not ill["current"] else []
+    if ill["easy"]:
+        days = _ease(days, workouts, ill["easy"])
     return {
-        "status": recommend.analyze(full_series, activities, wellness, settings, today, fb, races, hard),
-        # Vorschläge abgeschaltet (Einstellung "suggestions"): Zustand, Block und Warnungen bleiben
-        "days": recommend.plan_days(settings, today, state, workouts, activities, wellness, horizon, fb, races)
-        if settings.get("suggestions", True) else [],
+        "status": {**recommend.analyze(full_series, activities, wellness, settings, today, fb, races, hard), "illness": ill},
+        "days": days,
         "suggestions": bool(settings.get("suggestions", True)),
     }
+
+
+# --- Krankheit (Regeln für den Wiedereinstieg: illness.py) -------------------
+
+PAUSED = "Du bist krankgemeldet: An die Geräte geht das erst, wenn du wieder gesund bist."
+_device_lock = Lock()  # zwei offene Fenster sollen nichts doppelt senden. shortcut: ein Schloss für alle, bei vielen Online-Nutzern je Nutzer
+DEVICE_SECONDS = 6  # so lange arbeitet ein Aufruf von update_devices, danach zeigt die Oberfläche den Stand
+
+
+def _current_illness() -> dict | None:
+    return next((i for i in db.list_illnesses() if not i["end"]), None)
+
+
+def _illness(illness_id: int) -> dict:
+    found = next((i for i in db.list_illnesses() if i["id"] == illness_id), None)
+    if not found:
+        raise LookupError("Diese Krankheit gibt es nicht (mehr).")
+    return found
+
+
+def _illness_brief(ill: dict) -> dict:
+    last = ill["end"] or date.today().isoformat()
+    return {**{k: ill.get(k) for k in ("id", "start", "end", "fever", "easy_until")}, "removed": len(ill["removed"]),
+            "days": (date.fromisoformat(last) - date.fromisoformat(ill["start"])).days + 1}
+
+
+def illness_status() -> dict:
+    """current: laufende Krankheit, ask: heute noch nicht gefragt, easy: Wiedereinstieg mit den Minuten für heute,
+    jobs: so viele Trainings sind auf den Geräten noch nicht auf diesem Stand (update_devices)."""
+    today = date.today().isoformat()
+    ill = _current_illness()
+    after = None if ill else next((i for i in db.list_illnesses() if i["end"] < today <= (i.get("easy_until") or "")), None)
+    return {"current": _illness_brief(ill) if ill else None, "ask": bool(ill) and ill["asked"] < today,
+            "easy": {**_illness_brief(after), "minutes": illness.limit(after["end"], today)} if after else None,
+            "jobs": len(_device_jobs())}
+
+
+def illnesses() -> list[dict]:
+    """Alle eingetragenen Krankheiten, neueste zuerst."""
+    return [_illness_brief(i) for i in reversed(db.list_illnesses())]
+
+
+def _take_off(ill: dict, last: str) -> dict:
+    """Nicht erledigte Trainings der Krankheitstage bis last aus dem Plan nehmen. Sie bleiben in removed: So lässt sich eine
+    Krankmeldung zurücknehmen, und update_devices weiß, was auf den Geräten noch weg muss."""
+    workouts = compliance.mark_matched(db.list_workouts(ill["start"], last), db.list_activities(ill["start"], last),
+                                       date.today(), db.get_settings())
+    gone = [w for w in workouts if w.get("status") != "done"]
+    ill = db.save_illness({**ill, "removed": [*ill["removed"], *gone]})
+    for w in gone:
+        db.delete_workout(w["id"])
+    return ill
+
+
+def _put_back(ill: dict, after: str = "") -> dict:
+    """Herausgenommene Trainings mit Datum nach `after` wieder einplanen; fürs Wiedereinsteigen gekürzte bekommen ihren
+    alten Inhalt zurück."""
+    for w in (w for w in ill["removed"] if w["date"] > after):
+        shortened = db.get_workout(w.get("replaced_by") or 0)
+        w = {k: v for k, v in w.items() if k not in ("id", "replaced_by")}
+        if shortened:
+            w |= {"id": shortened["id"], "sync": shortened.get("sync") or {}}
+        db.save_workout(w)
+    return db.save_illness({**ill, "removed": [w for w in ill["removed"] if w["date"] <= after]})
+
+
+def report_illness(start: str, end: str | None, fever: bool, easy: bool) -> dict:
+    """Krank seit start; mit end (letzter Krankheitstag) gleich als überstanden eintragen."""
+    today = date.today().isoformat()
+    if start > today:
+        raise ServiceError("Der Beginn liegt in der Zukunft.")
+    if any(start <= (i["end"] or "9999") and (end or "9999") >= i["start"] for i in db.list_illnesses()):
+        raise ServiceError("Für diese Tage ist schon eine Krankheit eingetragen.")
+    _check_end(start, end)
+    ill = db.save_illness({"start": start, "end": None, "fever": False, "asked": today, "easy_until": "", "removed": []})
+    if end:
+        return recover(ill["id"], end, fever, easy)
+    ill = _take_off(ill, today)
+    return {**illness_status(), "removed": len(ill["removed"]), "eased": 0}
+
+
+def _check_end(start: str, end: str | None) -> None:
+    if end and not start <= end <= date.today().isoformat():
+        raise ServiceError("Der letzte Krankheitstag muss zwischen Beginn und heute liegen.")
+
+
+def still_ill(illness_id: int) -> dict:
+    """Noch krank: Auch die Trainings bis heute fallen weg, morgen fragt die App wieder."""
+    ill, today = _illness(illness_id), date.today().isoformat()
+    if ill["end"]:
+        raise ServiceError("Diese Krankheit ist schon beendet.")
+    before = len(ill["removed"])
+    ill = db.save_illness({**_take_off(ill, today), "asked": today})
+    return {**illness_status(), "removed": len(ill["removed"]) - before, "eased": 0}
+
+
+def recover(illness_id: int, end: str, fever: bool, easy: bool) -> dict:
+    """Wieder gesund, end = letzter Krankheitstag. easy: harte und lange Trainings der ersten Tage kürzen oder streichen,
+    nach Fieber oder Gliederschmerzen (fever) länger."""
+    ill = _illness(illness_id)
+    _check_end(ill["start"], end)
+    ill = _take_off(_put_back(ill, end), end)
+    gone, changes = len(ill["removed"]), []
+    if easy:
+        ill["easy_until"] = illness.easy_until(ill["start"], end, fever)
+        today = date.today()
+        coming = compliance.mark_matched(db.list_workouts(today.isoformat(), ill["easy_until"]),
+                                         db.list_activities(today.isoformat(), today.isoformat()), today, db.get_settings())
+        changes = illness.comeback(coming, end, ill["easy_until"])
+    for old, new in changes:
+        if new:  # auf den Geräten steht noch die alte Fassung oder nichts: neu senden
+            targets = sorted({*(old.get("paused") or []), *(old.get("sync") or {})})
+            ill["removed"].append({**old, "sync": {}, "paused": targets, "replaced_by": old["id"]})
+        else:
+            ill["removed"].append(old)
+    ill = db.save_illness({**ill, "end": end, "fever": fever})
+    for old, new in changes:
+        if new:
+            db.save_workout({**new, "paused": sorted({*(old.get("paused") or []), *(old.get("sync") or {})})})
+        else:
+            db.delete_workout(old["id"])
+    return {**illness_status(), "removed": gone, "eased": len(changes)}
+
+
+def delete_illness(illness_id: int) -> dict:
+    """Krankmeldung zurücknehmen: Alles steht wieder im Plan wie vorher."""
+    ill = _illness(illness_id)
+    back = len(ill["removed"])
+    _put_back(ill)
+    db.delete_illness(illness_id)
+    return {**illness_status(), "back": back}
+
+
+def _device_jobs() -> list[tuple[str, dict, dict | None]]:
+    """Was auf den Geräten noch nicht zum Plan passt: ("remove" | "send", Workout, Krankheit bei herausgenommenen)."""
+    ill = _current_illness()
+    jobs = [("remove", w, i) for i in db.list_illnesses() for w in i["removed"] if w.get("sync")]
+    for w in db.list_workouts(date.today().isoformat(), "9999-12-31"):
+        if w.get("status") != "done" and w.get("sync" if ill else "paused"):
+            jobs.append(("remove" if ill else "send", w, None))
+    return jobs
+
+
+def _withdraw(workout: dict) -> tuple[dict, dict]:
+    """Von allen Geräten nehmen und merken, wohin es wieder soll (paused) → (Workout, Fehler je Ziel)."""
+    sync, errors = {}, {}
+    for name, info in (workout.get("sync") or {}).items():
+        try:
+            if available(name):
+                TARGETS[name].remove(workout)
+        except Exception as e:  # noqa: BLE001 – beim nächsten Mal wieder versuchen
+            sync[name], errors[name] = info, str(e)
+    paused = sorted({*(workout.get("paused") or []), *(n for n in workout.get("sync") or {} if available(n))})
+    return {**workout, "sync": sync, "paused": paused}, errors
+
+
+def update_devices(skip: int = 0) -> dict:
+    """Geräte an den Plan angleichen: bei Krankheit abräumen, danach wieder senden. Arbeitet nur ein paar Sekunden; die
+    Oberfläche ruft es auf, bis nichts mehr übrig ist, und beim nächsten Öffnen geht es weiter. skip: so viele sind schon
+    gescheitert (sie bleiben vorn stehen) → {"left", "failed", "errors"}."""
+    failed, done, errors = 0, 0, []
+    with _device_lock:
+        deadline, jobs = time.monotonic() + DEVICE_SECONDS, _device_jobs()[skip:]
+        for action, w, ill in jobs:
+            if done and time.monotonic() > deadline:
+                break
+            if action == "send":
+                problems = sync_workout(w, w["paused"])["errors"]
+            else:
+                changed, problems = _withdraw(w)
+                if ill:
+                    ill = _illness(ill["id"])
+                    db.save_illness({**ill, "removed": [changed if x == w else x for x in ill["removed"]]})
+                else:
+                    db.save_workout(changed)
+            done, failed = done + 1, failed + bool(problems)
+            errors += [f"{w['date']} {w.get('name', '')}: {k}: {v}" for k, v in problems.items()]
+    return {"left": len(jobs) - done, "failed": skip + failed, "errors": errors}
 
 
 # --- Konflikte geplanter Workouts mit Wettkämpfen ----------------------------

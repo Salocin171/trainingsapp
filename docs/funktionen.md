@@ -8,7 +8,8 @@ Wie die App rechnet und was die einzelnen Teile der Oberfläche tun. Kurzfassung
   `/api/season`): vorn die Fitness, dahinter die Ermüdung, bis heute aus den Einheiten, danach fortgeschrieben bis zum
   Wettkampf – mit den geplanten Workouts, in Wochen ohne Plan mit den Soll-Stunden der Saisonplanung. Die Sonne steht auf
   dem heutigen Tag, Fahnen auf den Wettkämpfen, unten die Blöcke. Ohne Wettkampf reicht der Blick 8 Wochen voraus.
-- **Menü Mehr** (oben rechts **…**, auf dem Handy unten): Aktivitäten, Plan importieren, Hintergrund, Einstellungen, Hilfe.
+- **Menü Mehr** (oben rechts **…**, auf dem Handy unten): Aktivitäten, Plan importieren, Krankheit, Hintergrund,
+  Einstellungen, Hilfe.
 - **Hintergrund**: der Himmel zur Tageszeit oder eines von fünf Fotos. Urheber und Lizenzen von Fotos, Schrift und
   Symbolen stehen in [`LIZENZEN.md`](../app/static/LIZENZEN.md).
 - **Einführung nach Updates** ([`tour.js`](../app/static/js/tour.js)): führt einmal durch das Neue, direkt an den Stellen in
@@ -182,6 +183,29 @@ mit echten Werten, noch Geplantes geschätzt, verpasste Workouts werden nur gez�
   dritte). Intervalle kürzen bei wenig Zeit erst Ein- und Ausfahren, dann die Wiederholungen. Laufziele unter Gehtempo
   (≈ 2 m/s) gehen nach Puls. Das Wettkampftempo richtet sich nach der Wettkampfart (Laufen nach Daniels, Rudern nach
   Paul's Law, Rad nach Renndauer).
+
+## Krankheit
+
+Menü **Mehr** → **Krankheit**. Ablauf in `services.py` (Abschnitt „Krankheit“), Regeln in [`app/illness.py`](../app/illness.py),
+Oberfläche in [`illness.js`](../app/static/js/illness.js).
+
+- **Krank melden**: Nicht erledigte Trainings seit dem ersten Krankheitstag verschwinden aus dem Plan. Alle späteren bleiben
+  blass im Kalender stehen (pausiert) und kommen von Uhr, Zwift, intervals.icu, Kalender-App und Kalender-Abo herunter. Bis zum
+  Gesundmelden geht nichts an die Geräte, auch keine neuen Trainings, und die App macht keine Vorschläge.
+- **Rückfrage beim Öffnen**, einmal am Tag: „Noch krank“ nimmt auch die Trainings bis heute heraus.
+- **Wieder gesund**: mit dem Tag, seit dem es wieder geht. Ab diesem Tag kommen herausgenommene Trainings zurück, und alle
+  pausierten gehen wieder an dieselben Geräte.
+- **Wiedereinstieg** (abwählbar): am 1. Tag höchstens 20 min, dann jeden Tag 20 min mehr, nichts Hartes. Zu lange oder harte
+  Einheiten werden gekürzt, Kraft und was keinen Platz mehr hat, fällt weg, Dehnen bleibt. Dauer: so viele Tage wie die Krankheit
+  (2 bis 7), nach Fieber oder Gliederschmerzen 14. Grundlage: Schwellnus et al. 2022 (IOC-Konsens, BJSM: 10–20 min locker, erst
+  bei unauffälligem Verlauf steigern, nach Fieber Intensität frühestens nach 2–4 Wochen und ärztlich abgeklärt); Anzahl der
+  Tage nach einem leichten Infekt und 20 min je Tag sind eigene Annahmen.
+- **Zurücknehmen**: Herausgenommene Trainings liegen in der Krankheit (`illnesses.removed`). Löscht man sie, steht alles wieder
+  im Plan wie vorher, auch die gekürzten Einheiten.
+- **Geräte abgleichen** (`services.update_devices`): in Schritten von wenigen Sekunden, nächste Termine zuerst. Wird die App
+  geschlossen oder ist ein Gerät nicht erreichbar, geht es beim nächsten Öffnen weiter.
+
+Claude sieht den Stand über `get_status` (`illness`); melden lässt sich eine Krankheit nur in der App.
 
 ## Abschnitte einer Einheit (Klick auf eine Aktivität)
 

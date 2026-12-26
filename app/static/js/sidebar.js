@@ -4,6 +4,7 @@ import { refetchEvents, setBlockColor, setCycleStart, updateCalendarSize } from 
 import { escapeHtml, fmtDate, fmtHours, fmtMin, fmtNum, isoWeek, signed } from "./format.js";
 import { renderGoals } from "./goals.js";
 import { icon } from "./icons.js";
+import { renderIllness } from "./illness.js";
 import { SPORT_LABEL, SUGGESTION_LABEL } from "./labels.js";
 import { renderSeason } from "./season.js";
 import { workoutStats } from "./workout.js";
@@ -28,6 +29,7 @@ export async function refreshSidebar() {
   ]);
   renderConflicts(clashes);
   const st = rec.status;
+  renderIllness(st.illness);
   renderSeason(season, st);
   $("#m-ctl").textContent = Math.round(st.ctl);
   $("#m-atl").textContent = Math.round(st.atl);
@@ -151,7 +153,7 @@ function renderSuggestions(days) {
           ${w ? `<button class="small icon" data-accept="${i}" title="In den Kalender übernehmen" aria-label="${escapeHtml(title)} übernehmen">${icon("plus")}</button>` : ""}
         </li>`;
       }).join("")
-    : `<li class="muted">Die nächsten 7 Tage sind bereits verplant.</li>`;
+    : `<li class="muted">${state.illness?.current ? "Solange du krank bist, schlägt die App nichts vor." : "Die nächsten 7 Tage sind bereits verplant."}</li>`;
 }
 
 function drawLoadChart(series) {

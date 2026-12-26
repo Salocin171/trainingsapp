@@ -13,11 +13,14 @@ def ics(today: date | None = None) -> bytes:
 
     settings = db.get_settings()
     first = (today or date.today()) - timedelta(days=PAST_DAYS)
+    ill = any(not i["end"] for i in db.list_illnesses())  # krank: kommende Trainings sind pausiert
     cal = Calendar()
     for key, value in (("prodid", "-//Trainingsapp//DE"), ("version", "2.0"), ("x-wr-calname", "Trainingsplan"),
                        ("x-published-ttl", "PT1H")):  # Bitte um stündlichen Abruf; nicht jedes Programm hält sich daran
         cal.add(key, value)
     for w in db.list_workouts(first.isoformat(), "9999-12-31"):
+        if ill and w.get("status") != "done" and w["date"] >= (today or date.today()).isoformat():
+            continue
         title, description = event_text(w, settings)
         day = date.fromisoformat(w["date"])
         event = Event()

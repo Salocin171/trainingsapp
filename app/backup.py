@@ -27,7 +27,7 @@ KEEP_SAFETY_COPIES = 5
 SECRET_SETTINGS = ("intervals_api_key", "calendar_ics")
 # Spalten mit JSON-Text – werden beim Prüfen gelesen, damit eine beschädigte Datei gar nicht erst eingespielt wird
 JSON_COLUMNS = {"workouts": "data", "activities": "metrics", "races": "data", "goals": "data", "feedback": "data",
-                "wellness": "data", "cache": "data", "library": "data", "settings": "value"}
+                "wellness": "data", "cache": "data", "library": "data", "illnesses": "data", "settings": "value"}
 # Was in der Rückfrage gezählt wird
 LABELS = {"workouts": "Workouts", "activities": "Aktivitäten", "races": "Wettkämpfe", "goals": "Ziele",
           "feedback": "Rückmeldungen", "wellness": "Wellness-Tage", "library": "Bibliothek"}

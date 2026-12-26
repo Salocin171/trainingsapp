@@ -58,6 +58,7 @@
     <button id="btn-import"><svg class="ico"><use href="/static/icons.svg#refresh"/></svg><span>Aktivitäten<small>Laden, Datei hochladen, von Hand eintragen</small></span></button>
     <button id="btn-plan"><svg class="ico"><use href="/static/icons.svg#import"/></svg><span>Plan importieren<small>Ganze Blöcke auf einmal, auch von einer KI</small></span></button>
     <button class="bar-only" data-click="nav-zones"><svg class="ico"><use href="/static/icons.svg#zones"/></svg><span>Zonen<small>Schwellen aus Wettkampf- und Testzeiten</small></span></button>
+    <button id="btn-illness"><svg class="ico"><use href="/static/icons.svg#ill"/></svg><span>Krankheit<small>Krank melden, Trainings pausieren</small></span></button>
     <button id="btn-background"><svg class="ico"><use href="/static/icons.svg#photo"/></svg><span>Hintergrund<small>Himmel oder Foto über der Saison</small></span></button>
     <button id="btn-settings"><svg class="ico"><use href="/static/icons.svg#settings"/></svg><span>Einstellungen</span></button>
     <button id="btn-help"><svg class="ico"><use href="/static/icons.svg#help"/></svg><span>Hilfe und erste Schritte</span></button>
@@ -66,6 +67,8 @@
 
   <main id="page-kalender">
     <aside aria-label="Übersicht">
+      <section class="card illness" id="illness-card" hidden></section>
+
       <section class="card conflicts" id="conflicts-card" hidden>
         <div class="row-between">
           <h2><svg class="ico"><use href="/static/icons.svg#warn"/></svg>Passt nicht zu Wettkämpfen</h2>
@@ -726,6 +729,46 @@
           <button type="button" id="btn-manual-save" class="primary">Eintragen</button>
         </div>
       </section>
+    </form>
+  </dialog>
+
+  <!-- Krankheit: krank melden, „noch krank?“, wieder gesund (js/illness.js zeigt je eine Ansicht) -->
+  <dialog id="illness-dialog" class="confirm" aria-labelledby="illness-title">
+    <form method="dialog" id="illness-form">
+      <div class="row-between">
+        <h2 id="illness-title"></h2>
+        <button value="cancel" formnovalidate class="ghost" aria-label="Schließen">✕</button>
+      </div>
+      <section data-view="report">
+        <div class="segmented" role="radiogroup" aria-label="Wie geht es dir jetzt?">
+          <label><input type="radio" name="state" value="ill"><span>Ich bin krank</span></label>
+          <label><input type="radio" name="state" value="past"><span>Schon vorbei</span></label>
+        </div>
+        <div class="grid">
+          <label>Krank seit <input type="date" name="start"></label>
+          <label id="illness-end">Letzter Krankheitstag <input type="date" name="end"></label>
+        </div>
+      </section>
+      <section data-view="ask"><p id="illness-since" class="muted"></p></section>
+      <section data-view="well">
+        <label>Gesund seit <input type="date" name="well"></label>
+      </section>
+      <section id="illness-return">
+        <label class="inline"><input type="checkbox" name="fever"> Ich hatte Fieber, Gliederschmerzen oder starken Husten</label>
+        <label class="inline"><input type="checkbox" name="easy"> Locker wieder einsteigen (empfohlen)</label>
+        <p class="hint">Harte und lange Trainings werden dafür gekürzt oder gestrichen: am 1. Tag höchstens 20 Minuten, dann jeden Tag
+          20 mehr. Das gilt so viele Tage, wie du krank warst (2 bis 7), nach Fieber 14 Tage.</p>
+        <p class="hint warn" id="illness-doctor">Nach Fieber oder bei Atemnot, Brustschmerz oder Herzstolpern: Lass dich ärztlich
+          untersuchen, bevor du wieder hart trainierst.</p>
+      </section>
+      <p class="hint" id="illness-effect"></p>
+      <div class="confirm-actions">
+        <button type="button" id="btn-illness-undo" class="ghost danger">Zurücknehmen</button>
+        <span class="grow"></span>
+        <button type="button" id="btn-illness-other"></button>
+        <button type="button" id="btn-illness-save" class="primary"></button>
+      </div>
+      <details id="illness-past" class="small"><summary class="muted">Frühere Krankheiten</summary><ul></ul></details>
     </form>
   </dialog>
 

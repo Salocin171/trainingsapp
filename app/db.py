@@ -206,6 +206,10 @@ CREATE TABLE IF NOT EXISTS races (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     data TEXT NOT NULL            -- JSON: name, date, priority (B|C), race_type
 );
+CREATE TABLE IF NOT EXISTS illnesses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    data TEXT NOT NULL            -- JSON: start, end (null = noch krank), fever, asked, easy_until, removed [Workouts]
+);
 CREATE TABLE IF NOT EXISTS cache (
     key TEXT PRIMARY KEY,         -- z. B. Garmin-Kennzahlen, damit nicht bei jedem Öffnen abgefragt wird
     fetched_at TEXT NOT NULL,
@@ -552,6 +556,28 @@ def save_race(race: dict) -> dict:
 def delete_race(race_id: int) -> None:
     with connect() as c:
         c.execute("DELETE FROM races WHERE id = ?", (race_id,))
+
+
+# --- Krankheiten --------------------------------------------------------------
+
+def list_illnesses() -> list[dict]:
+    with connect() as c:
+        rows = c.execute("SELECT * FROM illnesses").fetchall()
+    return sorted(({**json.loads(r["data"]), "id": r["id"]} for r in rows), key=lambda i: i["start"])
+
+
+def save_illness(illness: dict) -> dict:
+    data = json.dumps({k: v for k, v in illness.items() if k != "id"})
+    with connect() as c:
+        if illness.get("id"):
+            c.execute("UPDATE illnesses SET data = ? WHERE id = ?", (data, illness["id"]))
+            return illness
+        return {**illness, "id": c.execute("INSERT INTO illnesses(data) VALUES (?)", (data,)).lastrowid}
+
+
+def delete_illness(illness_id: int) -> None:
+    with connect() as c:
+        c.execute("DELETE FROM illnesses WHERE id = ?", (illness_id,))
 
 
 # --- Zwischenspeicher für externe Abfragen ----------------------------------

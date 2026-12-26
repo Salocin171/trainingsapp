@@ -144,7 +144,8 @@ def _activity_brief(a: dict) -> dict:
 def get_status() -> dict:
     """Aktueller Stand: Block der Periodisierung, Belastungs-/Entlastungswoche, Soll-Wochenstunden,
     Hitzetraining, Fitness/Ermüdung/Form (CTL/ATL/TSB), Ziel-CTL-Plan, Warnungen und Hinweise,
-    dazu die Wochenstunden (Soll/erledigt/geplant) der letzten 3 und nächsten 2 Wochen."""
+    dazu die Wochenstunden (Soll/erledigt/geplant) der letzten 3 und nächsten 2 Wochen. status.illness: krankgemeldet
+    (current: kein Training planen, die Geräte sind pausiert) oder Wiedereinstieg danach (easy: locker, Minuten für heute)."""
     rec = _api("GET", "/api/recommendations")
     status = rec["status"]
     status.pop("timeline", None)

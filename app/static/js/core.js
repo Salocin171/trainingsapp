@@ -5,7 +5,7 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 // Daten, die mehrere Teile der Oberfläche brauchen (beim Start bzw. von der Seitenleiste geladen)
 export const state = {
   settings: null, templates: [], raceTypes: [], connected: null,
-  suggestions: [], goals: [], conflicts: [], cycleStart: null,
+  suggestions: [], goals: [], conflicts: [], cycleStart: null, illness: null,
 };
 
 // Konstanten vom Server (GET /api/meta), damit sie nicht doppelt gepflegt werden – beim Start gefüllt
@@ -82,6 +82,7 @@ export function reportSync(res) {
   const errors = Object.entries(res.errors || {});
   const synced = Object.keys(res.workout?.sync || {});
   if (errors.length) toast(errors.map(([k, v]) => `${k}: ${v}`).join(" | "), 8000);
+  else if (res.workout?.paused?.length) toast("Gespeichert. An deine Geräte geht es, sobald du wieder gesund bist.", 5000);
   else toast(synced.length ? `Gespeichert und übertragen an ${synced.join(", ")}` : "Gespeichert");
   dataChanged();
 }

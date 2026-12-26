@@ -6,6 +6,7 @@ import { openFeedback } from "./feedback.js";
 import { copyByDrag } from "./planning.js";
 import { escapeHtml, fmtMin, fmtNum, todayIso } from "./format.js";
 import { icon } from "./icons.js";
+import { dayAfter, openIllness } from "./illness.js";
 import { COMPLIANCE_LABEL, SPORT_LABEL } from "./labels.js";
 import { hideWeekSummary, showWeekSummary } from "./week-summary.js";
 import { drawProfile, isFlat } from "./workout.js";
@@ -77,7 +78,7 @@ function eventCard(arg) {
   const p = arg.event.extendedProps, name = p.name || arg.event.title, time = START.exec(name)?.[1];
   const card = document.createElement("div");
   card.className = "ev";
-  card.innerHTML = `<div class="ev-head">${icon(p.icon, SPORT_LABEL[p.icon] || "Wettkampf")}
+  card.innerHTML = `<div class="ev-head">${icon(p.icon, SPORT_LABEL[p.icon] || (p.illness ? "Krankheit" : "Wettkampf"))}
       <span class="ev-name">${time ? `<span class="ev-time">${time}</span> ` : ""}<span class="ev-text">${escapeHtml(name.replace(START, ""))}</span></span>
       ${p.mark ? icon(p.mark).replace('class="ico"', 'class="ico mark"') : ""}</div>
     ${p.meta ? `<div class="ev-meta">${escapeHtml(p.meta)}${p.sent ? icon("sent", "an Geräte gesendet") : ""}</div>` : ""}${p.note ? `<div class="ev-note">${escapeHtml(p.note)}</div>` : ""}`;
@@ -161,7 +162,7 @@ function paintBlocks() {
 
 // --- Termine
 
-function workoutEvent(w) {
+function workoutEvent(w, paused) {
   const c = w.compliance, clash = w.conflict;
   const sent = Object.keys(w.sync || {}).length > 0 && c?.color !== "red", meta = `${fmtMin(w.duration)}, ${Math.round(w.tss)} TSS`;
   const tips = [
@@ -169,12 +170,13 @@ function workoutEvent(w) {
     c?.hr_note ? `Puls: ${c.hr_note}` : "",  // eigener Hinweis – nicht der Grund für die Bewertung
     clash ? `${clash.race.name}: ${clash.problem} (Vorschlag in der Seitenleiste)` : "",
     sent ? "An Geräte gesendet" : "",
+    paused ? "Pausiert, weil du krank bist" : "",
   ].filter(Boolean);
   return {
     title: `${w.name}, ${meta}`,
     start: w.date, allDay: true,
     classNames: ["planned", `sport-${w.sport || "other"}`, ...(w.status === "done" ? ["done"] : []),
-      ...(c ? [`c-${c.color}`] : []), ...(clash ? ["conflict"] : [])],
+      ...(c ? [`c-${c.color}`] : []), ...(clash ? ["conflict"] : []), ...(paused ? ["paused"] : [])],
     extendedProps: { clock: clockOf(w.name), workout: w, tip: tips.join("\n"), name: w.name, icon: w.sport || "other",
       mark: clash ? "warn" : c?.color === "red" ? "close" : w.status === "done" ? "check" : "",
       meta, sent, note: c?.reason ? `anders als geplant: ${c.reason}` : "" },
@@ -214,10 +216,14 @@ async function loadEvents(info, success, failure) {
   try {
     const data = await api(`/api/calendar?start=${info.startStr.slice(0, 10)}&end=${info.endStr.slice(0, 10)}`);
     for (const w of data.weeks || []) blockWeeks[w.week_start] = w;
+    const today = todayIso(), ill = data.illnesses.some((i) => !i.end);  // krank: Kommendes ist pausiert
     const workoutById = Object.fromEntries(data.workouts.map((w) => [w.id, w]));
     const events = [
       // erkannte Workouts erscheinen als eine Karte zusammen mit der Aktivität
-      ...data.workouts.filter((w) => w.compliance?.match !== "same").map(workoutEvent),
+      ...data.workouts.filter((w) => w.compliance?.match !== "same")
+        .map((w) => workoutEvent(w, ill && w.status !== "done" && w.date > today)),
+      ...data.illnesses.map((i) => ({ title: "Krank", start: i.start, end: dayAfter(i.end || today), allDay: true, editable: false,
+        classNames: ["illness"], extendedProps: { illness: i, icon: "ill", tip: "Klick zum Ändern" }, order: -2 })),
       ...data.activities.map((a) => activityEvent(a, data.workouts, workoutById)),
       ...(data.races || []).map((r) => ({ title: r.name, start: r.date, allDay: true, editable: false,
         classNames: ["race", `race-${r.priority}`], extendedProps: { tip: `${r.priority}-Wettkampf`, icon: "flag" }, order: -1 })),
@@ -279,7 +285,8 @@ export function initCalendar() {
     dateClick: (info) => openEditor({ date: info.dateStr }),
     eventClick: (info) => {
       const p = info.event.extendedProps;
-      if (p.workout) openDetail(p.workout);
+      if (p.illness) openIllness().catch((e) => toast(e.message));
+      else if (p.workout) openDetail(p.workout);
       else if (p.suggestion) openDetail({ ...p.suggestion.workout, date: p.suggestion.date }, p.suggestion);
       else if (p.activity) openFeedback(p.activity, p.plan, p.dayWorkouts);
     },

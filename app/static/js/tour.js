@@ -16,6 +16,8 @@ const STEPS = [
     text: "Zeitraum, Auflösung und Sportarten wählst du einmal für alle Bereiche. Nur der Fitness-Verlauf zählt immer alle Sportarten. Speicherst du deine Auswahl, ist sie beim nächsten Öffnen wieder da." },
   { since: "2026-12-25", page: "analyse", at: '#card-volume [data-act="share"]', title: "Dein Training als Bild",
     text: "Umfang und Trainingstage kannst du als Bild teilen: mit Himmel, Foto oder durchsichtig als Sticker. Das Bild entsteht auf deinem Gerät, auch ein eigenes Foto wird nicht hochgeladen." },
+  { since: "2026-12-26", page: "kalender", at: '[popovertarget="more-menu"]', title: "Krank? Die App macht mit Pause",
+    text: "Melde dich hier unter „Krankheit“ krank. Deine Trainings werden pausiert und von den Geräten genommen. Bist du wieder gesund, steigst du locker ein und alles geht zurück an die Geräte." },
 ];
 const PAD = 8, GAP = 16, EDGE = 12;  // Rand um die gezeigte Stelle, Abstand der Karte davon und vom Fensterrand
 

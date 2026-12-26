@@ -123,6 +123,19 @@ class RaceIn(BaseModel):
     race_type: str = "other"  # Schlüssel aus races.DISTANCES (z. B. run_marathon, half) → Taper/Erholung
 
 
+class IllnessIn(BaseModel):
+    start: IsoDate
+    end: IsoDate | None = None  # letzter Krankheitstag; None = noch krank
+    fever: bool = False         # nur mit end: Fieber oder Gliederschmerzen → längerer Wiedereinstieg
+    easy: bool = True           # nur mit end: Trainings im Wiedereinstieg anpassen
+
+
+class RecoveredIn(BaseModel):
+    end: IsoDate
+    fever: bool = False
+    easy: bool = True
+
+
 class GoalIn(BaseModel):
     id: int | None = None
     name: str = ""

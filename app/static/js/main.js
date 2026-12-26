@@ -11,6 +11,7 @@ import { bindAccess } from "./access.js";
 import { bindEditor } from "./editor.js";
 import { bindFeedback } from "./feedback.js";
 import { bindGoals } from "./goals.js";
+import { askIllness, bindIllness } from "./illness.js";
 import { initNav, onPage } from "./nav.js";
 import { bindPlanImport } from "./plan-import.js";
 import { applyBackground, bindSeason } from "./season.js";
@@ -51,6 +52,7 @@ async function main() {
   bindPlanImport();
   bindActivities();
   bindZones();
+  bindIllness();
   bindBackup();
   bindAccess();
   bindTour();
@@ -64,7 +66,7 @@ async function main() {
   await refreshStatus().catch(() => {});
   let intro;  // einmalige Hinweise nach einem Update, nacheinander
   if (!state.settings.setup_done) openSetup();
-  else intro = showNotice(openSettings).then(() => loaded).then(() => showTour()).catch(() => {});
+  else intro = showNotice(openSettings).then(() => loaded).then(() => showTour()).then(askIllness).catch(() => {});
   dataChanged();
   refreshFromGarmin().catch((e) => toast(e.message, 6000));
   // Beim Öffnen die letzten 14 Tage nachladen, damit Wochenstunden und Ziele aktuell sind
