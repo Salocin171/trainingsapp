@@ -2,6 +2,7 @@
 // Dazu die Leistungskurve und die Rekorde (längste Einheit, größte Woche …).
 import { legend, niceScale, plot, polyline, dots, tile } from "./charts.js";
 import { openActivity } from "./calendar.js";
+import { liftText } from "./circuit.js";
 import { state } from "./core.js";
 import { escapeHtml, fmtDate, fmtDuration, fmtMin, fmtNum, fmtTime, secToPace, signed } from "./format.js";
 import { icon } from "./icons.js";
@@ -16,8 +17,13 @@ export const preloadLabel = (kj) => (kj ? `nach ${fmtNum(kj).replace(/(\d)(\d{3}
 
 export function bestsTab(root, ctx) {
   const b = ctx.data.bests, order = ["run", "ride", "swim", "row"].filter((s) => b.ever[s]);
+  const strength = ctx.data.sports.selected.includes("strength") ? liftsCard(ctx.data.lifts) : "";
+  if (!order.length && strength) {
+    root.innerHTML = strength;
+    return;
+  }
   if (!order.length) {
-    root.innerHTML = `<section class="card full empty-note"><b>Noch keine Bestwerte.</b><p>Sie entstehen aus Schwimm-, Rad-, Lauf- und Rudereinheiten mit gemessener Strecke.</p>
+    root.innerHTML = `<section class="card full empty-note"><b>Noch keine Bestwerte.</b><p>Sie entstehen aus Schwimm-, Rad-, Lauf- und Rudereinheiten mit gemessener Strecke und aus erledigten Krafteinheiten mit eingetragenem Gewicht.</p>
       <button data-click="btn-import">Aktivitäten öffnen</button></section>`;
     return;
   }
@@ -35,7 +41,7 @@ export function bestsTab(root, ctx) {
   // Rad hat zwei Tabellen und bekommt eine eigene Spalte, die übrigen stehen daneben untereinander
   const columns = [order.filter((s) => s !== "ride"), order.filter((s) => s === "ride")].filter((c) => c.length);
   root.innerHTML = columns.map((c) => `<div class="stack${columns.length === 1 ? " full" : ""}">${c.map(card).join("")}</div>`).join("")
-    + `<section class="card full" id="card-curve" hidden></section>${records(ctx)}
+    + `<section class="card full" id="card-curve" hidden></section>${strength}${records(ctx)}
       <p class="muted small full">≈ heißt: aus Dauer und Strecke der ganzen Einheit umgerechnet, weil der Verlauf noch fehlt oder die Strecke etwas zu kurz
         gemessen ist. Die App lädt die Verläufe des letzten Jahres bei jedem Import ein Stück weiter.${b.preload ? " Vorbelastung heißt: Diese Arbeit war vor dem Abschnitt schon geleistet." : ""}</p>`;
   root.onclick = (e) => { const x = e.target.closest("[data-activity]"); if (x) openActivity(x.dataset.activity, x.dataset.date); };
@@ -44,6 +50,22 @@ export function bestsTab(root, ctx) {
 
 const cell = (e, main, sub) => `<button class="best" data-activity="${escapeHtml(e.id)}" data-date="${e.date}" title="${escapeHtml(e.name)} öffnen"><b>${main}</b>
   <span>${sub ? `${sub}, ` : ""}${date(e.date)}</span></button>`;
+
+// Kraft: Gewicht je Übung vom ersten Mal bis heute, unabhängig vom Zeitraum
+function liftsCard(lifts) {
+  if (!lifts?.length) return "";
+  const at = (e) => `<b>${liftText(e).replaceAll(" ", "\u00a0")}</b> <span class="muted">${date(e.date)}</span>`;
+  const row = (x) => {
+    const first = x.entries[0], last = x.entries.at(-1), best = x.entries.reduce((a, e) => (e.weight > a.weight ? e : a));
+    const change = last.weight - first.weight;
+    return `<tr><th scope="row">${escapeHtml(x.name)}</th><td>${at(last)}</td><td>${fmtNum(x.next)} kg</td><td>${at(best)}</td><td>${at(first)}</td>
+      <td>${x.entries.length > 1 ? `${signed(change, 1)} kg` : "–"}</td></tr>`;
+  };
+  return `<section class="card full"><h2 class="sport-strength with-icon">${icon("strength")}Kraft: deine Gewichte</h2>
+    <div class="table-scroll"><table class="an-table"><thead><tr><th>Übung</th><th>Zuletzt</th><th>Nächstes Mal</th><th>Bestes</th><th>Erstes Mal</th><th>Veränderung</th></tr></thead>
+      <tbody>${lifts.map(row).join("")}</tbody></table></div>
+    <p class="muted small">Unabhängig vom Zeitraum oben. Mehr Gewicht schlägt die App vor, wenn zwei Einheiten hintereinander mit demselben Gewicht höchstens Anstrengung 7 hatten.</p></section>`;
+}
 
 function records(ctx) {
   const r = ctx.data.records, w = r.best_week, top = (list) => list?.[0], sports = ["swim", "ride", "run", "row"].filter((s) => r.sports[s]);

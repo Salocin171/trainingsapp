@@ -440,7 +440,26 @@ def list_activities(start: str, end: str) -> list[dict]:
             "WHERE a.date >= ? AND a.date <= ? ORDER BY a.date", (start, end)
         ).fetchall()
     out = [{**dict(r), "metrics": json.loads(r["metrics"] or "{}"), "feedback": json.loads(r["feedback"] or "{}")} for r in rows]
-    return _own_hr_zones([{**a, "name": a["feedback"].get("name") or a["name"]} for a in out])
+    return _strength_load(_own_hr_zones([{**a, "name": a["feedback"].get("name") or a["name"]} for a in out]))
+
+
+def _strength_load(activities: list[dict]) -> list[dict]:
+    """Kraft ohne gemessene Belastung nach der Anstrengung: RPE aus dem Feedback, sonst aus dem erledigten Kraft-Workout
+    desselben Tages, wenn es nur eines gibt (Timer auf dem Handy, Aufzeichnung auf der Uhr)."""
+    from .zones import activity_tss
+
+    mine = [a for a in activities if a["sport"] == "strength" and a["metrics"].get("tss_source") in ("pauschal", "rpe")]
+    planned: dict[str, list] = {}
+    if any(a["feedback"].get("rpe") is None for a in mine):
+        for w in list_workouts(min(a["date"] for a in mine), max(a["date"] for a in mine)):
+            if w.get("sport") == "strength" and w.get("status") == "done":
+                planned.setdefault(w["date"], []).append(w.get("rpe"))
+    for a in mine:
+        day = planned.get(a["date"], [])
+        rpe = a["feedback"].get("rpe")
+        rpe = day[0] if rpe is None and len(day) == 1 else rpe
+        a["tss"], a["metrics"]["tss_source"] = activity_tss("strength", a.get("duration") or 0, {}, rpe=rpe)
+    return activities
 
 
 def _own_hr_zones(activities: list[dict]) -> list[dict]:

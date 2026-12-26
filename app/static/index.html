@@ -224,6 +224,7 @@
         <ol id="cx-list" class="cx-list"></ol>
         <div class="row cx-foot">
           <button type="button" class="small primary" data-act="add">+ Übung hinzufügen</button>
+          <button type="button" id="btn-weights" class="small" data-act="weights" hidden>Gewichte vom letzten Mal</button>
           <button type="button" id="btn-circuit" class="small">▶ Timer starten</button>
           <span id="cx-summary" class="small"></span>
         </div>
@@ -629,7 +630,7 @@
         <label>Befinden <select name="feel"></select></label>
         <label class="wide">Notiz <textarea name="note" rows="2" placeholder="Wie lief's? Beine, Wetter, Verpflegung …"></textarea></label>
       </div>
-      <p class="muted small">RPE und Befinden fließen in die Vorschläge ein (z. B. zu hart gefahrene lockere Einheiten).</p>
+      <p class="muted small">RPE und Befinden fließen in die Vorschläge ein (z. B. zu hart gefahrene lockere Einheiten), bei Kraft auch in die Belastung (TSS).</p>
       <div class="row-between dialog-foot">
         <button type="button" id="btn-delete-activity" class="danger" title="Z. B. wenn dieselbe Einheit doppelt hochgeladen wurde">Aktivität löschen</button>
         <button type="button" id="btn-save-feedback" class="primary">Speichern</button>

@@ -97,10 +97,11 @@ def estimate_tss(workout: dict) -> float:
     """TSS ≈ Σ Stunden × IF² × 100 (Schwimmen IF³), IF aus der mittleren Zielintensität des Schritts über das
     Zonenmodell (zones.intensity): Rudern nach Tempo als Leistung (~ Tempo³ – 90 % Tempo ≈ 73 % Leistung), Pulsziele
     über die Pulsspalte (70 % LTHR auf dem Rad ≈ 57 % FTP, nicht 70 %). „So hart wie möglich“ (0 % im Intervall eines
-    FTP-Tests) zählt mit geschätzter Leistung (zones.all_out_pct)."""
+    FTP-Tests) zählt mit geschätzter Leistung (zones.all_out_pct). Erledigte Kraft zählt nach der Anstrengung."""
     sport = workout.get("sport")
     if sport in FLAT_TSS_PER_HOUR:
-        return round(total_duration(workout.get("steps", [])) / 3600 * FLAT_TSS_PER_HOUR[sport], 1)
+        rpe = workout.get("rpe") if workout.get("status") == "done" else None
+        return round(total_duration(workout.get("steps", [])) / 3600 * zones.flat_tss(sport, rpe), 1)
     tss, n = 0.0, zones.tss_exponent(sport)
     for s in flatten(workout.get("steps", [])):
         tss += s.get("duration", 0) / 3600 * zones.intensity(sport, *step_pct(workout, s)) ** n * 100

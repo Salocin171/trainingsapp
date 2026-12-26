@@ -164,3 +164,24 @@ def test_fueling_note_only_before_long_races_and_with_the_calculated_amount():
         return [d["workout"]["description"] for d in days if d.get("kind") in ("long", "race_pace")]
     assert any("Verpflegung wie im Rennen üben: 90 g" in t for t in notes(race_type="ironman", ftp=300))
     assert not any("Verpflegung wie im Rennen" in t for t in notes(race_type="run_10k", main_sport="run"))
+
+
+@pytest.mark.parametrize("main,race_type,hours", [("swim", "swim_5k", 6), ("row", "row_2k", 6), ("run", "run_10k", 6), ("ride", "ride", 7),
+                                                  ("triathlon", "ironman", 10), ("triathlon", "ironman", 14)])
+@pytest.mark.parametrize("goal", ["2027-01-10", "2027-01-09"])
+def test_race_week_keeps_intensity_and_rests_after_the_race(main, race_type, hours, goal):
+    """Rennwoche: Das Soll geht an die Tage, an denen noch trainiert wird – nicht an die lange Einheit am Renntag."""
+    from app import db
+    s = {**SETTINGS, "main_sport": main, "race_type": race_type, "week_pattern": db.DEFAULT_PATTERNS[main], "week_hours": hours,
+         "goal_date": goal, "heat_training": False, "taper_weeks": 0}
+    monday, race = date(2027, 1, 4), date.fromisoformat(goal)
+    days = recommend.plan_days(s, monday, {"ctl": 40, "atl": 35}, [], [], {}, 7)
+    trained = [d for d in days if d.get("workout")]
+    assert any(d["kind"] in ("race_pace", "threshold") for d in trained)
+    assert not any(d["kind"] == "long" for d in trained)
+    left = lambda d: (race - date.fromisoformat(d["date"])).days  # noqa: E731
+    assert all(d["kind"] in ("openers", "mobility") for d in trained if left(d) <= 3)
+    assert all(d["kind"] in ("rest", "mobility") for d in days if left(d) < 0)
+    total = sum(total_duration(d["workout"]["steps"]) for d in trained) / 3600
+    target = periodization.week_info(s, monday)["target_hours"]
+    assert target * 0.5 <= total <= target * 1.25  # Rennen am Samstag: ein Trainingstag weniger

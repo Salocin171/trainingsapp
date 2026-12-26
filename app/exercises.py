@@ -34,6 +34,7 @@ PATTERNS = [
     (r"bulg|split ?squat", "LUNGE/DUMBBELL_BULGARIAN_SPLIT_SQUAT"),
     (r"wandsitz|wall ?sit", "SQUAT/BODY_WEIGHT_WALL_SQUAT"),
     (r"(?=.*(kniebeuge|squat))(?=.*(einbein|single))", "SQUAT/PARTIAL_SINGLE_LEG_SQUAT"),
+    (r"goblet", "SQUAT/GOBLET_SQUAT"),
     (r"kniebeuge|squat", "SQUAT/SQUAT"),
     (r"(?=.*(rudern|row))(?=.*band)", "BANDED_EXERCISES/ROW"),
     (r"(?=.*(kreuzheben|deadlift))(?=.*(einbein|single))", "DEADLIFT/SINGLE_LEG_ROMANIAN_DEADLIFT_WITH_DUMBBELL"),
@@ -78,7 +79,7 @@ def _index() -> dict[str, dict]:
     return {f"{e['c']}/{e['e']}": e for e in catalog()["exercises"]}
 
 
-def _fold(text: str) -> str:
+def fold(text: str) -> str:
     """Für Vergleiche: klein, ohne Akzente, ß → ss, Satzzeichen als Leerzeichen (Umlaute bleiben)."""
     text = unicodedata.normalize("NFKC", str(text)).casefold().replace("ß", "ss")
     return re.sub(r"[^\wäöü]+", " ", text).strip()
@@ -93,7 +94,7 @@ def _unique_names() -> dict[str, str]:
         if e["c"] == e["e"]:
             continue
         for name in (e["de"], e["en"]):
-            seen.setdefault(_fold(name), set()).add(key)
+            seen.setdefault(fold(name), set()).add(key)
     return {name: next(iter(keys)) for name, keys in seen.items() if len(keys) == 1}
 
 
@@ -133,7 +134,7 @@ def weight_text(kg) -> str:
 
 def by_name(name: str) -> str | None:
     """Kennung zu einem frei geschriebenen Namen: eindeutiger Katalogname, sonst Suchmuster, sonst None."""
-    folded = _fold(name)
+    folded = fold(name)
     if not folded:
         return None
     if folded in _unique_names():
@@ -155,16 +156,16 @@ def resolve(exercise) -> str | None:
 
 def search(query: str = "", category: str = "", muscle: str = "", limit: int = 20) -> list[dict]:
     """Übungen suchen (deutsch/englisch, Kategorie, Muskelgruppe) → [{garmin, name, name_en, category, muscles, new?}]."""
-    words = _fold(query).split()
+    words = fold(query).split()
     category, muscle = category.strip().upper(), muscle.strip().upper()
     cats = catalog()["categories"]
     hits = []
     for key, e in _index().items():
         if category and e["c"] != category or muscle and muscle not in e["m"] + e["m2"]:
             continue
-        text = _fold(" ".join((e["de"], e["en"], cats[e["c"]]["de"], cats[e["c"]]["en"], key, ALIASES.get(key, ""))))
+        text = fold(" ".join((e["de"], e["en"], cats[e["c"]]["de"], cats[e["c"]]["en"], key, ALIASES.get(key, ""))))
         if all(w in text for w in words):
-            names, wanted = (_fold(e["de"]), _fold(e["en"])), " ".join(words)
+            names, wanted = (fold(e["de"]), fold(e["en"])), " ".join(words)
             rank = (0 if wanted in names else 1 if words and any(n.startswith(wanted) for n in names) else 2,
                     e.get("fit") is False, len(e["de"]))
             hits.append((rank, key, e))

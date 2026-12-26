@@ -132,7 +132,14 @@ der ursprüngliche.
   Wochenstunden (`recommend._fixed_share`), sonst bleiben sie Ergänzung. Harte Krafttage bekommen **Kraft A** und **Kraft B**
   im Wechsel (ganzer Körper, 8–12 Wiederholungen, Runden = Sätze), leichte den Stabi-Zirkel. Alle Vorlagen, auch
   Dehnen / Yoga, bestehen aus Übungen (`templates.CIRCUITS`); die Details zeigen sie als Liste, der Timer führt hindurch.
-  Beim Dehnen kommt auf der Garmin-Uhr nur die Dauer an.
+  Dehnen läuft auf der Garmin-Uhr als „Sonstiges“ mit jeder Übung als Notiz; Wiederholungen beendet die Runden-Taste.
+- **Gewichte** ([`strength.py`](../app/strength.py)): Aus erledigten Krafteinheiten merkt sich die App je Übung Gewicht,
+  Wiederholungen und Anstrengung. Kraft-Vorlagen und Vorschläge bringen das letzte Gewicht mit, der Editor zeigt „Zuletzt …“
+  und übernimmt es auf Klick, der KI-Auftrag nennt es. Nach zwei Einheiten hintereinander mit demselben Gewicht und höchstens
+  Anstrengung 7 gibt es eine Stufe mehr (2–10 %, nach ACSM 2009; nicht in der Entlastungswoche). Verlauf: Analyse → Bestwerte.
+- **Belastung bei Kraft**: 40 TSS je Stunde bei Anstrengung 6, sonst im Verhältnis zur Anstrengung (`zones.flat_tss`). Sie kommt
+  aus dem Feedback der Aktivität oder aus dem erledigten Workout desselben Tages. Ohne Angabe bleibt es bei 40, ein Messwert
+  von Garmin oder intervals.icu geht vor, Dehnen zählt immer 10.
 - **Einrichtung**: optional Geburtsjahr, Geschlecht und Niveau → „Startwerte schätzen“ (Maximalpuls nach Tanaka bzw.
   bei Frauen nach Gulati, LTHR 85/88/90 % davon, FTP aus W/kg nach der Allen/Coggan-Bewertung, Laufschwelle aus VDOT
   30/40/50; Lauf-, Schwimm- und Rudertempo bei Frauen 7–10 % langsamer, ohne Angabe die Mitte, `zones.SEX_SPEED`).
@@ -210,6 +217,8 @@ mit echten Werten, noch Geplantes geschätzt, verpasste Workouts werden nur gez�
 Menü **Mehr** → **Krankheit**. Ablauf in `services.py` (Abschnitt „Krankheit“), Regeln in [`app/illness.py`](../app/illness.py),
 Oberfläche in [`illness.js`](../app/static/js/illness.js).
 
+- **Rennwoche**: Das Wochensoll geht an die Tage bis 4 Tage vor dem Saisonziel (kürzer, mit Intensität); am 3. und letzten Tag
+  davor gibt es eine kurze Aktivierung, am 2. Ruhe, nach dem Rennen bis Sonntag nur Dehnen.
 - **Krank melden**: Nicht erledigte Trainings seit dem ersten Krankheitstag verschwinden aus dem Plan. Alle späteren bleiben
   blass im Kalender stehen (pausiert) und kommen von Uhr, Zwift, intervals.icu, Kalender-App und Kalender-Abo herunter. Bis zum
   Gesundmelden geht nichts an die Geräte, auch keine neuen Trainings, und die App macht keine Vorschläge.
@@ -474,6 +483,8 @@ und Laufpause hängen von der Distanz ab ([`app/races.py`](../app/races.py)):
 | 70.3 / Ironman | 4 / 10 Tage | 7 / 21 (2 / 4) Tage | 3 / 7 Tage |
 | Radrennen, Zeitfahren / Radmarathon | 2 / 4 Tage | 3 / 5 (1 / 1) Tage | – |
 | Rudern 2000 m / Langstrecke | 3 / 3 Tage | 2 / 3 (0 / 1) Tage | – |
+| Schwimmen bis 400 m / 1500 m | 3 / 3 Tage | 2 / 2 (0 / 0) Tage | – |
+| Freiwasser 5 km / 10 km | 4 / 7 Tage | 4 / 7 (1 / 2) Tage | – |
 
 Als **Saisonziel** (A-Rennen) bestimmt die Wettkampfart auch die Blocklängen (`periodization.RACE_PLANS`), in Wochen
 Taper + wettkampfspezifisch + Aufbau 2 + Aufbau 1, davor Grundlage: 5 km, 10 km und Sprint 1 + 4 + 4 + 4; Halbmarathon,

@@ -2,13 +2,33 @@
 // Wiederholungen und optional Gewicht. Zeigt bei jeder Übung, was auf der Garmin-Uhr ankommt.
 // Format wie app/plan_import.parse_circuit: {work, rest, rounds, round_rest, exercises: [{name, garmin?, reps?, seconds?, weight?}]}
 import { $, api, meta, state } from "./core.js";
-import { escapeHtml, fmtTime } from "./format.js";
-import { bindExercisePicker, categoryName, exerciseByKey, garminFor, loadCatalog, pickExercise } from "./exercises.js";
+import { escapeHtml, fmtDate, fmtNum, fmtTime } from "./format.js";
+import { bindExercisePicker, categoryName, exerciseByKey, fold, garminFor, loadCatalog, pickExercise } from "./exercises.js";
 
 const CIRCUIT_FIELDS = { work: "Belastung", rest: "Pause", rounds: "Runden", round_rest: "Rundenpause" };
 const DEFAULTS = { strength: { work: 40, rest: 20, rounds: 3, round_rest: 60 }, mobility: { work: 60, rest: 10, rounds: 1, round_rest: 0 } };
 let workout = null;   // das Workout im Editor (circuit wird direkt darin geändert)
 let onChange = () => {};
+
+// --- Gewichte vom letzten Mal (app/strength.py)
+let lifts = [];
+export async function loadLifts() { lifts = await api("/api/lifts").catch(() => []); }
+
+// Übung → {last: letzter Eintrag vor diesem Workout, next: Vorschlag} oder null, wenn sie noch kein Gewicht hatte
+export function liftFor(ex, w) {
+  const key = garminFor(ex)?.entry.key || ex.garmin, name = fold(ex.name || "");
+  const item = w.sport === "strength" && lifts.find((x) => (key && x.garmin === key) || x.names.includes(name));
+  const past = item ? item.entries.filter((e) => e.date < w.date) : [];
+  return past.length ? { last: past.at(-1), next: past.length === item.entries.length ? item.next : past.at(-1).weight } : null;
+}
+export const liftText = (e) => `${fmtNum(e.weight)} kg${e.reps ? ` × ${e.reps}` : ""}`;
+
+function lastLine(ex) {
+  const lift = liftFor(ex, workout);
+  if (!lift) return "";
+  return `<div class="cx-last">Zuletzt ${liftText(lift.last)} am ${fmtDate(lift.last.date, { day: "numeric", month: "numeric" })}${ex.weight === lift.next ? ""
+    : ` <button type="button" class="link" data-act="weight">${fmtNum(lift.next)} kg übernehmen</button>`}</div>`;
+}
 
 const box = () => $("#circuit-box");
 const exerciseOf = (e) => (typeof e === "string" ? { name: e } : e);
@@ -35,7 +55,7 @@ export async function openCircuitEditor(w, changed = () => {}) {
   onChange = changed;
   box().hidden = !(w.sport in DEFAULTS);
   if (box().hidden) return;
-  await Promise.all([loadCatalog(), defaultCircuit(w)]);
+  await Promise.all([loadCatalog(), defaultCircuit(w), w.sport === "strength" && loadLifts()]);
   if (workout === w) render();
 }
 
@@ -89,6 +109,7 @@ function exerciseRow(ex, i, c) {
       <button type="button" class="ghost" data-act="down" title="Nach unten" ${i < c.exercises.length - 1 ? "" : "disabled"}>↓</button>
       <button type="button" class="ghost" data-act="remove" title="Entfernen">✕</button>
     </span>
+    ${lastLine(ex)}
     ${garminLine(ex)}
   </li>`;
 }
@@ -124,6 +145,7 @@ function render() {
 
 function renderSummary() {
   const c = circuit();
+  $("#btn-weights").hidden = !c.exercises.some((ex) => !ex.weight && liftFor(ex, workout));
   const el = $("#cx-summary");
   el.textContent = summary(c);
   el.classList.toggle("warn", usesGarmin() && noteOnlyExercises(workout).length > 0);
@@ -179,9 +201,11 @@ export function bindCircuitEditor() {
       const kg = Number(e.target.value);
       if (kg > 0) ex.weight = Math.min(500, Math.round(kg * 10) / 10);
       else delete ex.weight;
+      const line = row.querySelector(".cx-last");
+      if (line) line.outerHTML = lastLine(ex);
     }
     renderSummary();
-    onChange();
+    onChange(e.target.matches(".cx-value"));  // Name und Gewicht ändern die Dauer nicht
   });
   el.addEventListener("change", (e) => {
     if (!e.target.matches(".cx-mode")) return;
@@ -200,6 +224,14 @@ export function bindCircuitEditor() {
     const act = button.dataset.act;
     if (act === "add") return pickFor(null);
     if (act === "pick") return pickFor(i);
+    if (act === "weight" || act === "weights") {
+      for (const ex of act === "weight" ? [c.exercises[i]] : c.exercises.filter((x) => !x.weight)) {
+        const lift = liftFor(ex, workout);
+        if (lift) ex.weight = lift.next;
+      }
+      render();
+      return onChange(false);
+    }
     if (act === "remove") c.exercises.splice(i, 1);
     if (act === "up" || act === "down") {
       const j = act === "up" ? i - 1 : i + 1;

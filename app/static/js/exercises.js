@@ -24,7 +24,7 @@ export function loadCatalog() {
   return loading;
 }
 
-// Wie _fold in app/exercises.py: klein, ß → ss, Satzzeichen als Leerzeichen
+// Wie fold in app/exercises.py: klein, ß → ss, Satzzeichen als Leerzeichen
 export function fold(text) {
   return String(text).normalize("NFKC").toLowerCase().replace(/ß/g, "ss").replace(/[^\p{L}\p{N}_]+/gu, " ").trim();
 }

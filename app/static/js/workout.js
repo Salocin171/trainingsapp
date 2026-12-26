@@ -62,7 +62,10 @@ export function workoutStats(w) {
     if (!pct && s.kind === "interval" && w.sport !== "swim") [pct, target] = [allOutPct(s.duration), "power"];
     tss += (s.duration / 3600) * (Math.max(0, signal(w.sport, pct, target)) / 100) ** n * 100;
   }
-  if (isFlat(w.sport)) tss = (duration / 3600) * meta.flat_tss_per_hour[w.sport];
+  if (isFlat(w.sport)) {  // erledigte Kraft zählt nach der Anstrengung – wie zones.flat_tss
+    const effort = w.sport === "strength" && w.status === "done" && w.rpe != null ? Math.max(1, Math.min(10, w.rpe)) / meta.strength_rpe : 1;
+    tss = (duration / 3600) * meta.flat_tss_per_hour[w.sport] * effort;
+  }
   const IF = duration ? (tss / ((duration / 3600) * 100)) ** (1 / n) : 0;
   return { duration, tss: Math.round(tss), IF: IF.toFixed(2) };
 }

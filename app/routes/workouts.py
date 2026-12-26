@@ -152,4 +152,10 @@ def list_templates():
 def build_template(kind: str, sport: str = "ride", minutes: int = 60):
     if kind not in templates.TEMPLATES:
         raise HTTPException(404, "Unbekannte Vorlage")
-    return summarize(templates.build(kind, sport, minutes, db.get_settings()))
+    return summarize(services.build_template(kind, sport, minutes))
+
+
+@router.get("/lifts")
+def list_lifts():
+    """Gewichte je Übung aus erledigten Kraft-Einheiten, dazu der Vorschlag für das nächste Mal."""
+    return services.lifts()

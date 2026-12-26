@@ -20,7 +20,7 @@ const TESTS = { ftp: "FTP-Test (Vorlage „FTP-Test 20 min“ oder Rampentest)",
   row_pace: "2000-m-Test im Zonenrechner", lthr_row: "30 min Rudern (Ø Puls der letzten 20 min)", max_hr: "" };
 const INTERVALS_PLATFORMS = ["polar", "suunto", "coros", "wahoo"];
 // Wettkampfart, wenn die Sportart wechselt und die bisherige nicht passt
-const DEFAULT_RACE = { triathlon: "tri_olympic", run: "run_half", ride: "ride_granfondo", row: "row_2k", swim: "other", strength: "other" };
+const DEFAULT_RACE = { triathlon: "tri_olympic", run: "run_half", ride: "ride_granfondo", row: "row_2k", swim: "swim_1500", strength: "other" };
 let step = 0;
 let garminProfile = {};  // von Garmin geholte Werte (beim Verbinden schon gespeichert)
 let estimate = {};       // geschätzte Startwerte (Schlüssel → Wert); bleiben sie stehen, gelten sie als „geschätzt“

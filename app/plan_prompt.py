@@ -96,7 +96,7 @@ def _slots(slots: list) -> str:
 
 def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: float | None = None,
           past_hours: list[float] | None = None, busy: dict | None = None, notes: str = "",
-          default_pattern: dict | None = None) -> str:
+          default_pattern: dict | None = None, lifts: str = "") -> str:
     """Auftragstext für `weeks` Wochen ab dem Montag `start`.
 
     busy: belegte Zeiten je Tag aus Kalendern (availability.busy), notes: eigene Angaben, wann trainiert werden
@@ -117,6 +117,9 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
     if ctl is not None:
         recent = f", Trainingsstunden der letzten Wochen (alle Einheiten, älteste zuerst): {' / '.join(_hours(h) for h in past_hours)}" if past_hours else ""
         lines.append(f"Fitness (CTL) aktuell {round(ctl)}{recent}")
+
+    if lifts:
+        lines.append(f"Letzte Gewichte im Krafttraining: {lifts}")
 
     example = "ride" if main == "triathlon" else (*sports, "")[0]  # Sportart der Beispiel-Einheit im Format
     names = ["bike" if x == "ride" else x for x in sports]  # so heißt Radfahren nach außen
@@ -170,6 +173,7 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
                  "Einheit."]),
               *(["- Kein harter Lauf am Tag nach der längsten Radeinheit."] if main == "triathlon" else []),
               *(["- Kraft nicht am Vortag harter Intervalle."] if sports else []),
+              *(["- Kraft: von meinen letzten Gewichten ausgehen, höchstens 2–10 % mehr."] if lifts else []),
               "- Entlastungswoche wirklich locker und kürzer.",
               "- Wettkämpfe: Tag davor kurz mit Steigerungen, danach Erholung.",
               "- Ernährung NICHT angeben – die App berechnet Kohlenhydrate, Trinken und Eiweiß selbst.",

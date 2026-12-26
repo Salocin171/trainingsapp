@@ -552,7 +552,7 @@ def update_settings(values: dict) -> dict:
 def add_race(name: str, date: str, priority: str = "B", race_type: str = "other") -> dict:
     """Weiteren Wettkampf eintragen. priority: B (Mini-Taper + Erholung) oder C (durchtrainieren, kürzere Erholung).
     race_type: run_5k, run_10k, run_half, run_marathon, run_ultra, tri_sprint, tri_olympic, half (70.3), ironman,
-    ride, ride_granfondo, row_2k, row_long, other – bestimmt Taper, Erholungstage und Laufpause. Das A-Rennen ist goal_name/goal_date in den Einstellungen."""
+    ride, ride_granfondo, row_2k, row_long, swim_400, swim_1500, swim_5k, swim_10k, other – bestimmt Taper, Erholungstage und Laufpause. Das A-Rennen ist goal_name/goal_date in den Einstellungen."""
     return _api("POST", "/api/races", json={"name": name, "date": date, "priority": priority, "race_type": race_type})
 
 

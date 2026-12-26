@@ -487,7 +487,8 @@ ALL_OUT = ((60, 133), (180, 120), (720, 110), (1200, 105))
 #   Rad       nach Renndauer in % FTP: Zeitfahren ≈ 1 h = FTP. Triathlon unterhalb der Profiwerte nach Friel (IF Sprint
 #             > 1,00, Olympisch 1,00, 70.3 0,90, Ironman 0,80; zitiert bei tri247) – für Altersklassen 8–12 Punkte
 #             darunter, Mitteldistanz nahe Allen/Coggan (0,83–0,87). Radmarathon eigene Annahme.
-#   Schwimmen CSS ≈ Tempo über 1500 m (Swim Smooth), längere Strecken etwas langsamer – eigene Abstufung.
+#   Schwimmen CSS ≈ Tempo über 1500 m (Swim Smooth), 400 m ≈ 5 % schneller (kritische Geschwindigkeit mit etwa 20 m
+#             Reserve), längere Strecken etwas langsamer – eigene Abstufung.
 # Strecken (m). Zeitfahren und Ruder-Langstrecke haben keine feste Länge – hier 40 km (≈ 1 h) und 6 km; Ultralauf,
 # Radmarathon und „anderer Wettkampf“ fehlen, weil ihre Länge zu verschieden ist.
 RACE_METERS = {
@@ -495,11 +496,13 @@ RACE_METERS = {
     "tri_sprint": {"swim": 750, "ride": 20000, "run": 5000}, "tri_olympic": {"swim": 1500, "ride": 40000, "run": 10000},
     "half": {"swim": 1900, "ride": 90000, "run": 21097.5}, "ironman": {"swim": 3800, "ride": 180000, "run": 42195},
     "ride": {"ride": 40000}, "row_2k": {"row": 2000}, "row_long": {"row": 6000},
+    "swim_400": {"swim": 400}, "swim_1500": {"swim": 1500}, "swim_5k": {"swim": 5000}, "swim_10k": {"swim": 10000},
 }
 TRI_RUN_FACTOR = 0.92
 RACE_RIDE = {"ride": (95, 100), "ride_granfondo": (65, 75), "tri_sprint": (88, 95), "tri_olympic": (83, 90),
              "half": (78, 85), "ironman": (68, 76)}
-RACE_SWIM = {"tri_sprint": (99, 103), "tri_olympic": (97, 100), "half": (95, 99), "ironman": (93, 97)}
+RACE_SWIM = {"swim_400": (103, 107), "swim_1500": (99, 102), "swim_5k": (93, 96), "swim_10k": (90, 94),
+             "tri_sprint": (99, 103), "tri_olympic": (97, 100), "half": (95, 99), "ironman": (93, 97)}
 
 
 def race_range(sport: str, race_type: str | None, s: dict | None = None) -> tuple[float, float] | None:
@@ -581,11 +584,20 @@ def all_out_pct(seconds: float) -> float:
 #          wie das hrTSS von TrainingPeaks (dort an TRIMP angelehnt; die genaue Tabelle ist nicht veröffentlicht), mit
 #          Puls-Histogramm je Schlag, sonst aus dem Ø-Puls
 #   rpe    von Hand: Anstrengung 0–10 → IF 0,5–1,0 (RPE_IF)
+#             Kraft: proportional zur Anstrengung (session-RPE: Anstrengung × Dauer, Foster 2001), der geplante Wert gilt
+#             für STRENGTH_RPE. Eine offizielle Umrechnung in TSS gibt es nicht; ≈ 50 für eine normale Einheit wie bei Friel
 #   pauschal  ohne alles: Kraft/Stabi und Dehnen wie geplant (workouts.FLAT_TSS_PER_HOUR), sonst 50 je Stunde
 RPE_IF = {0: 0.5, 1: 0.55, 2: 0.6, 3: 0.65, 4: 0.7, 5: 0.75, 6: 0.8, 7: 0.85, 8: 0.9, 9: 0.95, 10: 1.0}
 FLAT_TSS = {"strength": 40, "mobility": 10}  # wie workouts.FLAT_TSS_PER_HOUR (zones darf workouts nicht laden)
+STRENGTH_RPE = 6
 FALLBACK_TSS_PER_HOUR = 50
 RECOMPUTED_SOURCES = ("np", "hr")  # hängen von den Schwellen ab → mit der Schwelle vom Tag der Einheit neu rechnen
+
+
+def flat_tss(sport: str, rpe: float | None = None) -> float:
+    """TSS je Stunde für Kraft (nach Anstrengung, falls bekannt) und Dehnen."""
+    effort = max(1, min(10, rpe)) / STRENGTH_RPE if sport == "strength" and rpe is not None else 1
+    return FLAT_TSS[sport] * effort
 
 
 def activity_tss(sport: str, seconds: float, s: dict, np: float | None = None, avg_hr: float | None = None,
@@ -603,7 +615,9 @@ def activity_tss(sport: str, seconds: float, s: dict, np: float | None = None, a
         return round(hours * intensity(sport, 100 * avg_hr / lthr, "hr") ** 2 * 100, 1), "hr"
     if rpe is not None and sport not in FLAT_TSS:
         return round(hours * RPE_IF[max(0, min(10, round(rpe)))] ** 2 * 100, 1), "rpe"
-    return round(hours * FLAT_TSS.get(sport, FALLBACK_TSS_PER_HOUR), 1), "pauschal"
+    if sport in FLAT_TSS:
+        return round(hours * flat_tss(sport, rpe), 1), "rpe" if sport == "strength" and rpe is not None else "pauschal"
+    return round(hours * FALLBACK_TSS_PER_HOUR, 1), "pauschal"
 
 
 def thresholds_on(s: dict, day: str) -> dict:

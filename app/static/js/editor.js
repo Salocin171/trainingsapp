@@ -71,7 +71,14 @@ function renderSport() {
   update();
 }
 
-const openCircuit = () => openCircuitEditor(current, () => { circuitTouched = true; template = null; fitCircuit(); renderTemplates(); update(); }).then(() => {
+// longer = false: nur Name oder Gewicht geändert, der Ablauf bleibt
+const circuitChanged = (longer = true) => {
+  template = null;
+  if (longer) { circuitTouched = true; fitCircuit(); }
+  renderTemplates();
+  update();
+};
+const openCircuit = () => openCircuitEditor(current, circuitChanged).then(() => {
   openSteps(current, stepsChanged, Boolean(exercises()));
   update();
 });
@@ -193,7 +200,7 @@ function autoName() {
 
 function update() {
   if (!named) form.elements.name.value = current.steps.length ? autoName() : "";
-  const st = workoutStats(current), flat = isFlat(current.sport), any = st.duration > 0, meters = hasTargets(current.sport) ? totalMeters() : 0;
+  const st = workoutStats({ ...current, status: form.done.checked ? "done" : "planned", rpe: form.rpe.value === "" ? null : Number(form.rpe.value) }), flat = isFlat(current.sport), any = st.duration > 0, meters = hasTargets(current.sport) ? totalMeters() : 0;
   $("#profile").style.display = any && hasTargets(current.sport) ? "" : "none";  // SVG kennt kein .hidden
   if (any && hasTargets(current.sport)) drawProfile($("#profile"), current.steps, current.sport, current.target);
   $("#stats").innerHTML = any ? [[fmtMin(st.duration), "Dauer"], meters ? [fmtMeters(meters, current.sport), "Strecke"] : null, [st.tss, "TSS"], flat || !hasTargets(current.sport) ? null : [fmtNum(st.IF), "IF"]]
@@ -318,7 +325,7 @@ export function bindEditor() {
     update();
   };
   form.addEventListener("input", (e) => { if (e.target === form.elements.name) named = Boolean(e.target.value.trim()); });
-  form.date.onchange = $("#sync-box").onchange = update;
+  form.date.onchange = form.done.onchange = form.rpe.onchange = $("#sync-box").onchange = update;
   form.addEventListener("keydown", (e) => {  // Enter im Feld übernimmt den Wert und schließt nicht
     if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); e.target.blur(); }
   });

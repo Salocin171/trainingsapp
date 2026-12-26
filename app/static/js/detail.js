@@ -1,5 +1,6 @@
 // Workout-Details mit Ablauf und Ernährung vor · während · nach der Einheit.
 import { $, api, reportSync, withBusy } from "./core.js";
+import { liftFor, liftText, loadLifts } from "./circuit.js";
 import { openEditor } from "./editor.js";
 import { escapeHtml, fmtDate, fmtMin, fmtNum, sportColor } from "./format.js";
 import { kindLabel, SPORT_LABEL, TIMER_SPORTS } from "./labels.js";
@@ -42,7 +43,8 @@ function renderDetailSteps(w) {
   // Kraft und Dehnen: statt der Schritte die Übungen, gleich aufgeklappt
   const c = isFlat(w.sport) && w.circuit?.exercises?.length ? w.circuit : null;
   const exercises = (c?.exercises || []).map((e) => (typeof e === "string" ? { name: e } : e)).map((e) => `<li>${escapeHtml(e.name)} · <span class="abs">${
-    e.reps != null ? repsLabel(e.reps) : `${e.seconds || c.work} s`}${e.weight ? ` · ${fmtNum(e.weight)} kg` : ""}</span></li>`);
+    e.reps != null ? repsLabel(e.reps) : `${e.seconds || c.work} s`}${e.weight ? ` · ${fmtNum(e.weight)} kg` : ""}</span>${
+    !e.weight && liftFor(e, w) ? ` <span class="muted">· zuletzt ${liftText(liftFor(e, w).last)}</span>` : ""}</li>`);
   $("#d-steps").innerHTML = (c ? exercises : items).join("");
   $("#d-steps-title").textContent = c ? `Übungen, ${c.rounds} ${c.rounds === 1 ? "Runde" : "Runden"}` : "Ablauf";
   $("#d-steps-box").open = Boolean(c);
@@ -138,6 +140,7 @@ export async function openDetail(workout, suggestion = null) {
   try {
     if (w.id && !suggestion) w = await api(`/api/workouts/${w.id}`);
     else w.nutrition = await api("/api/nutrition", { method: "POST", body: w });
+    if (w.sport === "strength" && w.circuit) await loadLifts();
     if (token !== openToken) return;
     fill();
     renderNutrition(w.nutrition);

@@ -8,7 +8,7 @@ export const sportVar = (sport) => `var(--${sport})`;
 // Schwerpunkt (Einstellung main_sport) → Sportarten, die die App plant und deren Schwellen sie braucht (Kraft: keine)
 export const MAIN_SPORT_SPORTS = { triathlon: ["swim", "ride", "run"], run: ["run"], ride: ["ride"], swim: ["swim"], row: ["row"], strength: ["strength"] };
 // Wettkampfarten je Schwerpunkt (Gruppen aus races.DISTANCES)
-export const RACE_GROUP = { triathlon: "tri", run: "run", ride: "ride", row: "row", swim: "other", strength: "other" };
+export const RACE_GROUP = { triathlon: "tri", run: "run", ride: "ride", row: "row", swim: "swim", strength: "other" };
 // Uhr / Radcomputer → wie die Einheiten in die App kommen
 export const PLATFORMS = {
   garmin: { label: "Garmin", via: "direkt verbunden" },

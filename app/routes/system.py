@@ -28,6 +28,7 @@ def meta():
     """Konstanten, die auch die Oberfläche braucht – damit sie nicht doppelt in app.js stehen."""
     return {
         "flat_tss_per_hour": FLAT_TSS_PER_HOUR,
+        "strength_rpe": zones.STRENGTH_RPE,  # Anstrengung, für die der Wert bei Kraft gilt
         "circuit_limits": plan_import.CIRCUIT_LIMITS,
         "exercise_limits": plan_import.EXERCISE_LIMITS,
         # Garmin-Übungen: Zuordnung frei geschriebener Namen (wie beim Senden) und zusätzliche Suchbegriffe;

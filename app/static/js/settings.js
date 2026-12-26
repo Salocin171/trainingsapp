@@ -41,7 +41,7 @@ const setRadio = (form, name, value) => form.querySelectorAll(`[name="${name}"]`
 export const icsLinks = (text) => text.split(/\s+/).map((l) => l.trim()).filter((l) => /^(https?|webcal):\/\//i.test(l));
 
 // Wettkampfarten als <optgroup>: die Gruppe der eigenen Sportart zuerst, die anderen danach (nichts geht verloren)
-const GROUP_LABEL = { tri: "Triathlon", run: "Laufen", ride: "Radfahren", row: "Rudern", other: "Sonstiges" };
+const GROUP_LABEL = { tri: "Triathlon", run: "Laufen", ride: "Radfahren", row: "Rudern", swim: "Schwimmen", other: "Sonstiges" };
 export function raceTypeOptions(mainSport) {
   const first = RACE_GROUP[mainSport] || "tri";
   const groups = [first, ...Object.keys(GROUP_LABEL).filter((g) => g !== first)];
@@ -209,7 +209,7 @@ export function openSettings(section = "sport") {
   fill(s);
   fillCalendarSelect(sform.mac_calendar, s.mac_calendar);
   $("#race-type").innerHTML = raceTypeOptions(s.main_sport);
-  $("#race-type").value = { run: "run_10k", ride: "ride", row: "row_2k", swim: "other", strength: "other" }[s.main_sport] || "run_half";
+  $("#race-type").value = { run: "run_10k", ride: "ride", row: "row_2k", swim: "swim_1500", strength: "other" }[s.main_sport] || "run_half";
   renderRaceTypeHint();
   renderRaces();
   renderPattern();

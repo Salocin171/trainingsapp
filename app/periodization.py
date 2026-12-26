@@ -30,6 +30,7 @@ RACE_PLANS = {
     "run_5k": _SHORT, "run_10k": _SHORT, "run_half": _MIDDLE, "run_marathon": _LONG, "run_ultra": _LONG,
     "ride": _MIDDLE, "ride_granfondo": [("taper", 2), ("peak", 6), ("build2", 6), ("build1", 6), ("base", None)],
     "row_2k": _MIDDLE, "row_long": _MIDDLE,
+    "swim_400": _MIDDLE, "swim_1500": _MIDDLE, "swim_5k": _MIDDLE, "swim_10k": _LONG,
 }
 RACE_TYPES = {k: d.label for k, d in races.DISTANCES.items()}
 BLOCK_NAMES = {

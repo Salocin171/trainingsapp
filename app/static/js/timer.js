@@ -228,7 +228,7 @@ async function saveCircuitDone() {
   const res = await api("/api/workouts", { method: "POST", body: { ...timer.workout, status: "done" } });
   timerDialog.close();
   openEditor(res.workout);  // offen lassen für RPE / Befinden
-  toast("Als erledigt gespeichert – RPE und Befinden kannst du noch eintragen");
+  toast("Als erledigt gespeichert – Anstrengung (RPE), Befinden und Gewichte kannst du noch eintragen");
   dataChanged();
 }
 

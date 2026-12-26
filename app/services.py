@@ -13,8 +13,9 @@ import time
 from datetime import date, datetime, timedelta
 from threading import Lock
 
-from . import (activity_files, analysis, availability, compliance, conflicts, db, duplicates, feedback, illness, insights, laps, library,
-               nutrition, periodization, plan_import, plan_prompt, recommend, reports, route, volume, zones)
+from . import (activity_files, analysis, availability, compliance, conflicts, db, duplicates, feedback, illness,
+               insights, laps, library, nutrition, periodization, plan_import, plan_prompt, recommend, reports, route,
+               strength, templates, volume, zones)
 from .load import compute_series, daily_tss
 from .sync import TARGETS, available, supports
 from .sync import status as sync_status
@@ -358,6 +359,43 @@ def _ease(days: list[dict], workouts: list[dict], ill: dict) -> list[dict]:
     return out
 
 
+def lifts(today: date | None = None) -> list[dict]:
+    """Verlauf der Gewichte (strength.lifts) aus erledigten Kraft-Einheiten, auch solchen, die eine Aktivität erledigt hat;
+    dann zählt deren Anstrengung, falls das Workout keine hat."""
+    today = today or date.today()
+    mine = [w for w in db.list_workouts("0000-01-01", today.isoformat()) if w.get("sport") == "strength"]
+    if not any(isinstance(e, dict) and e.get("weight") for w in mine for e in (w.get("circuit") or {}).get("exercises") or []):
+        return []
+    activities = [a for a in db.list_activities(mine[0]["date"], today.isoformat()) if a["sport"] == "strength"]
+    settings = db.get_settings()
+    links = compliance.evaluate(mine, activities, today, settings)[2]
+    rpe = {links[a["id"]]["workout_id"]: a["feedback"].get("rpe") for a in activities if a["id"] in links}
+    done = [w for w in compliance.mark_matched(mine, activities, today, settings) if w.get("status") == "done"]
+    return strength.lifts([{**w, "rpe": rpe.get(w["id"])} if w.get("rpe") is None else w for w in done])
+
+
+def build_template(kind: str, sport: str, minutes: int) -> dict:
+    """Vorlage für den Editor, Kraft mit den Gewichten vom letzten Mal."""
+    workout = templates.build(kind, sport, minutes, db.get_settings())
+    if workout["sport"] == "strength":
+        workout["circuit"] = strength.fill(workout["circuit"], lifts())[0]
+    return workout
+
+
+def _with_weights(days: list[dict], settings: dict) -> list[dict]:
+    """Kraft-Vorschläge mit den Gewichten vom letzten Mal, in Belastungswochen gesteigert, wenn es leicht genug war."""
+    if not any(d.get("sport") == "strength" for d in days):
+        return days
+    history = lifts()
+    for d in days:
+        if d.get("sport") == "strength" and d.get("workout", {}).get("circuit"):
+            recovery = periodization.week_info(settings, date.fromisoformat(d["date"]))["recovery"]
+            d["workout"]["circuit"], raised = strength.fill(d["workout"]["circuit"], history, not recovery)
+            if raised:
+                d["reasons"].append("Mehr Gewicht, die letzten zwei Einheiten waren leicht genug: " + ", ".join(raised))
+    return days
+
+
 def recommendations(horizon: int) -> dict:
     today = date.today()
     settings = db.get_settings()
@@ -387,7 +425,7 @@ def recommendations(horizon: int) -> dict:
         days = _ease(days, workouts, ill["easy"])
     return {
         "status": {**recommend.analyze(full_series, activities, wellness, settings, today, fb, races, hard), "illness": ill},
-        "days": days,
+        "days": _with_weights(days, settings),
         "suggestions": bool(settings.get("suggestions", True)),
     }
 
@@ -692,7 +730,7 @@ def plan_brief(start: str, weeks_: int, notes: str | None) -> tuple[str, list[st
     text = plan_prompt.build(settings, first, weeks_, conflicts.race_list(settings, db.list_races()),
                              yesterday["ctl"] if yesterday else None, [w["done_hours"] for w in past], busy,
                              settings.get("availability", "") if notes is None else notes,
-                             db.DEFAULT_SETTINGS["week_pattern"])
+                             db.DEFAULT_SETTINGS["week_pattern"], strength.brief(lifts(today), today))
     return text, errors, len(busy)
 
 
@@ -1279,6 +1317,7 @@ def insights_data(period: str, first: str, last: str, unit: str, sports: list[st
                   "ever": insights.bests(mine, stats, "0000", "9999", preload)},
         "records": reports.records(until(mine), until(items), until(fitness["series"]), start.isoformat()),
         "body": insights.body(db.list_wellness(), start, end, unit),
+        "lifts": lifts(today),
     }
 
 

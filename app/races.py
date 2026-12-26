@@ -26,7 +26,7 @@ class Distance:
     rest: int        # Tage nur Regeneration danach
     recovery: int    # Tage ohne harte Einheiten danach (inkl. rest)
     no_run: int = 0  # Tage Laufpause danach
-    group: str = "other"  # Sportart für die Auswahl: tri | run | ride | row | other
+    group: str = "other"  # Sportart für die Auswahl: tri | run | ride | row | swim | other
     long: bool = False    # für alle eine lange Belastung (> 2,5 h); sonst entscheidet die erwartete Dauer (is_long)
 
 
@@ -44,6 +44,10 @@ DISTANCES = {
     "ride_granfondo": Distance("Radmarathon / Gran Fondo", taper=4, rest=1, recovery=5, group="ride", long=True),
     "row_2k": Distance("Rudern 2000 m (Ergometer / Regatta)", taper=3, rest=0, recovery=2, group="row"),
     "row_long": Distance("Rudern Langstrecke (ab 5 km)", taper=3, rest=1, recovery=3, group="row"),
+    "swim_400": Distance("Schwimmen kurz (50–400 m, Becken)", taper=3, rest=0, recovery=2, group="swim"),
+    "swim_1500": Distance("Schwimmen 1500 m (Becken oder Freiwasser)", taper=3, rest=0, recovery=2, group="swim"),
+    "swim_5k": Distance("Freiwasser 5 km", taper=4, rest=1, recovery=4, group="swim"),
+    "swim_10k": Distance("Freiwasser 10 km (Marathonschwimmen)", taper=7, rest=2, recovery=7, group="swim", long=True),
     "other": Distance("Anderer Wettkampf", taper=3, rest=1, recovery=3),
 }
 C_TAPER_MAX = 2        # C-Wettkampf: höchstens 2 Tage locker davor

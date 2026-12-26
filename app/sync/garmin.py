@@ -141,17 +141,27 @@ def exercise(ex) -> dict:
     return {"description": note, "category": category, "exerciseName": name}
 
 
+def _exercise_fields(workout: dict, ex: dict) -> dict:
+    fields = exercise(ex)  # den Übungskatalog kennt Garmin nur bei Kraft
+    return fields if workout.get("sport") == "strength" else {"description": fields["description"]}
+
+
 def unmatched(workout: dict) -> list[str]:
     """Übungen eines Kraft-Zirkels, die Garmin nicht kennt – sie erscheinen auf der Uhr nur als Notiz."""
     circuit = circuit_for(workout) if workout.get("sport") == "strength" else None
     return [e["name"] for e in circuit_exercises(circuit or {}) if e.get("name") and not exercises.resolve(e)]
 
 
+MAX_STEPS = 50  # mehr Schritte nimmt Garmin Connect nicht an (Forum „50 step workout limit“), Wiederholungen zählen einmal
+
+
 def circuit_steps(workout: dict) -> list[dict] | None:
-    """Kraft-Zirkel als Schritte: Aufwärmen/Abkühlen aus dem Workout, dazwischen je Runde jede Übung + Pause."""
-    circuit = circuit_for(workout) if workout.get("sport") == "strength" else None
-    if not circuit:
+    """Zirkel für Kraft und Dehnen als Schritte: Aufwärmen/Abkühlen aus dem Workout, dazwischen je Runde jede Übung + Pause."""
+    circuit = circuit_for(workout) if workout.get("sport") in ("strength", "mobility") else None
+    if not circuit or workout["sport"] == "mobility" and not circuit_exercises(circuit):
         return None
+    if workout["sport"] == "mobility":
+        circuit = _stretching(circuit, len(workout.get("steps", [])))
     items = circuit_exercises(circuit) or [{"name": ""}]
     round_steps = []
     for i, ex in enumerate(items):
@@ -164,6 +174,16 @@ def circuit_steps(workout: dict) -> list[dict] | None:
     steps = workout.get("steps", [])
     return ([s for s in steps if s.get("kind") == "warmup"] + [repeat(circuit["rounds"], *round_steps)]
             + [s for s in steps if s.get("kind") == "cooldown"])
+
+
+def _stretching(circuit: dict, extra: int) -> dict:
+    """Dehnen läuft bei Garmin als „Sonstiges“: Übungen als Notiz, Wiederholungen bis zur Runden-Taste. Würden es zu viele
+    Schritte, steckt die Pause in der Übung."""
+    items = [{**e, "name": f"{e['name']} · {e['reps']} Wdh", "reps": 0} if e.get("reps") else e for e in circuit_exercises(circuit)]
+    if circuit["rest"] and 2 * len(items) + 1 + extra > MAX_STEPS:
+        items = [e if "reps" in e else {**e, "seconds": (e.get("seconds") or circuit["work"]) + circuit["rest"]} for e in items]
+        circuit = {**circuit, "rest": 0}
+    return {**circuit, "exercises": items}
 
 
 def _end(s: dict) -> dict:
@@ -190,8 +210,8 @@ def _steps(workout: dict, steps: list[dict], settings: dict, counter: list[int])
                 "endCondition": {"conditionTypeId": 7, "conditionTypeKey": "iterations"},
                 "endConditionValue": int(s["count"]),
                 "smartRepeat": False,
-                # Kraft-Zirkel: keine Rundenpause nach der letzten Runde; Rad/Lauf/Schwimmen unverändert
-                "skipLastRestStep": workout.get("sport") == "strength",
+                # Zirkel: keine Rundenpause nach der letzten Runde; Rad/Lauf/Schwimmen unverändert
+                "skipLastRestStep": workout.get("sport") in ("strength", "mobility"),
                 "workoutSteps": _steps(workout, s.get("steps", []), settings, counter),
             })
         else:
@@ -201,7 +221,7 @@ def _steps(workout: dict, steps: list[dict], settings: dict, counter: list[int])
                 "stepType": STEP_TYPES.get(s["kind"], STEP_TYPES["interval"]),
                 **_end(s),
                 **_target(workout, s, settings),
-                **(exercise(s["exercise"]) if (s.get("exercise") or {}).get("name") else {}),
+                **(_exercise_fields(workout, s["exercise"]) if (s.get("exercise") or {}).get("name") else {}),
             })
     return out
 
