@@ -121,7 +121,7 @@ export async function openDetail(workout, suggestion = null) {
   $("#d-edit").onclick = () => { detailDialog.close(); openEditor(w); };
   $("#d-start").onclick = () => { detailDialog.close(); openCircuit(w); };
   $("#d-copy").onclick = () => { detailDialog.close(); openCopy(w); };
-  $("#d-library").onclick = withBusy($("#d-library"), () => saveToLibrary(w));
+  $("#d-library").onclick = withBusy($("#d-library"), () => saveToLibrary({ ...w, id: undefined }));
   $("#d-accept").onclick = withBusy($("#d-accept"), async () => { await acceptSuggestion(suggestion); detailDialog.close(); });
   $("#d-done").onclick = withBusy($("#d-done"), async () => {
     const res = await api("/api/workouts", { method: "POST", body: { ...w, status: w.status === "done" ? "planned" : "done" } });

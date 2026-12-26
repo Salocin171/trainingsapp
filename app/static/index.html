@@ -200,6 +200,7 @@
     <form method="dialog" id="editor-form" novalidate>
       <div class="ed-top">
         <label class="title-field" title="Name ändern"><input name="name" maxlength="110" aria-label="Name des Workouts" placeholder="Neues Workout" autocomplete="off"><svg class="ico"><use href="/static/icons.svg#edit"/></svg></label>
+        <span id="ed-mode" class="tag" hidden>Vorlage</span>
         <input type="date" name="date" aria-label="Tag">
         <input type="time" name="time" aria-label="Uhrzeit (optional)" title="Uhrzeit (optional)">
         <button type="button" data-close class="ghost" aria-label="Schließen" autofocus>✕</button>
@@ -208,11 +209,13 @@
 
       <section id="ed-start">
         <div class="row-between">
-          <h3>Vorlage</h3>
-          <button type="button" id="btn-lib-delete" class="small ghost danger" hidden>Aus „Meine Workouts“ löschen</button>
+          <h3 id="ed-start-title">Vorlage</h3>
+          <span id="ed-own-tools" class="row" hidden><button type="button" class="small" data-own-do="edit">Vorlage bearbeiten</button>
+            <button type="button" class="small danger" data-own-do="delete">Löschen</button></span>
           <span id="ed-minutes" class="st-dur" hidden><button type="button" data-min="-1" aria-label="Kürzer">−</button><b></b><button type="button" data-min="1" aria-label="Länger">+</button></span>
         </div>
         <div id="ed-templates" class="chips"></div>
+        <div id="ed-own-box"><span class="field-label">Meine Vorlagen</span><div id="ed-own" class="chips"></div></div>
       </section>
 
       <fieldset id="circuit-box" class="circuit-box" hidden>
@@ -264,7 +267,8 @@
       <div class="row-between dialog-foot">
         <button type="button" id="btn-delete" class="danger">Löschen</button>
         <span class="grow"></span>
-        <button type="button" id="btn-lib-save" title="Unter „Meine Workouts“ ablegen">Als Vorlage merken</button>
+        <button type="button" id="btn-lib-save" title="Steht danach bei „+ Workout“ unter „Meine Vorlagen“">Als Vorlage speichern</button>
+        <button type="button" id="btn-lib-cancel" hidden>Abbrechen</button>
         <button type="button" id="btn-save" class="primary">Speichern</button>
       </div>
     </form>
@@ -305,7 +309,7 @@
         <div class="row">
           <button type="button" id="d-edit">Bearbeiten</button>
           <button type="button" id="d-copy" title="Auf andere Tage oder die ganze Woche kopieren (im Kalender: mit ⌥/Alt ziehen)">Kopieren …</button>
-          <button type="button" id="d-library" title="Als eigenes Workout speichern – im Editor unter „Meine Workouts“">In Bibliothek</button>
+          <button type="button" id="d-library" title="Steht danach bei „+ Workout“ unter „Meine Vorlagen“">Als Vorlage speichern</button>
         </div>
         <div class="row">
           <button type="button" id="d-done">Als erledigt markieren</button>

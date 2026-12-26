@@ -731,7 +731,14 @@ button.tips .ico { width: 17px; height: 17px; }
 .ed-top .title-field { margin-block: 0; }
 #ed-start, #ed-plan { margin-top: 18px; }
 #ed-start .row-between { min-height: 36px; margin-bottom: 6px; }
-#ed-library, #ed-tests { width: auto; min-height: 36px; border-radius: 99px; font-size: 13.5px; font-weight: 560; background-color: var(--panel); }
+.chip.new { border-style: dashed; color: var(--accent); }
+.chip.new .ico { width: 16px; height: 16px; color: inherit; }
+.chip small { color: var(--muted); font-weight: 400; }
+#ed-own-box { margin-top: 12px; }
+#ed-own-box .field-label { display: block; margin-bottom: 6px; }
+#ed-own .chip span { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag { padding: 3px 10px; border-radius: 99px; background: color-mix(in srgb, var(--sun) 32%, var(--panel)); font-size: 12.5px; font-weight: 620; }
+#ed-tests { width: auto; min-height: 36px; border-radius: 99px; font-size: 13.5px; font-weight: 560; background-color: var(--panel); }
 .ed-bar { flex-wrap: wrap; gap: 8px 16px; }
 .ed-stats { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; }
 .ed-stats b { font-size: 21px; font-stretch: var(--num); font-variant-numeric: tabular-nums; }

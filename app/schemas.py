@@ -57,7 +57,8 @@ class CopyWeekIn(BaseModel):
 
 
 class LibraryIn(BaseModel):
-    """In die Bibliothek: ein gespeichertes Workout (workout_id) oder ein Workout aus dem Editor (workout)."""
+    """Eigene Vorlage: aus einem gespeicherten Workout (workout_id) oder aus dem Editor (workout). id: vorhandene ändern."""
+    id: int | None = None
     workout_id: int | None = None
     workout: dict | None = None
     name: str = ""

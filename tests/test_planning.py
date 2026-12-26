@@ -64,6 +64,26 @@ def test_copy_week_shifts_by_weekday_and_rejects_same_week():
         services.copy_week(date(2027, 3, 1), date(2027, 3, 8))
 
 
+def test_own_templates_can_be_changed_and_are_not_doubled():
+    client = TestClient(app)
+    post = lambda **body: client.post("/api/library", json=body)  # noqa: E731
+    names = lambda: [x["name"] for x in client.get("/api/library").json()]  # noqa: E731
+    yoga = {"sport": "mobility", "name": "18:00 · Yoga", "steps": [{"kind": "steady", "duration": 1200, "low": 0, "high": 0}]}
+    first = post(workout=yoga).json()
+    assert first["name"] == "Yoga" and post(workout=yoga).json()["id"] == first["id"]  # ohne Uhrzeit, kein zweites Mal
+    for _ in range(3):  # so legten es ältere Versionen an
+        db.save_library(yoga)
+    assert names() == ["Yoga"]
+    longer = {**yoga, "name": "Yoga lang", "steps": [{"kind": "steady", "duration": 2400, "low": 0, "high": 0}]}
+    changed = post(id=first["id"], workout=longer).json()
+    assert changed["id"] == first["id"] and changed["duration"] == 2400 and names() == ["Yoga lang"]  # alte Kopien sind mit weg
+    short = post(workout={**longer, "steps": yoga["steps"]}).json()  # gleicher Name, anderer Inhalt: eigene Vorlage
+    assert short["id"] != first["id"] and names() == ["Yoga lang", "Yoga lang"]
+    client.delete(f"/api/library/{first['id']}")
+    assert [x["id"] for x in client.get("/api/library").json()] == [short["id"]]
+    assert post(id=999, workout=yoga).status_code == 404
+
+
 def test_library_api_roundtrip():
     client = TestClient(app)
     original = saved("2026-12-08", circuit=None)

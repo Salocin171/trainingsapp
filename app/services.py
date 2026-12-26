@@ -154,13 +154,26 @@ def copy_week(source: date, target: date) -> dict:
     return _store_all(library.shift_week(workouts, source, target))
 
 
-def add_to_library(workout: dict, name: str = "") -> dict:
-    item = library.blueprint(workout)
+def add_to_library(workout: dict, name: str = "", item_id: int | None = None) -> dict:
+    """Als eigene Vorlage speichern: neu, mit item_id eine vorhandene ändern. Gibt es dieselbe schon, bleibt es bei der."""
+    item = library.as_template(workout, name)
     if not item.get("sport"):
         raise ServiceError("Workout ohne Sportart lässt sich nicht speichern")
-    if name.strip():
-        item["name"] = name.strip()[:120]
-    return db.save_library(item)
+    if item_id:
+        remove_from_library(item_id, keep=True)
+        return db.save_library({**item, "id": item_id})
+    return next((x for x in db.list_library() if library.as_template(x) == item), None) or db.save_library(item)
+
+
+def remove_from_library(item_id: int, keep: bool = False) -> None:
+    """Eigene Vorlage löschen samt gleichen Kopien, die ältere Versionen doppelt anlegten. keep: nur die Kopien."""
+    items = db.list_library()
+    item = next((x for x in items if x["id"] == item_id), None)
+    if not item:
+        raise LookupError("Diese Vorlage gibt es nicht (mehr).")
+    for x in items:
+        if library.as_template(x) == library.as_template(item) and not (keep and x["id"] == item_id):
+            db.delete_library(x["id"])
 
 
 def apply_library(item: dict, day: str) -> dict:

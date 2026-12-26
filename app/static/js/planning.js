@@ -1,7 +1,7 @@
-// Planen wie in TrainingPeaks & Co.: Workout auf andere Tage kopieren, ganze Woche kopieren, eigene Bibliothek.
+// Planen wie in TrainingPeaks & Co.: Workout auf andere Tage kopieren, ganze Woche kopieren, eigene Vorlagen.
 // Kopien übernehmen nur den Inhalt (app/library.py) – nie die Übertragung an Geräte, den Status oder Feedback.
 import { $, api, dataChanged, toast, withBusy } from "./core.js";
-import { escapeHtml, fmtDate } from "./format.js";
+import { escapeHtml, fmtDate, splitClock } from "./format.js";
 
 const dialog = () => $("#copy-dialog");
 let source = null;          // Workout, das kopiert wird
@@ -15,7 +15,7 @@ const addDays = (iso, days) => {
 const mondayOf = (iso) => addDays(iso, -((new Date(`${iso}T12:00:00`).getDay() + 6) % 7));
 const dayLabel = (iso) => fmtDate(iso, { weekday: "short", day: "2-digit", month: "2-digit" });
 
-// --- Bibliothek --------------------------------------------------------------------------------------------
+// --- Eigene Vorlagen ---------------------------------------------------------------------------------------
 
 export async function loadLibrary() {
   libraryItems = await api("/api/library").catch(() => []);
@@ -25,11 +25,18 @@ export async function loadLibrary() {
 export const libraryFor = (sport) => libraryItems.filter((x) => x.sport === sport);
 export const libraryItem = (id) => libraryItems.find((x) => String(x.id) === String(id));
 
-export async function saveToLibrary(workout) {
-  const body = workout.id ? { workout_id: workout.id } : { workout };
-  const item = await api("/api/library", { method: "POST", body });
+// Neu speichern oder (id) ändern. Gleicher Name in derselben Sportart: fragen, ob sie ersetzt werden soll → Vorlage oder null
+export async function saveToLibrary(workout, id = null) {
+  const name = splitClock(workout.name)[1], twin = libraryFor(workout.sport).find((x) => x.name === name && x.id !== id);
+  const same = (x) => JSON.stringify([x.steps, x.target, x.circuit?.exercises || [], x.description || ""]);
+  if (twin && same(twin) !== same(workout)) {
+    if (!confirm(`Eine Vorlage „${name}“ gibt es schon. Ersetzen?`)) return null;
+    if (id) await api(`/api/library/${twin.id}`, { method: "DELETE" });
+    else id = twin.id;
+  }
+  const item = await api("/api/library", { method: "POST", body: { id, workout } });
   await loadLibrary();
-  toast(`In der Bibliothek: ${item.name} – im Editor unter „Meine Workouts“`);
+  toast(`Vorlage „${name}“ gespeichert. Du findest sie bei „+ Workout“ unter „Meine Vorlagen“.`, 5000);
   return item;
 }
 

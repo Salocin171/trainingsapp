@@ -97,7 +97,7 @@ Coros und Wahoo** verbinden. Ohne diese Wege: Menü *Mehr (…) → Aktivitäten
   Filter nach Kategorie und Muskelgruppe), Wiederholungen oder Zeit und Gewicht; die App zeigt bei jeder Übung, was
   auf der Uhr ankommt, und schickt Garmin nur Übungen, die es kennt.
 - **Planen**: Workout auf andere Tage kopieren (auch per ⌥/Alt-Ziehen), ganze Woche kopieren, eigene
-  **Workout-Bibliothek** („Meine Workouts“).
+  **Vorlagen** bauen, ändern und wiederverwenden.
 - **Periodisierung und Vorschläge**: Blöcke rückwärts vom Wettkampf, Belastungs-/Entlastungswochen, Soll-Stunden,
   Hitzetraining (optional), Regeln für harte Einheiten, B-/C-Wettkämpfe mit Mini-Taper und Erholung. Vorschläge
   lassen sich abschalten.

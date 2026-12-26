@@ -168,9 +168,10 @@ der Navigation zeigt, in welchem Bereich. Wer mit Änderungen schließt (✕, Ab
   mit gedrückter **⌥/Alt-Taste ziehen** legt eine Kopie an, statt zu verschieben. Kopiert wird nur der Inhalt (Sport,
   Name, Beschreibung, Ziel, Schritte, Zirkel – `library.COPY_KEYS`); Status, Ist-Werte, Feedback und die Übertragung
   an Geräte nicht. Jede Kopie ist ein neues Workout und geht wie jedes neue Workout an die Auto-Sync-Ziele.
-- **Eigene Bibliothek**: **Als Vorlage merken** (Editor) oder **In Bibliothek** (Details) speichert ein Workout. Im
-  Editor steht es bei den Vorlagen unter „Meine Workouts“ (nur für dieselbe Sportart). Von dort lässt es sich auch wieder
-  löschen; eingeplante Workouts bleiben.
+- **Eigene Vorlagen**: Im Editor stehen sie in der Reihe **Meine Vorlagen** (je Sportart). **+ Eigene Vorlage** baut eine neue
+  im selben Fenster, ohne Tag und Geräte; ist schon etwas gebaut, geht es damit weiter. Ausgewählt lassen sie sich bearbeiten
+  und löschen, geplante Workouts bleiben. **Als Vorlage speichern** (Editor und Details) übernimmt ein vorhandenes Workout. Der
+  Name kommt ohne Uhrzeit hinein; gleicher Name fragt nach, gleicher Inhalt legt nichts doppelt an (`library.unique`).
 - Übertragene Workouts werden bei jeder Änderung (auch
   Verschieben per Drag & Drop) aktualisiert und beim Löschen auch dort entfernt.
 - **Beim Öffnen** gleicht die App FTP, LTHR (Rad und Laufen getrennt), Max-Puls und Schwellentempo mit Garmin ab

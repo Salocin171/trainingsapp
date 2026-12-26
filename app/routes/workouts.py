@@ -1,7 +1,7 @@
 """Kalender, Workouts, Übertragung an Geräte, Feedback zu Aktivitäten, Vorlagen."""
 from fastapi import APIRouter, HTTPException
 
-from .. import db, services, templates
+from .. import db, library, services, templates
 from ..schemas import ApplyLibraryIn, BulkSyncIn, CopyIn, CopyWeekIn, FeedbackIn, LibraryIn, PlanLinkIn, SyncIn, WorkoutIn
 from ..sync import TARGETS
 from ..workouts import summarize
@@ -55,11 +55,11 @@ def copy_week(body: CopyWeekIn):
     return services.copy_week(body.source, body.target)
 
 
-# --- Eigene Workout-Bibliothek ------------------------------------------------
+# --- Eigene Vorlagen ------------------------------------------------------------
 
 @router.get("/library")
 def list_library():
-    return [summarize(x) for x in db.list_library()]
+    return [summarize(x) for x in library.unique(db.list_library())]
 
 
 @router.post("/library")
@@ -67,14 +67,18 @@ def add_to_library(body: LibraryIn):
     workout = workout_or_404(body.workout_id) if body.workout_id else body.workout
     if not workout:
         raise HTTPException(400, "workout_id oder workout fehlt")
-    return summarize(services.add_to_library(workout, body.name))
+    try:
+        return summarize(services.add_to_library(workout, body.name, body.id))
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
 
 
 @router.delete("/library/{item_id}")
 def delete_library(item_id: int):
-    if not db.get_library(item_id):
-        raise HTTPException(404, "Nicht in der Bibliothek")
-    db.delete_library(item_id)
+    try:
+        services.remove_from_library(item_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
     return {"ok": True}
 
 
