@@ -83,7 +83,8 @@ export function placeTip(box, tip, x, y) {
 
 // Fadenkreuz: senkrechte Linie rastet auf dem nächsten Datenpunkt ein, ein Tooltip zeigt alle Reihen.
 // Bedienbar mit Maus, Finger und Tastatur (← → nach dem Fokussieren des Diagramms).
-// opts: {width, height, count, xAt(i) in viewBox-Einheiten, top, bottom, dots(i) → [[y, Farbe]], tip(i) → Inhalt}
+// opts: {width, height, count, xAt(i) in viewBox-Einheiten, top, bottom, dots(i) → [[y, Farbe]], tip(i) → Inhalt,
+// onShow(i), −1 = ausgeblendet} → {show(i), hide()}
 export function crosshair(box, opts) {
   const svg = box.querySelector("svg"), layer = svg.querySelector(".hover"), tip = box.querySelector(".chart-tip");
   let current = -1;
@@ -97,8 +98,9 @@ export function crosshair(box, opts) {
     const scale = svg.clientWidth / opts.width;
     const midY = dots.length ? dots.reduce((sum, [y]) => sum + y, 0) / dots.length : opts.height / 2;
     placeTip(box, tip, x * scale, midY * scale);
+    opts.onShow?.(current);
   };
-  const hide = () => { layer.innerHTML = ""; tip.hidden = true; current = -1; };
+  const hide = () => { layer.innerHTML = ""; tip.hidden = true; current = -1; opts.onShow?.(-1); };
   const fromPointer = (e) => {
     const rect = svg.getBoundingClientRect();
     const vx = ((e.clientX - rect.left) / rect.width) * opts.width;
@@ -119,10 +121,11 @@ export function crosshair(box, opts) {
     e.preventDefault();
     show(current < 0 ? opts.count - 1 : current + step);
   });
+  return { show, hide };
 }
 
 // Rahmen mit Gitter und Achsen. y: niceScale-Ergebnis + {format, reverse}; x: [erster, letzter Wert]; xTicks: [[Wert, Text]].
-// content({sx, sy, W, bottom, top}) → SVG-Inhalt; hover: {xs, dots(i) → [[y-Wert, Farbe]], tip(i)}
+// content({sx, sy, W, bottom, top}) → SVG-Inhalt; hover: {xs, dots(i) → [[y-Wert, Farbe]], tip(i), onShow(i)} → wie crosshair
 export function plot(box, { height = 220, top = 14, x: [x0, x1], y, xTicks, label, content, hover }) {
   const W = Math.max(240, box.clientWidth), bottom = height - B;
   const sx = (v) => L + ((v - x0) / (x1 - x0 || 1)) * (W - L - R);
@@ -140,8 +143,8 @@ export function plot(box, { height = 220, top = 14, x: [x0, x1], y, xTicks, labe
   box.innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${height}" width="${W}" height="${height}" role="img" aria-label="${label}">${out}<g class="hover"></g></svg>
     <div class="chart-tip" hidden></div>`;
   if (hover) {
-    crosshair(box, { width: W, height, count: hover.xs.length, xAt: (i) => sx(hover.xs[i]), top, bottom,
-      dots: (i) => hover.dots(i).filter(([v]) => v != null).map(([v, c]) => [sy(v), c]), tip: hover.tip });
+    return crosshair(box, { width: W, height, count: hover.xs.length, xAt: (i) => sx(hover.xs[i]), top, bottom,
+      dots: (i) => hover.dots(i).filter(([v]) => v != null).map(([v, c]) => [sy(v), c]), tip: hover.tip, onShow: hover.onShow });
   }
 }
 

@@ -5,8 +5,8 @@ Export-Apps, Zwift …), und für alle ohne Uhr. Ergebnis ist immer eine Aktivit
 
     {"id", "date", "sport", "name", "duration" (s), "tss", "distance" (m), "metrics": {avg_hr, max_hr, np, …}}
 
-Dateien liefern dazu "stream" (Verlauf) und "laps" (Runden) in der Form von sync/garmin.parse_stream bzw. parse_laps; die
-Datei selbst wird nicht gespeichert.
+Dateien liefern dazu "stream" (Verlauf), "laps" (Runden) und "route" (GPS-Punkte) in der Form von sync/garmin.parse_stream,
+parse_laps und parse_route; die Datei selbst wird nicht gespeichert.
 
 TSS wie beim Garmin-Import: Wert aus der Datei, sonst aus Normalized Power (Rad), sonst aus dem Puls (hrTSS),
 sonst pauschal. Von Hand: Puls, sonst die Anstrengung (RPE) als Intensität – eine Schätzung.
@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from xml.etree import ElementTree
 
 from . import zones
+from .route import distance as _distance
 
 MAX_FILE_BYTES = 40 * 1024 * 1024
 SPORT_NAMES = {"swim": "Schwimmen", "ride": "Rad", "run": "Laufen", "row": "Rudern", "strength": "Kraft / Stabi",
@@ -106,6 +107,10 @@ def _local(dt: datetime) -> datetime:
     return dt.astimezone().replace(tzinfo=None)
 
 
+def _route(points: list[dict]) -> list[list]:
+    return [[p.get("lat"), p.get("lon"), p.get("ele"), p.get("distance")] for p in points if p["time"] is not None]
+
+
 def _stream(points: list[dict]) -> dict | None:
     """Punkte {"time", "hr", "power", "speed", "distance", "cadence"} → Verlauf wie sync/garmin.parse_stream: t = Sekunden ohne
     Pausen, elapsed = mit Pausen."""
@@ -184,7 +189,11 @@ def parse_fit(data: bytes, settings: dict, source_id: str) -> dict:
                         points.append({"time": t, "hr": float(hr) if hr else None, "power": float(w) if w is not None else None,
                                        "speed": float(speed) if speed is not None else None,
                                        "distance": frame.get_value("distance", fallback=None),
-                                       "cadence": frame.get_value("cadence", fallback=None)})
+                                       "cadence": frame.get_value("cadence", fallback=None),
+                                       "ele": frame.get_value("enhanced_altitude", fallback=None) or frame.get_value("altitude", fallback=None),
+                                       **{k: v and v * 180 / 2 ** 31 for k, v in (  # Semicircles → Grad
+                                           ("lat", frame.get_value("position_lat", fallback=None)),
+                                           ("lon", frame.get_value("position_long", fallback=None)))}})
     except Exception:  # noqa: BLE001 – kaputte oder andere Datei
         raise FileError("Die Datei ist keine lesbare FIT-Datei. Exportiere die Aktivität erneut als FIT, GPX oder TCX.") from None
     if not sessions:
@@ -238,7 +247,7 @@ def parse_fit(data: bytes, settings: dict, source_id: str) -> dict:
                          cadence=(of("avg_cadence") or 0) * legs or None, elevation_gain=of("total_ascent"),
                          kind=LAP_KINDS.get(str(of("intensity")).upper()), step=of("wkt_step_index")))
     return {**_activity(source_id, start_local, sport, seconds, float(value("total_distance") or 0), settings, metrics,
-                        float(file_tss) if file_tss else None), "stream": _stream(points), "laps": laps}
+                        float(file_tss) if file_tss else None), "stream": _stream(points), "laps": laps, "route": _route(points)}
 
 
 # --- GPX / TCX ---------------------------------------------------------------------------------------------------
@@ -274,17 +283,6 @@ def _num(el) -> float | None:
         return None
 
 
-def _distance(points: list[tuple[float, float]]) -> float:
-    """Strecke in Metern aus Koordinaten (Haversine)."""
-    total = 0.0
-    for (lat1, lon1), (lat2, lon2) in zip(points, points[1:]):
-        p1, p2 = math.radians(lat1), math.radians(lat2)
-        dp, dl = p2 - p1, math.radians(lon2 - lon1)
-        a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-        total += 2 * 6371000 * math.asin(math.sqrt(min(1.0, a)))
-    return total
-
-
 def _moving_seconds(times: list[datetime], max_gap: float = 30) -> float:
     """Bewegungszeit: Pausen (Abstand > max_gap s zwischen zwei Punkten) zählen nicht."""
     return sum(gap for a, b in zip(times, times[1:]) if 0 < (gap := (b - a).total_seconds()) <= max_gap)
@@ -302,15 +300,17 @@ def parse_gpx(data: bytes, settings: dict, source_id: str) -> dict:
     track = _find(root, "trk")
     if track is None:
         raise FileError("Die GPX-Datei enthält keinen Track.")
-    times, coords, hr, power, rows, meters = [], [], [], [], [], 0.0
+    times, coords, hr, power, rows, places, meters = [], [], [], [], [], [], 0.0
     for pt in (p for p in track.iter() if _tag(p) == "trkpt"):
         t = _time(getattr(_child(pt, "time"), "text", None))
         if t is None:
             continue
         times.append(t)
+        place = {}
         try:
             coords.append((float(pt.get("lat")), float(pt.get("lon"))))
             meters += _distance(coords[-2:])  # fortlaufend, nicht jedes Mal die ganze Strecke
+            place = {"lat": coords[-1][0], "lon": coords[-1][1], "ele": _num(_child(pt, "ele"))}
         except (TypeError, ValueError):
             pass
         if (h := _num(_find(pt, "hr"))) is not None:
@@ -319,6 +319,7 @@ def parse_gpx(data: bytes, settings: dict, source_id: str) -> dict:
         if w is not None:
             power.append((t, w))
         rows.append((t, h, w, meters if coords else None))
+        places.append({**place, "time": t, "distance": meters})
     if len(times) < 2:
         raise FileError("Die GPX-Datei enthält keine Zeitstempel – ohne sie lässt sich die Dauer nicht bestimmen.")
     sport = sport_from_text(getattr(_child(track, "type"), "text", ""))
@@ -328,7 +329,7 @@ def parse_gpx(data: bytes, settings: dict, source_id: str) -> dict:
     speeds = _speeds([r[0] for r in rows], [r[3] for r in rows])
     stream = _stream([{"time": r[0], "hr": r[1], "power": r[2], "speed": v, "distance": r[3]} for r, v in zip(rows, speeds)])
     return {**_activity(source_id, _local(times[0]), sport, _moving_seconds(times), _distance(coords), settings, metrics),
-            "stream": stream, "laps": []}
+            "stream": stream, "laps": [], "route": _route(places)}
 
 
 def parse_tcx(data: bytes, settings: dict, source_id: str) -> dict:
@@ -348,7 +349,7 @@ def parse_tcx(data: bytes, settings: dict, source_id: str) -> dict:
         box = _child(el, name)
         return _num(_child(box, "Value")) if box is not None else None
 
-    hr, power, rows = [], [], []
+    hr, power, rows, places = [], [], [], []
     for tp in (p for p in activity.iter() if _tag(p) == "Trackpoint"):
         if (h := bpm(tp, "HeartRateBpm")) is not None:
             hr.append(h)
@@ -358,6 +359,8 @@ def parse_tcx(data: bytes, settings: dict, source_id: str) -> dict:
             power.append((t, w))
         if t:
             rows.append((t, h, w, _num(_child(tp, "DistanceMeters"))))
+            places.append({"time": t, "lat": _num(_find(tp, "LatitudeDegrees")), "lon": _num(_find(tp, "LongitudeDegrees")),
+                           "ele": _num(_child(tp, "AltitudeMeters")), "distance": rows[-1][3]})
     max_hr = max((m for lap in laps if (m := bpm(lap, "MaximumHeartRateBpm"))), default=None)
     sport = sport_from_text(activity.get("Sport"))
     metrics = {"avg_hr": sum(hr) / len(hr) if hr else None, "max_hr": max_hr or (max(hr) if hr else None),
@@ -369,7 +372,8 @@ def parse_tcx(data: bytes, settings: dict, source_id: str) -> dict:
                                for r, v in zip(rows, speeds)]),
             "laps": [_lap((begin - start).total_seconds() if (begin := _time(lap.get("StartTime"))) else 0,
                           _num(_child(lap, "TotalTimeSeconds")) or 0, _num(_child(lap, "DistanceMeters")) or 0, sport,
-                          hr=bpm(lap, "AverageHeartRateBpm"), max_hr=bpm(lap, "MaximumHeartRateBpm")) for lap in laps]}
+                          hr=bpm(lap, "AverageHeartRateBpm"), max_hr=bpm(lap, "MaximumHeartRateBpm")) for lap in laps],
+            "route": _route(places)}
 
 
 PARSERS = {"fit": parse_fit, "gpx": parse_gpx, "tcx": parse_tcx}

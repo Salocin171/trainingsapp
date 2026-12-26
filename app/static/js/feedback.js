@@ -3,7 +3,8 @@ import { $, api, dataChanged, toast, withBusy } from "./core.js";
 import { pace, paceUnit, showActivityLaps } from "./activity-laps.js";
 import { openDetail } from "./detail.js";
 import { escapeHtml, fmtMin, fmtNum } from "./format.js";
-import { FEEL_LABEL, RPE_LABEL, SPORT_LABEL } from "./labels.js";
+import { FEEL_LABEL, RPE_LABEL, SPORT_LABEL, sportVar } from "./labels.js";
+import { showRoute } from "./route.js";
 import { efficiency, zoneBar } from "./workout.js";
 
 const feedbackDialog = $("#feedback-dialog");
@@ -67,7 +68,9 @@ export function openFeedback(a, plan, dayWorkouts = []) {
   fform.note.value = fb.note || "";
   feedbackDialog.showModal();
   // Runden gibt es bei Garmin und aus Dateien; intervals.icu und von Hand eingetragene Einheiten haben keine
-  if (ENDURANCE.includes(a.sport) && /^(garmin|file):/.test(a.id)) showActivityLaps($("#feedback-laps"), a.id);
+  const recorded = ENDURANCE.includes(a.sport) && /^(garmin|file):/.test(a.id);
+  showRoute($("#feedback-route"), recorded && a.id, sportVar(a.sport));
+  if (recorded) showActivityLaps($("#feedback-laps"), a.id);
   else $("#feedback-laps").innerHTML = "";
 }
 

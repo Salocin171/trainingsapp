@@ -184,6 +184,36 @@ def test_laps_and_recording_of_a_file_are_kept():
     assert "noch einmal hoch" in client.get("/api/activities/file:alt/laps").json()["message"]
 
 
+def test_route_of_files_and_garmin(monkeypatch):
+    client = TestClient(app)
+    points = lambda id_: client.get(f"/api/activities/{id_}/route").json()["points"]  # noqa: E731
+    gpx = client.post("/api/activities/file?name=lauf.gpx", content=GPX).json()["id"]
+    assert points(gpx) == [[50.0, 8.0, None, 0], [50.001, 8.0, None, 111], [50.002, 8.0, None, 222], [50.003, 8.0, None, 334]]
+    tcx = client.post("/api/activities/file?name=rad.tcx", content=TCX).json()["id"]
+    assert points(tcx) == []  # ohne Positionen
+
+    n, calls = 1999, []
+    raw = {"metricDescriptors": [{"key": k, "metricsIndex": i} for i, k in enumerate(("directLatitude", "directLongitude", "directElevation", "sumDistance"))],
+           "activityDetailMetrics": [{"metrics": [None if i == 0 else 50 + i / 1e4, 8.0, 100 + i % 7, 90_000 + i * 11.1]} for i in range(n)]}
+
+    class Garmin:
+        def get_activity_details(self, activity_id, maxchart):
+            calls.append(activity_id)
+            return raw if activity_id == "5" else {"metricDescriptors": [], "activityDetailMetrics": []}
+
+    monkeypatch.setattr(garmin, "client", Garmin)
+    monkeypatch.setattr(garmin, "is_connected", lambda: True)
+    run = {"date": "2026-11-28", "sport": "run", "name": "Kuckuckshausen Laufen", "duration": 60, "tss": 1, "distance": 1}
+    db.upsert_activities([{**run, "id": "garmin:5"}, {**run, "id": "garmin:6"}, {**run, "id": "garmin:7", "metrics": {"indoor": True}}])
+    got = points("garmin:5")
+    assert len(got) <= 801 and got[0] == [50.0001, 8.0, 101, 0] and got[-1][3] == round((n - 2) * 11.1)  # zählt ab dem eigenen Start
+    assert points("garmin:5") == got and points("garmin:6") == points("garmin:6") == [] and points("garmin:7") == []
+    assert calls == ["5", "6"]  # gemerkt, und für die Rolle gar nicht erst gefragt
+    client.delete("/api/activities/garmin:5")
+    assert db.get_cache("route:garmin:5") is None
+    assert client.get("/api/activities/garmin:5/route").status_code == 404
+
+
 def test_long_recordings_are_thinned():
     n = 5000
     stream = {"t": [float(i) for i in range(n)], "distance": [float(i) for i in range(n)], "power": [i % 2 * 200 for i in range(n)],

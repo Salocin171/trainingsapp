@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta
 from threading import Lock
 
 from . import (activity_files, analysis, availability, compliance, conflicts, db, duplicates, feedback, illness, insights, laps, library,
-               nutrition, periodization, plan_import, plan_prompt, recommend, reports, volume, zones)
+               nutrition, periodization, plan_import, plan_prompt, recommend, reports, route, volume, zones)
 from .load import compute_series, daily_tss
 from .sync import TARGETS, available, supports
 from .sync import status as sync_status
@@ -272,6 +272,24 @@ def activity_laps(activity_id: str) -> dict:
         settings = {**settings, "ftp": analysis.ftp_on(activity["date"], history + [
             {"date": date.today().isoformat(), "watts": settings["ftp"]}])}
     return laps.build(activity, data["laps"], data.get("stream"), workout, settings)
+
+
+def activity_route(activity_id: str) -> dict:
+    """Strecke einer Aktivität als GPS-Punkte (route.py): von Garmin beim ersten Öffnen, aus Dateien beim Hochladen."""
+    activity = db.get_activity(activity_id)
+    if not activity:
+        raise LookupError("Aktivität nicht gefunden")
+    key, (source, _, raw_id) = f"route:{activity_id}", activity_id.partition(":")
+    if cached := db.get_cache(key):
+        return {"points": cached[1]}
+    if source != "garmin" or activity["metrics"].get("indoor") or not TARGETS["garmin"].is_connected():
+        return {"points": []}
+    try:
+        points = route.simplify(TARGETS["garmin"].import_route(raw_id))
+    except Exception as e:  # noqa: BLE001
+        raise ExternalError(f"Strecke von Garmin nicht abrufbar: {e}") from e
+    db.set_cache(key, datetime.now().isoformat(timespec="minutes"), points)
+    return {"points": points}
 
 
 def link_activity(activity_id: str, workout_id: int | None) -> None:
@@ -847,11 +865,12 @@ def import_file(filename: str, data: bytes, sport: str = "") -> dict:
         activity = activity_files.parse_file(filename, data, db.get_settings(), sport)
     except activity_files.FileError as e:
         raise ServiceError(f"{filename}: {e}") from None
-    stream, rounds = activity.pop("stream", None), activity.pop("laps", [])
+    stream, rounds, points = activity.pop("stream", None), activity.pop("laps", []), route.simplify(activity.pop("route", []))
     if stream and activity["sport"] == "ride" and (best := zones.best_powers(stream, TARGETS["garmin"].MMP_DURATIONS)):
         activity["metrics"]["mmp"] = best
     db.undelete_activity(activity["id"])  # bewusst erneut hochgeladen
     db.upsert_activities([activity])
+    db.set_cache(f"route:{activity['id']}", datetime.now().isoformat(timespec="minutes"), points)
     db.set_cache(f"laps:{activity['id']}", datetime.now().isoformat(timespec="minutes"),
                  {"laps": rounds, **({"stream": activity_files.thin(stream)} if stream else {})})
     if stream:  # Datei wird nicht gespeichert: Verlauf gleich zusammenfassen (eigene Zonen, Abgleich, Drift)

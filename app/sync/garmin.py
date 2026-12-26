@@ -399,6 +399,19 @@ def import_stream(activity_id: str) -> dict | None:
     return parse_stream(client().get_activity_details(activity_id, maxchart=2000))
 
 
+def parse_route(raw: dict) -> list[list]:
+    """GPS-Punkte aus get_activity_details → [[Breite, Länge, Höhe, Meter]] (route.py); leer ohne GPS (Rolle, Becken)."""
+    index = {m["key"]: m["metricsIndex"] for m in raw.get("metricDescriptors") or []}
+    if not {"directLatitude", "directLongitude"} <= index.keys():
+        return []
+    keys = [index.get(k) for k in ("directLatitude", "directLongitude", "directElevation", "sumDistance")]
+    return [[None if k is None else r["metrics"][k] for k in keys] for r in raw.get("activityDetailMetrics") or []]
+
+
+def import_route(activity_id: str) -> list[list]:
+    return parse_route(client().get_activity_details(activity_id, maxchart=2000))
+
+
 def parse_profile(ftp_raw, lactate_raw: dict, zones_raw: list) -> dict:
     """Garmin-Antworten → Einstellungen (ftp, lthr_run, lthr_ride, threshold_pace, max_hr).
 

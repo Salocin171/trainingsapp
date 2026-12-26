@@ -230,6 +230,11 @@ statt Z2“) – erst ab 3 min, weil der Puls hinterherhinkt.
 
 Runden und Verlauf holt die App beim ersten Öffnen von Garmin und speichert sie dauerhaft zwischen.
 
+**Strecke** ([`route.js`](../app/static/js/route.js), [`app/route.py`](../app/route.py)): bei Einheiten mit GPS die Route als
+Linie mit Maßstab (Norden oben) und das Höhenprofil; der Zeiger auf einem der beiden zeigt dieselbe Stelle im anderen. Bewusst
+ohne Karte: So geht nichts über den Trainingsort an einen Kartendienst. Gespeichert werden höchstens 800 Punkte je Einheit
+(Zwischenspeicher `route:<id>`, auch in der Datensicherung), bei Garmin beim ersten Öffnen, bei Dateien beim Hochladen.
+
 ## Kraft-Zirkel und Garmin-Übungen
 
 Im Workout-Editor steht bei Stabi/Kraft der **Zirkel**: Belastung, Pause, Runden, Rundenpause und die Übungen. Jede

@@ -126,6 +126,15 @@ def activity_laps(activity_id: str):
         raise HTTPException(404, str(e)) from None
 
 
+@router.get("/activities/{activity_id}/route")
+def activity_route(activity_id: str):
+    """GPS-Punkte einer Aktivität [[Breite, Länge, Höhe, Meter]], leer ohne GPS."""
+    try:
+        return services.activity_route(activity_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from None
+
+
 @router.get("/templates")
 def list_templates():
     return [{"key": k, "name": t.name, "min": t.min, "max": t.max, "hard": t.hard, "sports": t.sports}

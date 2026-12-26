@@ -460,13 +460,13 @@ def get_activity(activity_id: str) -> dict | None:
 
 
 def delete_activity(activity_id: str) -> bool:
-    """Aktivität samt Feedback und Runden-Zwischenspeicher entfernen und merken, damit ein Import sie nicht
+    """Aktivität samt Feedback und Zwischenspeicher (Runden, Verlauf, Strecke) entfernen und merken, damit ein Import sie nicht
     wieder anlegt. Nur in der App – bei Garmin & Co. bleibt sie bestehen."""
     with connect() as c:
         found = c.execute("DELETE FROM activities WHERE id = ?", (activity_id,)).rowcount > 0
         if found:
             c.execute("DELETE FROM feedback WHERE activity_id = ?", (activity_id,))
-            c.execute("DELETE FROM cache WHERE key IN (?, ?)", (f"laps:{activity_id}", f"stream:{activity_id}"))
+            c.executemany("DELETE FROM cache WHERE key = ?", [(f"{kind}:{activity_id}",) for kind in ("laps", "stream", "route")])
             c.execute("INSERT OR IGNORE INTO deleted_activities(id) VALUES (?)", (activity_id,))
     return found
 
