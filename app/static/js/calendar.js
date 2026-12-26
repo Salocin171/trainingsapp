@@ -20,7 +20,7 @@ const calendarHeight = (view) => (STACKED.matches || isWeekView(view) ? "auto" :
 const weekView = () => (NARROW.matches ? "listWeek" : "dayGridWeek");
 const blockView = () => (NARROW.matches ? "listBlock" : "dayGridBlock");
 const isBlockView = (view) => view === "dayGridBlock" || view === "listBlock";
-const calendarToolbar = () => ({ left: "title prev,next today", center: "",
+const calendarToolbar = () => ({ left: "prev,next today title", center: "",  // Titel zuletzt: Pfeile bleiben beim Blättern stehen
   right: `dayGridMonth,${blockView()},${weekView()},listMonth` });
 
 export const refetchEvents = () => calendar.refetchEvents();

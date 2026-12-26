@@ -16,7 +16,7 @@
   <header>
     <div class="topbar">
       <button id="btn-sidebar" class="icon" title="Übersicht ein-/ausblenden" aria-label="Übersicht ein-/ausblenden"><svg class="ico"><use href="/static/icons.svg#sidebar"/></svg></button>
-      <a class="brand" href="#kalender"><img class="logo" src="/static/logo.png" alt=""><span>Trainingsapp</span></a>
+      <a class="brand" href="#kalender" aria-label="Trainingsapp"><img class="logo" src="/static/logo.png" alt=""><span>Trainingsapp</span></a>
       <nav class="main-nav" aria-label="Bereiche">
         <a href="#kalender" data-nav="kalender"><svg class="ico"><use href="/static/icons.svg#calendar"/></svg>Kalender</a>
         <a href="#analyse" data-nav="analyse"><svg class="ico"><use href="/static/icons.svg#analysis"/></svg>Analyse</a>
@@ -757,11 +757,12 @@
     <form method="dialog" class="tour-card">
       <button value="close" class="ghost" aria-label="Einführung schließen">✕</button>
       <div aria-live="polite">
+        <span id="tour-count" class="label"></span>
         <h2 id="tour-title"></h2>
         <p id="tour-text"></p>
       </div>
       <div class="tour-foot">
-        <svg id="tour-way" height="28" role="img"><polyline class="all"/><polyline class="done"/><circle r="5"/></svg>
+        <svg id="tour-way" height="28" aria-hidden="true"><polyline class="all"/><polyline class="done"/><circle r="5"/></svg>
         <button type="button" id="tour-back">Zurück</button>
         <button type="button" id="tour-next" class="primary" autofocus></button>
       </div>
@@ -1099,7 +1100,7 @@
         <dt>FTP, Schwellentempo, CSS</dt><dd>Deine Schwelle auf dem Rad, beim Laufen und beim Schwimmen. Alle Zonen und Ziele
           rechnen in Prozent davon.</dd>
       </dl>
-      <div class="row-between help-foot">
+      <div class="row-between wrap help-foot">
         <button type="button" id="btn-help-tour" class="link">Was ist neu?</button>
         <button type="button" id="btn-help-privacy" class="link">Daten &amp; Datenschutz</button>
         <a href="https://github.com/Salocin171/trainingsapp/blob/main/docs/funktionen.md" target="_blank" rel="noopener">Alle Funktionen im Detail</a>

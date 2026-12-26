@@ -361,7 +361,7 @@ aside p { margin: 6px 0 0; }
 }
 .fc .fc-toolbar.fc-header-toolbar { flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .fc .fc-toolbar-chunk { display: flex; align-items: center; }
-.fc .fc-toolbar-title { font-size: 28px; line-height: 1.1; white-space: nowrap; margin-right: 6px; }
+.fc .fc-toolbar-title { font-size: 28px; line-height: 1.1; white-space: nowrap; margin-left: 6px; }
 .fc .fc-button {
   background: none; color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 5px 11px; font-size: 13.5px; font-weight: 560;
   text-transform: none; box-shadow: none !important;
@@ -1231,18 +1231,18 @@ dialog.restore { width: min(540px, 94vw); }
 .restore-compare dt { font-weight: 600; margin-top: 8px; }
 .restore-compare dd { margin: 0; color: var(--muted); }
 /* --- Einführung nach einem Update (js/tour.js): alles dunkel bis auf die erklärte Stelle -------------------------- */
-#tour { inset: 0; width: auto; max-width: none; height: auto; max-height: none; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: hidden; }
+#tour { inset: 0; width: auto; max-width: none; height: auto; max-height: none; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: hidden; overscroll-behavior: auto; }
 #tour::backdrop { background: none; }
 .tour-spot { position: absolute; border-radius: 14px; outline: 2px solid var(--sun); box-shadow: 0 0 0 200vmax rgb(8 20 38 / .7); }
 .tour-spot.none { outline: 0; width: 0 !important; height: 0 !important; }
-.tour-card { position: absolute; width: min(390px, calc(100vw - 24px)); padding: 18px; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); box-shadow: 0 24px 70px rgb(5 15 30 / .45); }
+.tour-card { position: absolute; width: min(390px, calc(100vw - 24px)); max-height: calc(100% - 24px); overflow-y: auto; padding: 18px; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); box-shadow: 0 24px 70px rgb(5 15 30 / .45); }
 .tour-card .ghost { float: right; margin: -8px -8px 0 8px; }
-.tour-card h2 { font-size: 18px; }
+.tour-card h2 { font-size: 18px; margin-top: 2px; }
 .tour-card p { margin: 0; line-height: 1.5; }
 .tour-foot { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
 #tour-way { margin-right: auto; overflow: visible; fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 #tour-way .all { stroke: color-mix(in srgb, var(--muted) 45%, var(--panel)); }
-#tour-way .done { stroke: var(--sun); }
+#tour-way .done { stroke: var(--accent); }
 #tour-way circle { fill: var(--sun); }
 @media (prefers-reduced-motion: no-preference) {
   .tour-spot, .tour-card { transition: left .35s, top .35s, width .35s, height .35s; }
@@ -1388,7 +1388,16 @@ body:has(> .login)::before { content: none; }
 /* --- Fenstergrößen: Kopf, Seiten, Kalender --------------------------------------------------------------------------- */
 @media (max-width: 1700px) { :is(.fc-dayGridMonth-view, .fc-dayGridBlock-view) .ev-time { display: none; } }  /* schmale Spalten: lieber den Namen */
 @media (max-width: 1240px) { .pill-label { display: none; } .pills { gap: 7px; } }
-@media (min-width: 701px) and (max-width: 830px) { .brand span { display: none; } .topbar { padding-inline: 10px; } .topbar button:not(.primary, .update), .main-nav a { padding-inline: 9px; } }
+@media (min-width: 701px) and (max-width: 830px) {
+  .brand span { display: none; }
+  .topbar { padding-inline: 10px; }
+  .topbar button:not(.primary, .update), .main-nav a { padding-inline: 9px; }
+  .fc .fc-toolbar-title { font-size: 22px; }
+}
+@media (min-width: 701px) and (max-width: 970px) {  /* Knopf „Update“ braucht Platz, sonst rutscht das Menü aus dem Fenster */
+  .topbar:has(.update:not([hidden])) :is(.brand span, .pills) { display: none; }
+  .topbar:has(.update:not([hidden])) .main-nav { margin-right: auto; }
+}
 @media (max-width: 1040px) { .split { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {
   body { height: auto; min-height: 100dvh; }
@@ -1442,10 +1451,10 @@ body:has(> .login)::before { content: none; }
   .fc .fc-list-day-cushion .blk-tag { float: none; display: block; margin: 2px 0 0; }
   .fc .fc-list-day-text { margin-right: 10px; }
   .fc .fc-toolbar.fc-header-toolbar { gap: 10px; }
-  .fc .fc-toolbar-chunk { flex-wrap: wrap; gap: 8px; }
+  .fc .fc-toolbar-chunk { gap: 8px; }
   .fc .fc-toolbar-chunk:first-child { width: 100%; }
   .fc .fc-toolbar.fc-header-toolbar .fc-toolbar-chunk > * { margin: 0; }
-  .fc .fc-toolbar-title { flex: 1; font-size: 25px; }
+  .fc .fc-toolbar-title { flex: 1; display: flex; align-items: center; height: 2.2em; font-size: 22px; white-space: normal; }  /* Platz für zwei Zeilen */
   .fc .fc-toolbar-chunk:last-child, .fc .fc-toolbar-chunk:last-child .fc-button-group { width: 100%; }
   .fc .fc-toolbar-chunk:last-child .fc-button { flex: 1; }
   /* Monat auf dem Handy: nur das Symbol der Sportart, sieben Spalten sind zu schmal für Namen */
@@ -1468,7 +1477,7 @@ body:has(> .login)::before { content: none; }
   /* Blätter kommen auf dem Handy von unten */
   #small-sheet, #background-dialog { width: 100%; max-width: none; margin: auto 0 0; border-radius: 20px 20px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
 }
-@media (max-width: 380px) { .fc .fc-toolbar-title { font-size: 21px; } }
+@media (max-width: 380px) { .fc .fc-toolbar-title { font-size: 19px; } }
 /* Bild zum Teilen auf schmalen Fenstern: das Bild füllt die Fläche, Werkzeuge liegen rechts darauf, Hintergründe darunter */
 @media (max-width: 860px) {
   #share-dialog[open] { display: flex; flex-direction: column; }

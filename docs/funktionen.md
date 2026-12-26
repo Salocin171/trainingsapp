@@ -12,9 +12,9 @@ Wie die App rechnet und was die einzelnen Teile der Oberfläche tun. Kurzfassung
 - **Hintergrund**: der Himmel zur Tageszeit oder eines von fünf Fotos. Urheber und Lizenzen von Fotos, Schrift und
   Symbolen stehen in [`LIZENZEN.md`](../app/static/LIZENZEN.md).
 - **Einführung nach Updates** ([`tour.js`](../app/static/js/tour.js)): führt einmal durch das Neue, direkt an den Stellen in
-  der App. Gemerkt wird der Tag der letzten gesehenen Neuerung (`tour_seen`); wer die App neu einrichtet, beginnt mit
-  diesem Tag und sieht nur, was später dazukommt. Neues vorstellen: Schritt mit Datum unten an `STEPS` anhängen. Noch
-  einmal ansehen: *Hilfe und erste Schritte*, dort *Was ist neu?*
+  der App. Gemerkt wird der Tag der letzten gesehenen Neuerung (`tour_seen`); neue Nutzer beginnen mit dem Tag ihrer
+  Einrichtung und sehen nur, was später dazukommt. Neues vorstellen: Schritt mit dem Tag der Veröffentlichung unten an
+  `STEPS` anhängen, immer später als der letzte. Noch einmal ansehen: *Hilfe und erste Schritte*, dort *Was ist neu?*
 
 ## Sportarten und Einrichtung
 

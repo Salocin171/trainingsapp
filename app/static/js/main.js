@@ -70,6 +70,7 @@ async function main() {
   // Beim Öffnen die letzten 14 Tage nachladen, damit Wochenstunden und Ziele aktuell sind
   importActivities(14).then(({ sources }) => sources.length && dataChanged()).catch((e) => toast(`Import: ${e.message}`, 6000))
     .then(() => intro).then(() => checkFtpTest()).catch(() => {});  // erkannter FTP-Test → nachfragen
+  await intro;  // sonst läge die Meldung nach einem Update unter der Einführung
   initUpdates();
 }
 
