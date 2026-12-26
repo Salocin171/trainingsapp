@@ -97,14 +97,17 @@ Menü **Mehr** (…) → **Aktivitäten**:
 
 - **Laden** von Garmin und/oder intervals.icu (2 Wochen, 3 Monate oder 1 Jahr).
 - **Datei hochladen** (FIT, GPX, TCX; mehrere auf einmal, auch per Drag & Drop) – [`app/activity_files.py`](../app/activity_files.py).
-  Sportart, Dauer (Bewegungszeit), Strecke, Puls und Leistung aus der Datei; Normalized Power aus den Messpunkten,
+  Sportart, Dauer (Bewegungszeit), Strecke, Puls, Leistung, Kadenz, Höhenmeter, Runden und Verlauf aus der Datei; Normalized Power aus den Messpunkten,
   falls die Datei keine mitbringt. TSS: Wert aus der Datei, sonst aus NP (Rad), sonst aus dem Puls (hrTSS), sonst
-  pauschal. Dieselbe Datei zweimal legt nichts doppelt an. Die Sportart lässt sich überschreiben (z. B. GPX ohne Angabe).
+  pauschal. Dieselbe Datei zweimal legt nichts doppelt an, sondern aktualisiert die Aktivität. Von einem Triathlon in einer
+  Datei kommt nur der erste Teil. Die Sportart lässt sich überschreiben (z. B. GPX ohne Angabe).
 - **Von Hand eintragen**: Datum, Sportart, Dauer, optional Strecke, Ø Puls, Anstrengung (RPE), Befinden, Notiz. TSS aus
   dem Puls, sonst geschätzt aus der Anstrengung (RPE 5 ≈ IF 0,75; Tabelle `RPE_IF`). RPE, Befinden und Notiz fließen wie
   bei importierten Aktivitäten in die Vorschläge ein.
 
-Abschnitte (Runden) gibt es nur für Aktivitäten von Garmin.
+Abschnitte (Runden) gibt es für Aktivitäten von Garmin und aus Dateien. **Umbenennen**: Aktivität anklicken und oben auf den Namen. Der
+eigene Name bleibt auch beim nächsten Import (gespeichert beim Feedback, `services.save_activity_feedback`); leer gilt wieder
+der ursprüngliche.
 
 ## Schwellen: Herkunft, unbekannt, Plausibilität
 

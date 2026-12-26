@@ -2,8 +2,9 @@
 (FIT/GPX/TCX-Dateien, von Hand), intervals.icu-Zugang aus den Einstellungen."""
 import sqlite3
 import struct
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app import activity_files, db, nutrition, periodization, plan_prompt, recommend, templates
@@ -125,16 +126,21 @@ def _crc(data: bytes) -> int:
     return crc
 
 
-def _fit(sport: int, sub_sport: int, start: datetime, seconds: int, meters: int, avg_hr: int) -> bytes:
-    """Minimale FIT-Datei mit einer session-Nachricht (Felder und Typen laut FIT-Profil)."""
-    fit_time = lambda dt: int((dt - datetime(1989, 12, 31, tzinfo=timezone.utc)).total_seconds())  # noqa: E731
-    fields = [(253, 4, 0x86, fit_time(start) + seconds), (2, 4, 0x86, fit_time(start)), (5, 1, 0x00, sport),
-              (6, 1, 0x00, sub_sport), (7, 4, 0x86, seconds * 1000), (8, 4, 0x86, seconds * 1000),
-              (9, 4, 0x86, meters * 100), (16, 1, 0x02, avg_hr)]
-    definition = bytes([0x40, 0, 0]) + struct.pack("<HB", 18, len(fields)) + b"".join(
-        bytes([num, size, base]) for num, size, base, _ in fields)
-    record = bytes([0x00]) + b"".join(struct.pack({1: "<B", 4: "<I"}[size], v) for _, size, _, v in fields)
-    body = definition + record
+def _fit(sport: int, sub_sport: int, start: datetime, seconds: int, meters: int, avg_hr: int, laps=(), points=()) -> bytes:
+    """Minimale FIT-Datei (Felder und Typen laut FIT-Profil): eine session, dazu laps [(ab Sekunde, Dauer, Meter, Puls, Watt)]
+    und points [(Sekunde, Meter, Puls, Watt, Kadenz)]."""
+    at = lambda s: int((start - datetime(1989, 12, 31, tzinfo=timezone.utc)).total_seconds()) + s  # noqa: E731
+
+    def message(number: int, fields: list[tuple]) -> bytes:  # (Feld, Bytes, Wert)
+        base = {1: 0x02, 2: 0x84, 4: 0x86}
+        return (bytes([0x40, 0, 0]) + struct.pack("<HB", number, len(fields)) + b"".join(bytes([f, size, base[size]]) for f, size, _ in fields)
+                + bytes([0x00]) + b"".join(struct.pack({1: "<B", 2: "<H", 4: "<I"}[size], v) for _, size, v in fields))
+
+    body = b"".join(message(20, [(253, 4, at(s)), (5, 4, m * 100), (3, 1, hr), (7, 2, w), (4, 1, rpm)]) for s, m, hr, w, rpm in points)
+    body += b"".join(message(19, [(253, 4, at(s + n)), (2, 4, at(s)), (7, 4, n * 1000), (8, 4, n * 1000), (9, 4, m * 100), (15, 1, hr),
+                                  (19, 2, w)]) for s, n, m, hr, w in laps)
+    body += message(18, [(253, 4, at(seconds)), (2, 4, at(0)), (5, 1, sport), (6, 1, sub_sport), (7, 4, seconds * 1000),
+                         (8, 4, seconds * 1000), (9, 4, meters * 100), (16, 1, avg_hr)])
     header = struct.pack("<BBHI4s", 14, 0x20, 2132, len(body), b".FIT")
     header += struct.pack("<H", _crc(header))
     return header + body + struct.pack("<H", _crc(header + body))
@@ -151,6 +157,55 @@ def test_fit_file_becomes_activity():
     assert a["id"] == activity_files.parse_file("kopie.fit", data, SETTINGS)["id"]  # gleiche Datei, gleiche ID
     run = activity_files.parse_file("lauf.fit", _fit(1, 0, start, 3600, 12000, 160), SETTINGS)
     assert run["sport"] == "run" and run["metrics"]["speed"] == round(12000 / 3600, 3)
+
+
+def test_laps_and_recording_of_a_file_are_kept():
+    start = datetime(2026, 11, 28, 7, 30, tzinfo=timezone.utc)
+    points = [(s, s * 10, 150, 0 if s % 4 == 0 else 280, 90) for s in range(1201)]  # 20 min, 36 km/h, ein Viertel der Zeit rollen
+    client = TestClient(app)
+    upload = lambda name, data: client.post(f"/api/activities/file?name={name}", content=data).json()["id"]  # noqa: E731
+
+    ride = upload("rad.fit", _fit(2, 0, start, 1200, 12000, 150, [(0, 500, 5000, 148, 210), (500, 700, 7000, 152, 215)], points))
+    res = client.get(f"/api/activities/{ride}/laps").json()
+    assert res["source"] == "laps" and [(s["duration"], s["distance"], s["hr"], s["power"]) for s in res["segments"]] == [
+        (500, 5000, 148, 210), (700, 7000, 152, 215)]
+    mmp = db.get_activity(ride)["metrics"]["mmp"]
+    assert mmp["1"] == 280 and mmp["1200"] == 210  # zählt für Leistungskurve und Rekorde
+
+    single = upload("rad2.fit", _fit(2, 0, start + timedelta(days=1), 1200, 12000, 150, [(0, 1200, 12000, 150, 210)], points))
+    res = client.get(f"/api/activities/{single}/laps").json()
+    assert res["source"] == "splits" and [s["to"] for s in res["segments"]] == [5000, 10000, 12000]
+    assert res["segments"][0]["power"] == pytest.approx(210, abs=2)  # Rollen zählt mit
+
+    run = upload("lauf.fit", _fit(1, 0, start + timedelta(days=2), 1200, 12000, 150, [], points))
+    assert client.get(f"/api/activities/{run}/laps").json()["segments"][0]["cadence"] == 180  # FIT zählt nur ein Bein
+    # vor diesem Stand hochgeladen: keine Runden, aber ein Hinweis
+    db.upsert_activities([{"id": "file:alt", "date": "2026-11-01", "sport": "run", "name": "Lauf", "duration": 60, "tss": 1, "distance": 1}])
+    assert "noch einmal hoch" in client.get("/api/activities/file:alt/laps").json()["message"]
+
+
+def test_long_recordings_are_thinned():
+    n = 5000
+    stream = {"t": [float(i) for i in range(n)], "distance": [float(i) for i in range(n)], "power": [i % 2 * 200 for i in range(n)],
+              "hr": [150 if i % 3 else None for i in range(n)]}
+    small = activity_files.thin(stream)
+    assert {len(v) for v in small.values()} == {1668} and small["t"][-1] == n - 1 and small["t"][1] == 3
+    assert set(small["hr"][:-1]) == {150} and sum(small["power"][:-1]) / 1667 == pytest.approx(100, abs=1)
+
+
+def test_own_name_survives_the_next_import():
+    a = {"id": "garmin:1", "date": "2026-11-28", "sport": "run", "name": "Kuckuckshausen Laufen", "duration": 60, "tss": 1, "distance": 1}
+    db.upsert_activities([a])
+    client = TestClient(app)
+    put = lambda **body: client.put("/api/activities/garmin:1/feedback", json=body)  # noqa: E731
+    put(rpe=5, name="  Volkslauf ")
+    db.upsert_activities([a])
+    assert db.get_activity("garmin:1")["name"] == "Volkslauf"
+    put(rpe=6)  # z. B. Claude ändert nur die Anstrengung
+    assert db.get_activity("garmin:1")["name"] == "Volkslauf"
+    put(name="")
+    assert db.get_activity("garmin:1")["name"] == "Kuckuckshausen Laufen" and db.get_feedback("garmin:1") == {}
+    assert put(name="x" * 121).status_code == 422
 
 
 GPX = b"""<?xml version="1.0"?>
@@ -224,8 +279,7 @@ def test_gpx_with_mixed_time_zones():
 
 def test_file_with_two_points_at_the_same_second():
     """TCX-Runden wiederholen den Punkt an der Grenze – mal mit, mal ohne Tempo bzw. Watt."""
-    from datetime import datetime, timedelta
-
     t = datetime(2026, 11, 28, 8)
-    stream = activity_files._stream([(t, 120.0, None, None), (t, 120.0, None, 3.0), (t + timedelta(seconds=1), 121.0, None, 3.0)])
+    stream = activity_files._stream([{"time": t, "hr": 120.0}, {"time": t, "hr": 120.0, "speed": 3.0},
+                                     {"time": t + timedelta(seconds=1), "hr": 121.0, "speed": 3.0}])
     assert stream["t"] == [0, 0, 1] and stream["speed"] == [None, 3.0, 3.0]

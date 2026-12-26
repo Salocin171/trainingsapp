@@ -134,7 +134,7 @@ def _cut(stream: dict, start: float, stop: float) -> dict | None:
         return None
 
     def avg(key, digits=1):
-        values = [stream[key][i] for i in idx if key in stream and stream[key][i]]
+        values = [v for i in idx if key in stream and ((v := stream[key][i]) or v == 0 and key == "power")]  # Rollen zählt mit
         return round(sum(values) / len(values), digits) if values else None
     duration = min(stop, stream["t"][-1]) - start
     dist = stream.get("distance")
@@ -255,7 +255,7 @@ def build(activity: dict, laps: list[dict], stream: dict | None, workout: dict |
     total = combine(laps) if laps else {}
     m = activity.get("metrics") or {}
     total.update({k: v for k, v in (("hr", m.get("avg_hr")), ("max_hr", m.get("max_hr")), ("np", m.get("np")),
-                                    ("power", m.get("avg_power"))) if v})
+                                    ("power", m.get("avg_power")), ("elevation_gain", m.get("elevation_gain"))) if v})
     if activity.get("distance") and activity.get("duration"):
         total.update(distance=round(activity["distance"], 1), duration=activity["duration"],
                      speed=round(activity["distance"] / activity["duration"], 3))

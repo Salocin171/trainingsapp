@@ -1052,6 +1052,17 @@ def _bests(stream: dict, sport: str, per_second: list, weight: float) -> dict:
     return {k: v for k, v in out.items() if v}
 
 
+def _gaps(t: list) -> list[int]:
+    """Sekunden bis zum nächsten Punkt, Pausen höchstens MAX_GAP."""
+    return [max(0, min(round(t[i + 1]) - round(t[i]), MAX_GAP)) for i in range(len(t) - 1)] + [0]
+
+
+def best_powers(stream: dict, durations: tuple[int, ...]) -> dict[str, int]:
+    """Beste Ø Watt je Dauer aus dem Verlauf, wie sie Garmin für die Leistungskurve mitliefert."""
+    per_second = [w or 0 for w, n in zip(stream.get("power") or [], _gaps(stream["t"])) for _ in range(n)]
+    return {str(d): w for d in durations if (w := _best_power(per_second, d, [0])[0])}
+
+
 def stream_stats(stream: dict | None, sport: str = "", weight: float = 0) -> dict:
     """Verlauf → kleine, schwellenunabhängige Zusammenfassung (neue Schwellen gelten so auch rückwirkend):
     "hr" {bpm: Sekunden}, "power" {Sekunden: beste Ø Watt}, "bests" (siehe _bests), "signal" {Watt bzw. m/s: Sekunden}
@@ -1059,7 +1070,7 @@ def stream_stats(stream: dict | None, sport: str = "", weight: float = 0) -> dic
     gegen Puls). weight (kg) braucht nur die Vorbelastung bei Läufen ohne Leistungsmesser."""
     stream = stream or {}
     t = stream.get("t") or []
-    gaps = [max(0, min(round(t[i + 1]) - round(t[i]), MAX_GAP)) for i in range(len(t) - 1)] + [0]
+    gaps = _gaps(t)
     hist: dict[str, int] = {}
     for value, n in zip(stream.get("hr") or [], gaps):
         if value and n:

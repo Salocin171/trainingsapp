@@ -5,6 +5,9 @@ Export-Apps, Zwift …), und für alle ohne Uhr. Ergebnis ist immer eine Aktivit
 
     {"id", "date", "sport", "name", "duration" (s), "tss", "distance" (m), "metrics": {avg_hr, max_hr, np, …}}
 
+Dateien liefern dazu "stream" (Verlauf) und "laps" (Runden) in der Form von sync/garmin.parse_stream bzw. parse_laps; die
+Datei selbst wird nicht gespeichert.
+
 TSS wie beim Garmin-Import: Wert aus der Datei, sonst aus Normalized Power (Rad), sonst aus dem Puls (hrTSS),
 sonst pauschal. Von Hand: Puls, sonst die Anstrengung (RPE) als Intensität – eine Schätzung.
 """
@@ -20,6 +23,12 @@ from . import zones
 MAX_FILE_BYTES = 40 * 1024 * 1024
 SPORT_NAMES = {"swim": "Schwimmen", "ride": "Rad", "run": "Laufen", "row": "Rudern", "strength": "Kraft / Stabi",
                "mobility": "Dehnen / Yoga", "other": "Training"}
+
+
+LAP_KINDS = {"WARMUP": "warmup", "ACTIVE": "interval", "INTERVAL": "interval", "RECOVERY": "recovery",
+             "REST": "rest", "COOLDOWN": "cooldown"}  # so heißen Runden eines Workouts bei Garmin (JSON und FIT)
+PAUSE_SECONDS = 30   # größerer Abstand zwischen zwei Punkten = Pause. shortcut: kürzere Stopps zählen als Bewegung, FIT nennt sie genau (Ereignis „timer“)
+STREAM_POINTS = 2000  # so viele Punkte bleiben für Abschnitte gespeichert, wie bei Garmin
 
 
 class FileError(ValueError):
@@ -76,7 +85,7 @@ def _activity(source_id: str, start: datetime, sport: str, seconds: float, dista
               metrics: dict, tss: float | None = None) -> dict:
     if seconds <= 0:
         raise FileError("Die Datei enthält keine Dauer.")
-    whole = ("avg_hr", "max_hr", "np", "avg_power", "elevation_gain")  # ganze Zahlen; speed bleibt in m/s
+    whole = ("avg_hr", "max_hr", "np", "avg_power", "max_power", "elevation_gain", "cadence", "kj", "temp")  # ganze Zahlen; speed bleibt in m/s
     metrics = {k: (round(v) if k in whole else v) for k, v in metrics.items() if v}
     if tss is None:
         tss, metrics["tss_source"] = zones.activity_tss(sport, seconds, settings, metrics.get("np"), metrics.get("avg_hr"))
@@ -97,18 +106,43 @@ def _local(dt: datetime) -> datetime:
     return dt.astimezone().replace(tzinfo=None)
 
 
-def _stream(points: list[tuple]) -> dict | None:
-    """Punkte (Zeit, Puls, Watt, m/s) → Verlauf wie sync/garmin.parse_stream (t in s ab Start). Die Datei wird nicht
-    gespeichert – services.import_file fasst den Verlauf gleich zusammen (zones.stream_stats)."""
-    points = sorted((p for p in points if p[0] is not None), key=lambda p: p[0])  # nur Zeit: Puls/Watt können None sein
+def _stream(points: list[dict]) -> dict | None:
+    """Punkte {"time", "hr", "power", "speed", "distance", "cadence"} → Verlauf wie sync/garmin.parse_stream: t = Sekunden ohne
+    Pausen, elapsed = mit Pausen."""
+    points = sorted((p for p in points if p["time"] is not None), key=lambda p: p["time"])
     if len(points) < 2:
         return None
-    t0 = points[0][0]
-    out = {"t": [(p[0] - t0).total_seconds() for p in points], "hr": [p[1] for p in points]}
-    for i, key in ((2, "power"), (3, "speed")):
-        if any(p[i] is not None for p in points):
-            out[key] = [p[i] for p in points]
+    elapsed = [(p["time"] - points[0]["time"]).total_seconds() for p in points]
+    t = [0.0]
+    for a, b in zip(elapsed, elapsed[1:]):
+        t.append(t[-1] + (b - a if b - a <= PAUSE_SECONDS else 0))
+    out = {"t": t, "elapsed": elapsed, "hr": [p.get("hr") for p in points]}
+    for key in ("power", "speed", "distance", "cadence"):
+        if any(p.get(key) is not None for p in points):
+            out[key] = [p.get(key) for p in points]
     return out
+
+
+def thin(stream: dict) -> dict:
+    """Verlauf auf höchstens STREAM_POINTS Punkte kürzen: Zeit und Strecke am Beginn jeder Gruppe, sonst der Mittelwert
+    (ohne Aussetzer; 0 W und Stehen zählen mit)."""
+    size = math.ceil(len(stream["t"]) / STREAM_POINTS)
+
+    def mean(key: str, values: list) -> float | None:
+        values = [v for v in values if v or v == 0 and key in ("power", "speed")]
+        return round(sum(values) / len(values), 2) if values else None
+    return stream if size <= 1 else {
+        key: [values[i] if key in ("t", "elapsed", "distance") else mean(key, values[i:i + size])
+              for i in range(0, len(values), size)] + values[-1:] for key, values in stream.items()}
+
+
+def _lap(start: float, seconds: float, meters: float, sport: str, **values) -> dict:
+    """Runde wie sync/garmin.parse_laps; leere Werte fehlen."""
+    lap = {"start": round(start), "duration": round(seconds, 1), "distance": round(meters, 1),
+           "speed": meters / seconds if meters and seconds else None, **values}
+    if sport == "swim" and not meters:
+        lap["kind"] = "rest"
+    return {k: v for k, v in lap.items() if v is not None}
 
 
 def _speeds(times: list, meters: list) -> list:
@@ -125,14 +159,16 @@ def _speeds(times: list, meters: list) -> list:
 def parse_fit(data: bytes, settings: dict, source_id: str) -> dict:
     import fitdecode  # nur hier gebraucht
 
-    session, activity, power, heart, points = None, None, [], [], []
+    sessions, activity, power, heart, points, rounds, temps = [], None, [], [], [], [], []
     try:
         with fitdecode.FitReader(io.BytesIO(data), check_crc=fitdecode.CrcCheck.DISABLED) as fit:
             for frame in fit:
                 if frame.frame_type != fitdecode.FIT_FRAME_DATA:
                     continue
-                if frame.name == "session" and session is None:  # Mehrsport: erste Einheit
-                    session = frame
+                if frame.name == "session":
+                    sessions.append(frame)
+                elif frame.name == "lap":
+                    rounds.append(frame)
                 elif frame.name == "activity":
                     activity = frame
                 elif frame.name == "record":
@@ -143,12 +179,22 @@ def parse_fit(data: bytes, settings: dict, source_id: str) -> dict:
                         if hr := frame.get_value("heart_rate", fallback=None):
                             heart.append(float(hr))
                         speed = frame.get_value("enhanced_speed", fallback=None) or frame.get_value("speed", fallback=None)
-                        points.append((t, float(hr) if hr else None, float(w) if w is not None else None,
-                                       float(speed) if speed is not None else None))
+                        if (degrees := frame.get_value("temperature", fallback=None)) is not None:
+                            temps.append(degrees)
+                        points.append({"time": t, "hr": float(hr) if hr else None, "power": float(w) if w is not None else None,
+                                       "speed": float(speed) if speed is not None else None,
+                                       "distance": frame.get_value("distance", fallback=None),
+                                       "cadence": frame.get_value("cadence", fallback=None)})
     except Exception:  # noqa: BLE001 – kaputte oder andere Datei
         raise FileError("Die Datei ist keine lesbare FIT-Datei. Exportiere die Aktivität erneut als FIT, GPX oder TCX.") from None
-    if session is None:
+    if not sessions:
         raise FileError("Die FIT-Datei enthält keine Aktivität (z. B. ein Workout oder eine Strecke).")
+    session = sessions[0]
+    # shortcut: von einem Triathlon in einer Datei kommt nur der erste Teil, bei Bedarf je Einheit eine Aktivität anlegen
+    if len(sessions) > 1 and isinstance(stop := sessions[1].get_value("start_time", fallback=None), datetime):
+        power, points = [p for p in power if p[0] < stop], [p for p in points if p["time"] < stop]
+        heart = [p["hr"] for p in points if p["hr"]]
+        rounds = [r for r in rounds if (r.get_value("start_time", fallback=None) or stop) < stop]
 
     value = lambda name: session.get_value(name, fallback=None)  # noqa: E731
     start = value("start_time")
@@ -166,18 +212,33 @@ def parse_fit(data: bytes, settings: dict, source_id: str) -> dict:
     sub = str(value("sub_sport") or "")
     sport = sport_from_text(sub) if sport_from_text(sub) != "other" else sport_from_text(str(value("sport") or ""))
     seconds = float(value("total_timer_time") or value("total_elapsed_time") or 0)
+    legs = 2 if sport == "run" else 1  # FIT zählt beim Laufen nur ein Bein
+    for p in points:
+        p["cadence"] = p["cadence"] and p["cadence"] * legs
     np = value("normalized_power") or (normalized_power(power) if sport == "ride" else None)
     avg_hr = value("avg_heart_rate") or (sum(heart) / len(heart) if heart else None)
     metrics = {
         "avg_hr": avg_hr, "max_hr": value("max_heart_rate") or (max(heart) if heart else None),
-        "np": np, "avg_power": value("avg_power"), "elevation_gain": value("total_ascent"),
+        "np": np, "avg_power": value("avg_power"), "max_power": value("max_power"), "if": value("intensity_factor"),
+        "kj": (value("total_work") or 0) / 1000, "elevation_gain": value("total_ascent"),
+        "cadence": (value("avg_cadence") or 0) * legs,
+        "temp": min(temps, default=None),  # wie beim Garmin-Import: das Minimum liegt näher an der Lufttemperatur
         "indoor": "indoor" in sub or "virtual" in sub or "treadmill" in sub,
     }
     if seconds and value("total_distance"):
         metrics["speed"] = round(float(value("total_distance")) / seconds, 3)
     file_tss = value("training_stress_score")
+    laps = []
+    for r in rounds:
+        of = lambda name: r.get_value(name, fallback=None)  # noqa: B023, E731 – nur in diesem Durchlauf benutzt
+        begin = of("start_time")
+        laps.append(_lap((begin - start).total_seconds() if isinstance(begin, datetime) else 0,
+                         float(of("total_timer_time") or of("total_elapsed_time") or 0), float(of("total_distance") or 0), sport,
+                         hr=of("avg_heart_rate"), max_hr=of("max_heart_rate"), power=of("avg_power"), np=of("normalized_power"),
+                         cadence=(of("avg_cadence") or 0) * legs or None, elevation_gain=of("total_ascent"),
+                         kind=LAP_KINDS.get(str(of("intensity")).upper()), step=of("wkt_step_index")))
     return {**_activity(source_id, start_local, sport, seconds, float(value("total_distance") or 0), settings, metrics,
-                        float(file_tss) if file_tss else None), "stream": _stream(points)}
+                        float(file_tss) if file_tss else None), "stream": _stream(points), "laps": laps}
 
 
 # --- GPX / TCX ---------------------------------------------------------------------------------------------------
@@ -265,9 +326,9 @@ def parse_gpx(data: bytes, settings: dict, source_id: str) -> dict:
                "np": normalized_power(power) if sport == "ride" else None,
                "avg_power": sum(w for _, w in power) / len(power) if power else None}
     speeds = _speeds([r[0] for r in rows], [r[3] for r in rows])
-    stream = _stream([(r[0], r[1], r[2], v) for r, v in zip(rows, speeds)])
+    stream = _stream([{"time": r[0], "hr": r[1], "power": r[2], "speed": v, "distance": r[3]} for r, v in zip(rows, speeds)])
     return {**_activity(source_id, _local(times[0]), sport, _moving_seconds(times), _distance(coords), settings, metrics),
-            "stream": stream}
+            "stream": stream, "laps": []}
 
 
 def parse_tcx(data: bytes, settings: dict, source_id: str) -> dict:
@@ -304,7 +365,11 @@ def parse_tcx(data: bytes, settings: dict, source_id: str) -> dict:
                "avg_power": sum(w for _, w in power) / len(power) if power else None}
     speeds = _speeds([r[0] for r in rows], [r[3] for r in rows])
     return {**_activity(source_id, _local(start), sport, seconds, distance, settings, metrics),
-            "stream": _stream([(r[0], r[1], r[2], v) for r, v in zip(rows, speeds)])}
+            "stream": _stream([{"time": r[0], "hr": r[1], "power": r[2], "speed": v, "distance": r[3]}
+                               for r, v in zip(rows, speeds)]),
+            "laps": [_lap((begin - start).total_seconds() if (begin := _time(lap.get("StartTime"))) else 0,
+                          _num(_child(lap, "TotalTimeSeconds")) or 0, _num(_child(lap, "DistanceMeters")) or 0, sport,
+                          hr=bpm(lap, "AverageHeartRateBpm"), max_hr=bpm(lap, "MaximumHeartRateBpm")) for lap in laps]}
 
 
 PARSERS = {"fit": parse_fit, "gpx": parse_gpx, "tcx": parse_tcx}

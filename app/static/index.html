@@ -605,11 +605,11 @@
   </dialog>
 
   <!-- Feedback zu einer importierten Aktivität -->
-  <dialog id="feedback-dialog" class="activity-dialog">
+  <dialog id="feedback-dialog" class="activity-dialog" aria-label="Aktivität">
     <form method="dialog" id="feedback-form">
       <div class="row-between">
-        <h2 id="feedback-title">Aktivität</h2>
-        <button value="cancel" class="ghost" aria-label="Schließen">✕</button>
+        <label class="title-field" title="Umbenennen"><input name="name" maxlength="120" aria-label="Name" placeholder="Leer = ursprünglicher Name" autocomplete="off"><svg class="ico"><use href="/static/icons.svg#edit"/></svg></label>
+        <button value="cancel" formnovalidate class="ghost" autofocus aria-label="Schließen">✕</button>
       </div>
       <div id="feedback-facts" class="facts"></div>
       <div id="feedback-zones"></div>
@@ -624,7 +624,7 @@
         <label class="wide">Notiz <textarea name="note" rows="2" placeholder="Wie lief's? Beine, Wetter, Verpflegung …"></textarea></label>
       </div>
       <p class="muted small">RPE und Befinden fließen in die Vorschläge ein (z. B. zu hart gefahrene lockere Einheiten).</p>
-      <div class="row-between">
+      <div class="row-between dialog-foot">
         <button type="button" id="btn-delete-activity" class="danger" title="Z. B. wenn dieselbe Einheit doppelt hochgeladen wurde">Aktivität löschen</button>
         <button type="button" id="btn-save-feedback" class="primary">Speichern</button>
       </div>

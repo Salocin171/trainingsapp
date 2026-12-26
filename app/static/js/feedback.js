@@ -1,6 +1,6 @@
 // Feedback zu importierten Aktivitäten: Kennzahlen, Pulszonen, RPE, Befinden, Zuordnung zum Plan.
 import { $, api, dataChanged, toast, withBusy } from "./core.js";
-import { showActivityLaps } from "./activity-laps.js";
+import { pace, paceUnit, showActivityLaps } from "./activity-laps.js";
 import { openDetail } from "./detail.js";
 import { escapeHtml, fmtMin, fmtNum } from "./format.js";
 import { FEEL_LABEL, RPE_LABEL, SPORT_LABEL } from "./labels.js";
@@ -8,7 +8,8 @@ import { efficiency, zoneBar } from "./workout.js";
 
 const feedbackDialog = $("#feedback-dialog");
 const fform = $("#feedback-form");
-let activity = null;  // Aktivität im Dialog
+const ENDURANCE = ["swim", "ride", "run", "row"];
+let activity = null, shown = "";  // Aktivität im Dialog und der Name, wie er dort stand
 
 // RPE- und Befinden-Auswahl in allen Formularen (Feedback und Workout-Editor)
 function fillFeedbackOptions(root) {
@@ -35,13 +36,19 @@ export function openFeedback(a, plan, dayWorkouts = []) {
     [SPORT_LABEL[a.sport] || a.sport, a.date.split("-").reverse().join(".")],
     ["Dauer", fmtMin(a.duration)],
     a.distance ? ["Distanz", `${fmtNum((a.distance / 1000).toFixed(a.sport === "swim" ? 2 : 1))} km`] : null,
+    m.speed && ENDURANCE.includes(a.sport) ? ["Ø Tempo", `${pace(m.speed, a.sport)}${paceUnit(a.sport)}`] : null,
+    m.elevation_gain ? ["Höhenmeter", `${Math.round(m.elevation_gain)} m`] : null,
     ["TSS", Math.round(a.tss)],
+    m.if ? ["IF", fmtNum(m.if.toFixed(2))] : null,
     m.avg_hr ? ["Ø Puls", `${Math.round(m.avg_hr)} bpm`] : null,
+    m.max_hr ? ["Max. Puls", `${Math.round(m.max_hr)} bpm`] : null,
     m.avg_power ? ["Ø Leistung", `${Math.round(m.avg_power)} W`] : null,
     m.np ? ["NP", `${Math.round(m.np)} W`] : null,
+    m.max_power ? ["Max. Leistung", `${m.max_power} W`] : null,
+    m.cadence ? ["Ø Kadenz", m.cadence] : null,
+    m.kj ? ["Arbeit", `${fmtNum(m.kj)} kJ`] : null,
     ef ? ["EF", fmtNum(ef.toFixed(2))] : null,
   ].filter(Boolean);
-  $("#feedback-title").textContent = plan?.name || a.name;
   $("#feedback-facts").innerHTML = facts.map(([k, v]) => `<div><span class="label">${escapeHtml(k)}</span><b>${escapeHtml(v)}</b></div>`).join("");
   // Pulszonen (eigene, sonst die der Uhr), darunter Zonen nach Watt/Tempo und der Abgleich – Schwimmen nach Tempo
   const source = { own: "Pulszonen (deine Schwellen)", device: "Pulszonen der Uhr bzw. von intervals.icu", pace: "Zonen nach Tempo (CSS)" };
@@ -54,27 +61,29 @@ export function openFeedback(a, plan, dayWorkouts = []) {
     m.decoupling != null ? `<p class="muted small">Puls-Drift (Pa:HR) ${fmtNum(m.decoupling)} %${m.decoupling > 5 ? " – über 5 %: Ausdauer noch begrenzt, Wärme oder zu wenig getrunken" : ""}</p>` : "",
   ].join("");
   const fb = a.feedback || {};
+  fform.elements.name.value = shown = a.feedback?.name || plan?.name || a.name;  // eigener Name vor dem des Plans
   fform.rpe.value = fb.rpe ?? "";
   fform.feel.value = fb.feel ?? "";
   fform.note.value = fb.note || "";
   feedbackDialog.showModal();
-  // Runden gibt es nur bei Garmin; Dateien und von Hand eingetragene Einheiten haben keine
-  if (["swim", "ride", "run", "row"].includes(a.sport) && a.id.startsWith("garmin:")) showActivityLaps($("#feedback-laps"), a.id);
+  // Runden gibt es bei Garmin und aus Dateien; intervals.icu und von Hand eingetragene Einheiten haben keine
+  if (ENDURANCE.includes(a.sport) && /^(garmin|file):/.test(a.id)) showActivityLaps($("#feedback-laps"), a.id);
   else $("#feedback-laps").innerHTML = "";
 }
 
 async function saveFeedback() {
-  const id = encodeURIComponent(activity.id);
+  const id = encodeURIComponent(activity.id), name = fform.elements.name.value.trim();
   const body = {
     rpe: fform.rpe.value === "" ? null : Number(fform.rpe.value),
     feel: fform.feel.value === "" ? null : Number(fform.feel.value),
     note: fform.note.value.trim(),
+    name: name === shown ? null : name,  // unverändert: Namen von Garmin weiter übernehmen
   };
   await api(`/api/activities/${id}/feedback`, { method: "PUT", body });
   const link = $("#feedback-plan-select").value;
   await api(`/api/activities/${id}/plan`, { method: "PUT", body: { workout_id: link === "" ? null : Number(link) } });
   feedbackDialog.close();
-  toast("Feedback gespeichert");
+  toast("Gespeichert");
   dataChanged();
 }
 
@@ -89,6 +98,9 @@ async function deleteActivity() {
 
 export function bindFeedback() {
   fillFeedbackOptions(document);
+  fform.addEventListener("keydown", (e) => {  // Enter im Namen = speichern, nicht schließen
+    if (e.key === "Enter" && e.target.name === "name") { e.preventDefault(); $("#btn-save-feedback").click(); }
+  });
   $("#btn-save-feedback").onclick = withBusy($("#btn-save-feedback"), saveFeedback);
   $("#btn-delete-activity").onclick = withBusy($("#btn-delete-activity"), deleteActivity);
 }

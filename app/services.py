@@ -213,9 +213,11 @@ def calendar(start: str, end: str) -> dict:
 
 
 def save_activity_feedback(activity_id: str, values: dict) -> None:
-    """RPE / Befinden / Notiz speichern; eine Zuordnung zum Plan (plan_link) bleibt erhalten."""
-    link = {k: v for k, v in db.get_feedback(activity_id).items() if k == "plan_link"}
-    db.save_feedback(activity_id, link | {k: v for k, v in values.items() if v not in (None, "")})
+    """RPE / Befinden / Notiz speichern; eine Zuordnung zum Plan (plan_link) bleibt erhalten, der eigene Name auch, wenn
+    keiner mitkommt (None). Leerer Name = wieder der aus Garmin bzw. der Datei."""
+    keep = {"plan_link"} | ({"name"} if values.get("name") is None else set())
+    kept = {k: v for k, v in db.get_feedback(activity_id).items() if k in keep}
+    db.save_feedback(activity_id, kept | {k: v for k, v in values.items() if v not in (None, "")})
 
 
 def _planned_for(activity: dict, settings: dict) -> dict | None:
@@ -236,14 +238,17 @@ def activity_laps(activity_id: str) -> dict:
     if not activity:
         raise LookupError("Aktivität nicht gefunden")
     source, _, raw_id = activity_id.partition(":")
-    if source != "garmin":
-        return {"source": "none", "message": "Abschnitte gibt es nur für Aktivitäten von Garmin."}
+    if source not in ("garmin", "file"):
+        return {"source": "none", "message": "Abschnitte gibt es nur für Aktivitäten von Garmin und aus Dateien."}
     settings = db.get_settings()
     key = f"laps:{activity_id}"
     cached = db.get_cache(key)
     data = cached[1] if cached else {}
     garmin = TARGETS["garmin"]
     if "laps" not in data:
+        if source == "file":  # vor diesem Stand hochgeladen
+            return {"source": "none", "message": "Von dieser Datei fehlen die Runden. Lade sie unter „Aktivitäten“ noch einmal hoch, "
+                                                 "dann stehen sie hier."}
         if not garmin.is_connected():
             return {"source": "none", "message": "Garmin ist nicht verbunden – Abschnitte lassen sich nicht laden."}
         try:
@@ -254,7 +259,7 @@ def activity_laps(activity_id: str) -> dict:
     workout = _planned_for(activity, settings)
     by_plan = workout and activity["sport"] in laps.PLAN_CUT_SPORTS
     by_distance = len(data["laps"]) <= 1 and activity["sport"] in laps.SPLIT_METERS
-    if (by_plan or by_distance) and "stream" not in data and garmin.is_connected():
+    if source == "garmin" and (by_plan or by_distance) and "stream" not in data and garmin.is_connected():
         try:  # nur nötig, wenn geschnitten wird: nach Plan (Rolle ohne Workout auf der Uhr) oder nach Strecke (ohne Runden)
             data["stream"] = garmin.import_stream(raw_id)
             db.set_cache(key, datetime.now().isoformat(timespec="minutes"), data)
@@ -842,9 +847,13 @@ def import_file(filename: str, data: bytes, sport: str = "") -> dict:
         activity = activity_files.parse_file(filename, data, db.get_settings(), sport)
     except activity_files.FileError as e:
         raise ServiceError(f"{filename}: {e}") from None
-    stream = activity.pop("stream", None)
+    stream, rounds = activity.pop("stream", None), activity.pop("laps", [])
+    if stream and activity["sport"] == "ride" and (best := zones.best_powers(stream, TARGETS["garmin"].MMP_DURATIONS)):
+        activity["metrics"]["mmp"] = best
     db.undelete_activity(activity["id"])  # bewusst erneut hochgeladen
     db.upsert_activities([activity])
+    db.set_cache(f"laps:{activity['id']}", datetime.now().isoformat(timespec="minutes"),
+                 {"laps": rounds, **({"stream": activity_files.thin(stream)} if stream else {})})
     if stream:  # Datei wird nicht gespeichert: Verlauf gleich zusammenfassen (eigene Zonen, Abgleich, Drift)
         db.set_cache(f"stream:{activity['id']}", datetime.now().isoformat(timespec="minutes"),
                      {**zones.stream_stats(stream, activity["sport"], db.get_settings()["weight"]),

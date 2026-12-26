@@ -13,7 +13,7 @@ const KIND = {
 const SOURCE_NOTE = {
   steps: "Abschnitte aus dem Workout auf der Uhr",
   plan: "Nach den Schritten des Plans geschnitten (ab Start der Aufzeichnung)",
-  splits: "Garmin hat hier nur eine Runde, die Abschnitte sind aus dem Verlauf geschnitten",
+  splits: "Hier gibt es nur eine Runde, die Abschnitte sind aus dem Verlauf geschnitten",
   laps: "Runden wie aufgezeichnet",
 };
 let token = 0;
@@ -21,13 +21,13 @@ let token = 0;
 // --- Formate
 
 const per = (sport) => ({ swim: 100, row: 500 }[sport] || 1000);
-function pace(speed, sport) {
+export function pace(speed, sport) {
   if (!speed) return "–";
   if (sport === "ride") return `${fmtNum((speed * 3.6).toFixed(1))} km/h`;
   const sec = Math.round(per(sport) / speed);
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 }
-const paceUnit = (sport) => ({ swim: "/100 m", row: "/500 m" }[sport] || "/km");
+export const paceUnit = (sport) => ({ swim: "/100 m", row: "/500 m", ride: "" }[sport] ?? "/km");
 // Puls passt zur Watt-/Tempozone? ✓ oder „Z3 statt Z2“
 const hrCheck = (s) => (!s.hr_check ? "" : s.hr_check.fits ? "✓"
   : `Z${s.hr_check.measured}${s.hr_check.measured !== s.hr_check.expected ? ` statt Z${s.hr_check.expected}` : ""}`);
@@ -59,7 +59,7 @@ function columns(sport) {
   const hr = [["Ø HF", (s) => num(s.hr), "hr"], ["max", (s) => num(s.max_hr)], ["Puls passt?", (s) => hrCheck(s) || "–", "check"]];
   if (sport === "ride") {
     return [["Zeit", (s) => fmtTime(s.duration)], ["Ø Watt", (s) => num(s.power, " W"), "power"],
-      ["NP", (s) => num(s.np)], ...hr, ["Kadenz", (s) => num(s.cadence)], ["Tempo", (s) => (s.speed ? pace(s.speed, "ride") : "–")]];
+      ["NP", (s) => num(s.np)], ...hr, ["Kadenz", (s) => num(s.cadence)], ["Tempo", (s) => (s.speed ? pace(s.speed, "ride") : "–")], ["Höhe", (s) => num(s.elevation_gain, " m")]];
   }
   if (sport === "swim") {
     return [["Zeit", (s) => fmtTime(s.duration)], ["Strecke", (s) => dist(s.distance)],
@@ -69,7 +69,7 @@ function columns(sport) {
   // Laufen: steigungsbereinigt (GAP), wie die Bewertung des Ziels
   return [["Zeit", (s) => fmtTime(s.duration)], ["Strecke", (s) => dist(s.distance)],
     [`Pace${paceUnit(sport)}`, (s) => pace(s.gap || s.speed, sport), "pace"], ...hr, ["Ø Watt", (s) => num(s.power, " W"), "power"],
-    ["Kadenz", (s) => num(s.cadence)]];
+    ["Kadenz", (s) => num(s.cadence)], ["Höhe", (s) => num(s.elevation_gain, " m")]];
 }
 
 function table(rows, sport, { total = null, targets = false } = {}) {

@@ -2,7 +2,7 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from . import plan_import, zones
 from .races import DISTANCES
@@ -77,6 +77,7 @@ class FeedbackIn(BaseModel):
     rpe: float | None = None
     feel: int | None = None
     note: str = ""
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None  # None = unverändert, "" = ursprünglicher Name
 
 
 class PlanLinkIn(BaseModel):

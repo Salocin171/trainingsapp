@@ -735,6 +735,11 @@ button.tips .ico { width: 17px; height: 17px; }
 .race-add { margin-top: 8px; }
 .race-add #race-name { flex: 1; min-width: 160px; }
 /* Aktivität: Kennzahlen und Zonen */
+.title-field { flex: 1; flex-direction: row; align-items: center; gap: 6px; min-width: 0; margin: -4px 0 6px -9px; color: var(--muted); }
+.title-field input { flex: 1; min-width: 0; padding: 4px 8px; border-color: transparent; background: none; color: var(--text); font-size: 17px; font-weight: 680; text-overflow: ellipsis; }
+.title-field input:is(:hover, :focus) { border-color: var(--border); background: var(--bg); }
+.title-field .ico { width: 17px; height: 17px; }
+.dialog-foot { position: sticky; bottom: -20px; margin: 12px -20px -20px; padding: 12px 20px; background: var(--panel); border-top: 1px solid var(--border); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-bottom: 10px; }
 .facts b { display: block; font-size: 15px; }
 .zonebar { display: flex; height: 16px; border-radius: 5px; overflow: hidden; margin: 6px 0 12px; font-size: 10px; color: #fff; }
@@ -1494,6 +1499,7 @@ body:has(> .login)::before { content: none; }
   .race-row > :nth-child(4) { grid-area: 2 / 3; }
   .race-row > :last-child { grid-area: 1 / 4 / 3; }
   dialog { padding: 16px; }
+  .dialog-foot { bottom: -16px; margin: 12px -16px -16px; padding-inline: 16px; }
   /* Blätter kommen auf dem Handy von unten */
   #small-sheet, #background-dialog { width: 100%; max-width: none; margin: auto 0 0; border-radius: 20px 20px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
 }

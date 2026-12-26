@@ -397,14 +397,15 @@ def upsert_activities(items: list[dict]) -> int:
 
 
 def list_activities(start: str, end: str) -> list[dict]:
-    """Aktivitäten mit Kennzahlen (`metrics`) und Feedback (`feedback`, falls vorhanden)."""
+    """Aktivitäten mit Kennzahlen (`metrics`) und Feedback (`feedback`, falls vorhanden). Ein eigener Name steht im Feedback,
+    damit ihn der nächste Import nicht überschreibt."""
     with connect() as c:
         rows = c.execute(
             "SELECT a.*, f.data AS feedback FROM activities a LEFT JOIN feedback f ON f.activity_id = a.id "
             "WHERE a.date >= ? AND a.date <= ? ORDER BY a.date", (start, end)
         ).fetchall()
-    return _own_hr_zones([{**dict(r), "metrics": json.loads(r["metrics"] or "{}"),
-                           "feedback": json.loads(r["feedback"] or "{}")} for r in rows])
+    out = [{**dict(r), "metrics": json.loads(r["metrics"] or "{}"), "feedback": json.loads(r["feedback"] or "{}")} for r in rows]
+    return _own_hr_zones([{**a, "name": a["feedback"].get("name") or a["name"]} for a in out])
 
 
 def _own_hr_zones(activities: list[dict]) -> list[dict]:

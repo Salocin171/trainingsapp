@@ -11,7 +11,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 
 from .. import config, exercises, zones
-from ..activity_files import sport_from_text
+from ..activity_files import LAP_KINDS, sport_from_text
 from ..templates import circuit_exercises, circuit_for
 from ..workouts import flatten, lthr_for, repeat, step_target
 from .maccal import step_lines
@@ -329,8 +329,6 @@ def import_activities(settings: dict, days: int = 120) -> list[dict]:
 
 # --- Runden und Verlauf einer Aktivität (für die Abschnitte im Aktivitätsdialog) -------------------------
 
-LAP_KINDS = {"WARMUP": "warmup", "ACTIVE": "interval", "INTERVAL": "interval", "RECOVERY": "recovery",
-             "REST": "rest", "COOLDOWN": "cooldown"}
 SWIM_STROKES = {"FREESTYLE": "Kraul", "BREASTSTROKE": "Brust", "BACKSTROKE": "Rücken", "BUTTERFLY": "Delfin",
                 "IM": "Lagen", "MIXED": "Lagen", "DRILL": "Technik"}
 

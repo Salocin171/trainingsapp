@@ -188,6 +188,7 @@ function activityEvent(a, workouts, workoutById) {
   const rpe = a.feedback?.rpe != null ? `, RPE ${a.feedback.rpe}` : "";
   const planned = a.plan && workoutById[a.plan.workout_id];
   const same = a.plan?.match === "same" ? planned : null;
+  const name = a.feedback?.name || same?.name || a.name;  // eigener Name vor dem des Plans
   const c = same?.compliance;
   const tip = same ? `Geplant: ${same.name} (${fmtMin(same.duration)}) – ${COMPLIANCE_LABEL[c.color]}, ${c.pct} %`
     : planned ? `Nicht wie geplant: ${planned.name} (${c?.reason || planned.compliance?.reason})`
@@ -195,11 +196,11 @@ function activityEvent(a, workouts, workoutById) {
   const check = a.metrics?.zone_check;
   const pulse = check && !check.fits ? `Puls: ${check.text}` : "";
   return {
-    title: `${same?.name || a.name}${km}, ${Math.round(a.tss)} TSS${rpe}`, start: a.date, allDay: true, editable: false,
+    title: `${name}${km}, ${Math.round(a.tss)} TSS${rpe}`, start: a.date, allDay: true, editable: false,
     classNames: ["activity", `sport-${a.sport || "other"}`, ...(a.unplanned ? ["unplanned"] : []), ...(c ? [`c-${c.color}`] : [])],
-    extendedProps: { clock: a.metrics?.start_time?.slice(11, 16) || clockOf(same?.name || a.name), activity: a, plan: same, dayWorkouts: workouts.filter((w) => w.date === a.date), icon: a.sport || "other", mark: "check",
+    extendedProps: { clock: a.metrics?.start_time?.slice(11, 16) || clockOf(name), activity: a, plan: same, dayWorkouts: workouts.filter((w) => w.date === a.date), icon: a.sport || "other", mark: "check",
       tip: [tip, pulse, "Klick für Details und Feedback"].filter(Boolean).join("\n"),
-      name: same?.name || a.name, meta: `${fmtMin(a.duration)}${km}, ${Math.round(a.tss)} TSS${rpe}` },
+      name, meta: `${fmtMin(a.duration)}${km}, ${Math.round(a.tss)} TSS${rpe}` },
   };
 }
 
