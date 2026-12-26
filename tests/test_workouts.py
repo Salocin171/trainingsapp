@@ -21,6 +21,42 @@ def test_build_for_tss_hits_target():
     assert abs(estimate_tss(w) - 70) < 10
 
 
+def test_steps_can_end_after_a_distance():
+    from app import plan_import, services
+    from app.sync import intervals, maccal
+    from app.workouts import amount, estimate_distance, flatten
+
+    s = {**SETTINGS, "threshold_pace": 240, "css": 100, "ftp": 250, "weight": 75}
+    build = lambda sport, steps, **kw: plan_import.build_workout({"sport": sport, "steps": steps, **kw}, date(2026, 11, 3), s)  # noqa: E731
+    run = build("run", "w10@72-82, 5x(i1km@100, r400mtr@80), c1500mtr@75", name="Schwelle 5×1 km")
+    on, off = run["steps"][1]["steps"]
+    assert (on["distance"], on["duration"], off["distance"], off["duration"]) == (1000, 240, 400, 120)  # 4:00/km, 80 % davon 5:00/km
+    assert run["steps"][2]["duration"] == 480 and "distance" not in run["steps"][0]
+    assert estimate_distance(run, s) == pytest.approx(5 * 1400 + 1500 + 600 / (240 / 0.77) * 1000, abs=2)
+    assert [amount(x) for x in list(flatten(run["steps"]))[:3]] == ["10 min", "1000 m", "400 m"]
+    # Puls: dieselbe Anstrengung über das Zonenmodell; ohne Ziel wie Grundlage; Schwimmen in Metern je CSS
+    assert build("run", [{"kind": "steady", "km": 10, "low": 95, "target": "hr"}])["steps"][0]["duration"] == pytest.approx(10 * 240 / 0.95, abs=30)
+    assert build("swim", "10x(i100mtr@100, r20s)")["steps"][0]["steps"][0]["duration"] == 100
+    ride = build("bike", "s40km@72")["steps"][0]
+    assert 4000 < ride["duration"] < 4800  # 180 W in der Ebene ≈ 32–34 km/h
+    for bad in ("i5mtr@100", "i500km@70"):
+        with pytest.raises(plan_import.PlanError, match="Strecke"):
+            build("run", bad)
+    with pytest.raises(plan_import.PlanError, match="Strecken gibt es nur"):
+        build("strength", "i1km@0")
+
+    j = garmin.to_garmin_json(run, s)["workoutSegments"][0]["workoutSteps"]
+    assert (j[0]["endCondition"]["conditionTypeKey"], j[0]["endConditionValue"]) == ("time", 600)
+    assert (j[1]["workoutSteps"][0]["endCondition"], j[1]["workoutSteps"][0]["endConditionValue"]) == ({"conditionTypeId": 3, "conditionTypeKey": "distance"}, 1000.0)
+    text = intervals.to_text(run)
+    assert "- 1km 100% Pace" in text and "- 400mtr 80% Pace" in text and "- 1500mtr" in text
+    assert any("1000 m Intervall" in line for line in maccal.step_lines(run, run["steps"], s))
+    # die geschätzte Dauer folgt beim Speichern den aktuellen Schwellen
+    db.save_settings({"threshold_pace": 300})
+    saved = services.store_workout({**run, "status": "planned"})["workout"]
+    assert saved["steps"][1]["steps"][0]["duration"] == 300 and saved["steps"][1]["steps"][0]["distance"] == 1000
+
+
 def test_circuit_settings(tmp_path):
     """Zirkel-Timer: Stabi-Vorlage bringt Übungen mit, Plan-Import prüft Grenzen, die API speichert den Zirkel."""
     from fastapi.testclient import TestClient

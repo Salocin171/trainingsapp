@@ -341,6 +341,8 @@ def create_workout(date: str, sport: str, name: str = "", description: str = "",
             hr: % LTHR. Template + anderes target: die App rechnet die Prozente über das Zonenmodell um.
             Eigenes Ziel je Schritt möglich: Kurzform "w15@70-80hr, 4x(i4@103-106pace, r2@60-70hr)" bzw.
             "target": "hr" im Schritt – z. B. Einlaufen nach Puls, Intervalle nach Pace.
+            Strecke statt Zeit bei swim, bike, run, row: "5x(i1km@97-101, r2@65-70)", "10x(i100mtr@99-103, r20s)" bzw. "meters": 400
+            oder "km": 1 im Schritt; die Dauer schätzt die App aus Ziel und Schwelle.
             Trittfrequenz optional (selten nötig): "i8@90-95 90rpm" bzw. "cadence": [85, 95].
     time: Startzeit "07:30" (kommt vorne in den Namen). fueling: {"before", "during", "after", "day"} als Text →
             KH-Block in der Beschreibung; ohne fueling berechnet die App die Ernährung selbst.

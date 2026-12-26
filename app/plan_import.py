@@ -49,7 +49,7 @@ from datetime import date, timedelta
 
 from . import exercises, templates
 from .periodization import monday
-from .workouts import FLAT_TSS_PER_HOUR, SPORTS, STEP_KINDS, TARGETS, flatten, repeat, retarget, step
+from .workouts import FLAT_TSS_PER_HOUR, SPORTS, STEP_KINDS, TARGETS, flatten, repeat, retarget, step, with_distances
 
 DAY_NAMES = {
     0: ("mon", "mo", "montag", "monday"), 1: ("tue", "di", "dienstag", "tuesday"),
@@ -70,13 +70,14 @@ PLAN_KEYS = {"name", "start", "weeks", "workouts", "description"}
 WEEK_KEYS = {"week", "days", "name", "description"}
 WORKOUT_KEYS = {"sport", "name", "description", "target", "steps", "template", "minutes", "circuit", "date", "time",
                 "fueling"}
-STEP_KEYS = {"kind", "minutes", "seconds", "duration", "low", "high", "target", "cadence"}
+STEP_KEYS = {"kind", "minutes", "seconds", "duration", "meters", "km", "distance", "low", "high", "target", "cadence"}
 REPEAT_KEYS = {"repeat", "count", "kind", "steps"}
 FUEL_KEYS = {"before": "Vorher", "during": "Während", "after": "Danach", "day": "Tagesziel"}
 KIND_LETTERS = {"w": "warmup", "i": "interval", "r": "recovery", "s": "steady", "c": "cooldown"}
-COMPACT_STEP = re.compile(r"([wirsc])\s*(\d+(?:[.,]\d+)?)\s*(s|sek|m|min)?\s*(?:@\s*(\d+(?:[.,]\d+)?)"
+COMPACT_STEP = re.compile(r"([wirsc])\s*(\d+(?:[.,]\d+)?)\s*(s|sek|m|min|km|mtr|meter)?\s*(?:@\s*(\d+(?:[.,]\d+)?)"
                           r"(?:\s*-\s*(\d+(?:[.,]\d+)?))?\s*%?\s*(hr|hf|puls|pace|power|watt)?)?"
                           r"(?:\s*(\d+(?:\s*-\s*\d+)?)\s*rpm)?", re.I)
+DISTANCE_LIMITS = (10, 400_000)  # m je Schritt
 CADENCE_LIMITS = (20, 250)  # rpm (Rad, Rudern) bzw. Schritte pro Minute (Laufen)
 COMPACT_TARGETS = {"hr": "hr", "hf": "hr", "puls": "hr", "pace": "pace", "power": "power", "watt": "power"}
 
@@ -128,7 +129,7 @@ def compact_steps(text: str, where: str) -> list[dict]:
         amount = float(m[2].replace(",", "."))
         low = float(m[4].replace(",", ".")) if m[4] else 0
         high = float(m[5].replace(",", ".")) if m[5] else low
-        unit = "seconds" if (m[3] or "").lower() in ("s", "sek") else "minutes"
+        unit = {"s": "seconds", "sek": "seconds", "km": "km", "mtr": "meters", "meter": "meters"}.get((m[3] or "").lower(), "minutes")
         out.append({"kind": KIND_LETTERS[m[1].lower()], unit: amount, "low": low, "high": high,
                     **({"target": COMPACT_TARGETS[m[6].lower()]} if m[6] else {}),
                     **({"cadence": m[7]} if m[7] else {})})
@@ -185,12 +186,17 @@ def parse_steps(raw: list | str, where: str, strict: bool = True, nested: bool =
         kind = s.get("kind", "steady")
         if kind not in STEP_KINDS:
             raise PlanError(f"{here}: unbekannter Schritt {kind!r} (erlaubt: {', '.join(STEP_KINDS)})")
-        if "minutes" in s:
+        meters = _number(s["km"], here) * 1000 if "km" in s else _number(s.get("meters", s.get("distance")) or 0, here)
+        if meters and not DISTANCE_LIMITS[0] <= meters <= DISTANCE_LIMITS[1]:
+            raise PlanError(f"{here}: Strecke muss zwischen {DISTANCE_LIMITS[0]} m und {DISTANCE_LIMITS[1] // 1000} km liegen")
+        if meters:  # endet nach Strecke; die Dauer rechnet workouts.with_distances aus Ziel und Schwelle
+            minutes = _number(s.get("duration") or meters / 3, here) / 60
+        elif "minutes" in s:
             minutes = _number(s["minutes"], here)
         elif "seconds" in s or "duration" in s:
             minutes = _number(s.get("seconds", s.get("duration")), here) / 60
         else:
-            raise PlanError(f"{here}: Dauer fehlt ('minutes' oder 'seconds')")
+            raise PlanError(f"{here}: Dauer fehlt ('minutes', 'seconds', 'meters' oder 'km')")
         if minutes <= 0:
             raise PlanError(f"{here}: Dauer muss > 0 sein")
         low = _number(s.get("low", 0), here)
@@ -199,7 +205,7 @@ def parse_steps(raw: list | str, where: str, strict: bool = True, nested: bool =
         if target not in (None, "", *TARGETS):
             raise PlanError(f"{here}: unbekanntes Ziel {target!r} (erlaubt: {', '.join(TARGETS)})")
         cadence = s.get("cadence")
-        out.append(step(kind, minutes, low, high) | ({"target": target} if target else {})
+        out.append(step(kind, minutes, low, high) | ({"distance": round(meters)} if meters else {}) | ({"target": target} if target else {})
                    | ({"cadence": parse_cadence(cadence, f"{here}, cadence")} if cadence not in (None, "", []) else {}))
     return out
 
@@ -318,6 +324,10 @@ def _workout(raw: dict, day: date, where: str, warnings: list | None = None, set
         # Dauer aus dem Zirkel, wenn keine eigene geplant ist; Aufwärmen und Ausklang ergänzt die App nicht
         if circuit["exercises"] and sport in FLAT_TSS_PER_HOUR and ("steps" not in raw or all(s.get("kind") in ("warmup", "cooldown") for s in workout["steps"])):
             workout["steps"] = templates.circuit_block(circuit, workout["steps"] if "steps" in raw else [])
+    if any(s.get("distance") for s in flatten(workout["steps"])):
+        if sport not in templates.ENDURANCE_SPORTS:
+            raise PlanError(f"{where}: Strecken gibt es nur für {', '.join(templates.ENDURANCE_SPORTS).replace('ride', 'bike')}")
+        workout = with_distances({**workout, "target": target}, settings or {})
     name = str(raw.get("name") or workout["name"]).strip()
     if raw.get("time"):
         m = re.fullmatch(r"(\d{1,2})[:.](\d{2})", str(raw["time"]).strip())

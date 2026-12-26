@@ -11,7 +11,7 @@ import time
 from datetime import date
 
 from .. import zones
-from ..workouts import estimate_tss, step_target, total_duration
+from ..workouts import amount, estimate_tss, step_target, total_duration
 
 SPORT_DE = {"swim": "Schwimmen", "ride": "Radfahren", "run": "Laufen", "row": "Rudern", "strength": "Stabi / Kraft",
             "mobility": "Dehnen / Yoga", "other": "Sonstiges"}
@@ -59,10 +59,8 @@ def step_lines(workout: dict, steps: list[dict], settings: dict, indent: str = "
             lines.append(f"{indent}{s['count']}×")
             lines += step_lines(workout, s.get("steps", []), settings, indent + "   ")
         else:
-            minutes = s["duration"] / 60
-            duration = f"{minutes:g} min" if minutes >= 1 else f"{s['duration']} s"
             target = target_text(workout, s, settings)
-            lines.append(f"{indent}• {duration} {KIND_DE.get(s['kind'], s['kind'])}" + (f" – {target}" if target else "")
+            lines.append(f"{indent}• {amount(s)} {KIND_DE.get(s['kind'], s['kind'])}" + (f" – {target}" if target else "")
                          + (f" · {cadence_text(s['cadence'])}" if s.get("cadence") else ""))
     return lines
 

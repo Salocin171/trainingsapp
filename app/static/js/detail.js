@@ -6,7 +6,7 @@ import { kindLabel, SPORT_LABEL, TIMER_SPORTS } from "./labels.js";
 import { acceptSuggestion } from "./sidebar.js";
 import { openCircuit } from "./timer.js";
 import { openCopy, saveToLibrary } from "./planning.js";
-import { absoluteRange, drawProfile, isFlat, workoutStats } from "./workout.js";
+import { absoluteRange, drawProfile, fmtMeters, isFlat, workoutStats } from "./workout.js";
 
 const detailDialog = $("#detail-dialog");
 const FUEL_PHASES = { before: "Vor dem Training", during: "Während des Trainings", after: "Nach dem Training" };
@@ -31,7 +31,8 @@ function stepLine(s, w) {
   const abs = absoluteRange(s, w.sport, w.target);
   const zone = Number(s.low) || Number(s.high) ? ` · ${pct}` : "";
   const rpm = s.cadence ? ` · ${[...new Set(s.cadence)].join("–")} rpm` : "";
-  return `${kindLabel(s.kind, w.sport)} ${stepDuration(s.duration)}${zone}${abs ? ` · <span class="abs">${abs}</span>` : ""}${rpm}`;
+  const amount = s.distance ? `${fmtMeters(s.distance, w.sport)} (≈ ${stepDuration(s.duration)})` : stepDuration(s.duration);
+  return `${kindLabel(s.kind, w.sport)} ${amount}${zone}${abs ? ` · <span class="abs">${abs}</span>` : ""}${rpm}`;
 }
 
 function renderDetailSteps(w) {

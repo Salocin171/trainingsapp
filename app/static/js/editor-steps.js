@@ -2,10 +2,10 @@
 // Eingegeben werden echte Werte (Watt, Puls, Pace), gespeichert bleiben Prozent der Schwelle – so passt ein Workout auch
 // nach einer neuen FTP. Fehlt die Schwelle, stehen Prozent in den Feldern.
 import { $, meta } from "./core.js";
-import { escapeHtml } from "./format.js";
+import { escapeHtml, fmtMin, fmtNum } from "./format.js";
 import { icon } from "./icons.js";
 import { kindLabel, TARGET_SHORT, TARGETS_FOR, ZONE_COLORS } from "./labels.js";
-import { convertPct, stepTarget, targetScale, zoneOf } from "./workout.js";
+import { convertPct, fmtMeters, inKm, stepSpeed, stepTarget, targetScale, zoneOf } from "./workout.js";
 
 const KINDS = ["warmup", "steady", "interval", "recovery", "cooldown"];
 let w = null, changed = () => {}, onlyFrame = false;
@@ -14,7 +14,8 @@ const scaleUnit = (target) => targetScale(w.sport, target)?.unit || "";
 const native = (sport) => (sport === "ride" ? "power" : "pace");  // Maß der Trainingsziele im Zonenmodell
 export const hasTargets = (sport) => sport in TARGETS_FOR;
 
-// --- Dauer: „30 s“, „8 min“, „1:30 min“, „1:15 h“; eine Zahl allein sind Minuten
+// --- Umfang: Zeit („8 min“, „1:30 min“, „30 s“, „1:15 h“) oder Strecke („400 m“, „5 km“). Bei einer Strecke ist die Dauer
+// geschätzt (stepSpeed); der Server rechnet sie beim Speichern noch einmal.
 
 export function fmtStep(sec) {
   const [m, s] = [Math.floor(sec / 60), Math.round(sec % 60)];
@@ -22,20 +23,74 @@ export function fmtStep(sec) {
   if (sec >= 3600 && !s) return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} h`;
   return s ? `${m}:${String(s).padStart(2, "0")} min` : `${m} min`;
 }
+export const fmtAmount = (s) => (s.distance ? fmtMeters(s.distance, w.sport) : fmtStep(s.duration));
 
-export function parseStep(text) {
-  const m = String(text).trim().toLowerCase().replace(",", ".").match(/^(\d+(?:\.\d+)?)(?::(\d{1,2}))?\s*(h|std|min|m|sek|s)?\.?$/);
-  if (!m) return null;
-  const unit = m[3]?.startsWith("s") && m[3] !== "std" ? 1 : m[3] === "h" || m[3] === "std" ? 3600 : 60;
-  const sec = Math.round(Number(m[1]) * unit + Number(m[2] || 0) * (unit / 60 || 0));
-  return sec > 0 && sec <= 86400 ? sec : null;
+const TIME = { s: 1, min: 60, h: 3600 }, LENGTH = { m: 1, km: 1000 };
+const picked = new WeakMap();  // Schritt → von Hand gewählte Einheit
+const unitOf = (s) => {
+  const by = picked.get(s), auto = s.distance ? (inKm(s.distance, w.sport) ? "km" : "m") : fmtStep(s.duration).split(" ")[1];
+  return by && (by in LENGTH) === Boolean(s.distance) ? by : auto;
+};
+const fitTime = (s) => { if (s.distance) s.duration = Math.max(1, Math.round(s.distance / stepSpeed(s, w.sport, w.target))); };
+
+function numberIn(s, unit) {
+  if (unit in LENGTH) return fmtNum(s.distance / LENGTH[unit]);
+  if (unit === "s") return String(s.duration);
+  const small = TIME[unit] / 60, all = Math.round(s.duration / small), rest = all % 60;  // „1:30“, glatte Minuten ohne „:00“
+  return rest || unit === "h" ? `${Math.floor(all / 60)}:${String(rest).padStart(2, "0")}` : String(all / 60);
+}
+
+// Eingabe übernehmen, auch mit Einheit dahinter („400 m“, „90 s“) → true, wenn sie passt
+function setAmount(s, text, unit) {
+  const m = String(text).trim().toLowerCase().replace(",", ".").match(/^(\d+(?:\.\d+)?)(?::([0-5]?\d))?\s*(km|m|min|sek|s|h|std)?\.?$/);
+  if (!m) return false;
+  unit = { sek: "s", std: "h" }[m[3]] || m[3] || unit;
+  if (unit in LENGTH) {
+    const meters = Math.round(Number(m[1]) * LENGTH[unit]);
+    if (m[2] || !hasTargets(w.sport) || meters < 10 || meters > 400000) return false;
+    s.distance = meters;
+    fitTime(s);
+  } else {
+    const sec = Math.round(Number(m[1]) * TIME[unit] + Number(m[2] || 0) * (TIME[unit] / 60));
+    if (sec < 1 || sec > 86400 || (m[2] && unit === "s")) return false;
+    delete s.distance;
+    s.duration = sec;
+  }
+  if (m[3]) picked.set(s, unit);
+  return true;
+}
+
+// Andere Einheit: min → s bleibt gleich, Zeit ↔ Strecke rechnet mit dem Tempo des Schritts auf glatte Werte um
+function changeUnit(s, unit) {
+  if (unit in LENGTH && !s.distance) {
+    const round = { swim: 50, ride: 1000, row: 500 }[w.sport] || 100;
+    s.distance = Math.max(round, Math.round((s.duration * stepSpeed(s, w.sport, w.target)) / round) * round);
+    fitTime(s);
+  } else if (unit in TIME && s.distance) {
+    const round = s.duration < 120 ? 5 : s.duration < 1200 ? 30 : 300;
+    s.duration = Math.max(round, Math.round(s.duration / round) * round);
+    delete s.distance;
+  }
+  picked.set(s, unit);
 }
 
 // − und + in sinnvollen Schritten: kurze Intervalle fein, lange Fahrten grob
-function nudge(sec, dir) {
-  const at = dir < 0 ? sec - 1 : sec, step = at < 60 ? 5 : at < 300 ? 30 : at < 1200 ? 60 : at < 7200 ? 300 : 900;
-  const next = (dir < 0 ? Math.ceil(sec / step) - 1 : Math.floor(sec / step) + 1) * step;
-  return Math.max(5, next);
+function nudge(s, dir) {
+  const now = s.distance || s.duration, at = dir < 0 ? now - 1 : now;
+  const step = !s.distance ? (at < 60 ? 5 : at < 300 ? 30 : at < 1200 ? 60 : at < 7200 ? 300 : 900)
+    : w.sport === "swim" ? (at < 200 ? 25 : at < 1000 ? 50 : 100) : w.sport === "ride" ? (at < 5000 ? 500 : at < 20000 ? 1000 : 5000)
+      : at < 1000 ? 100 : at < 3000 ? 200 : at < 10000 ? 500 : 1000;
+  const next = Math.max(s.distance ? 25 : 5, (dir < 0 ? Math.ceil(now / step) - 1 : Math.floor(now / step) + 1) * step);
+  if (!s.distance) return void (s.duration = next);
+  s.distance = next;
+  fitTime(s);
+}
+
+// Ganze Strecke in Metern, sobald ein Schritt eine Strecke hat (die übrigen geschätzt, Pausen ohne Ziel nicht); sonst 0
+export function totalMeters() {
+  const all = w.steps.flatMap((s) => (s.kind === "repeat" ? Array(s.count).fill(s.steps).flat() : [s]));
+  if (!all.some((s) => s.distance)) return 0;
+  return all.reduce((sum, s) => sum + (s.distance || (Number(s.low) || Number(s.high) ? s.duration * stepSpeed(s, w.sport, w.target) : 0)), 0);
 }
 
 // --- Intensität: benannte Ziele der Sportart (Grundlage, Schwelle …) in das Ziel des Schritts umgerechnet
@@ -123,20 +178,24 @@ function stepRow(s, list, moves) {
   row.className = `st${flat ? " flat" : ""}`;
   row.innerHTML = `
     <select class="st-kind" aria-label="Art des Schritts">${KINDS.map((k) => `<option value="${k}">${kindLabel(k, w.sport)}</option>`).join("")}</select>
-    <span class="st-dur"><button type="button" data-do="less" aria-label="Kürzer">−</button><input aria-label="Dauer" autocomplete="off"
-      title="z. B. 8 min, 1:30 min, 30 s oder 1:15 h"><button type="button" data-do="more" aria-label="Länger">+</button></span>
+    <span class="st-dur by"><button type="button" data-do="less" aria-label="Kürzer">−</button><input aria-label="Umfang" autocomplete="off">
+      <select class="st-by" aria-label="Einheit" title="Zeit oder Strecke">${[...Object.keys(TIME), ...(flat ? [] : Object.keys(LENGTH))].map((u) => `<option>${u}</option>`).join("")}</select>
+      <button type="button" data-do="more" aria-label="Länger">+</button></span>
     ${flat ? "" : `<select class="st-goal" aria-label="Intensität"></select>
     <span class="st-range"><input class="lo" aria-label="von" autocomplete="off"><span>–</span><input class="hi" aria-label="bis" autocomplete="off"></span>
     <select class="st-unit" aria-label="Ziel nach">${choices.map((t) => `<option value="${t}">${TARGET_SHORT[t]}</option>`).join("")}</select>
     ${w.sport === "ride" || s.cadence ? `<input class="st-rpm" placeholder="rpm" aria-label="Trittfrequenz" title="Trittfrequenz (optional), z. B. 90 oder 85-95" autocomplete="off">` : ""}`}
     ${tools(moves)}`;
   const el = (sel) => row.querySelector(sel);
-  const dur = el(".st-dur input"), goal = el(".st-goal"), lo = el(".lo"), hi = el(".hi"), unit = el(".st-unit"), rpm = el(".st-rpm");
+  const dur = el(".st-dur input"), by = el(".st-by"), goal = el(".st-goal"), lo = el(".lo"), hi = el(".hi"), unit = el(".st-unit"), rpm = el(".st-rpm");
   const free = () => !(Number(s.low) || Number(s.high));
 
   const show = () => {
     el(".st-kind").value = s.kind;
-    dur.value = fmtStep(s.duration);
+    fitTime(s);
+    by.value = unitOf(s);
+    dur.value = numberIn(s, by.value);
+    dur.title = s.distance ? `≈ ${s.duration < 3600 ? fmtStep(s.duration) : fmtMin(s.duration)}` : hasTargets(w.sport) && !free() ? `≈ ${fmtMeters(s.duration * stepSpeed(s, w.sport, w.target), w.sport)}` : "";
     dur.classList.remove("bad");
     if (flat) return row.style.setProperty("--zone", "var(--sport)");
     const target = stepTarget(s, w.target), scale = targetScale(w.sport, target), hit = goalOf(s);
@@ -164,11 +223,11 @@ function stepRow(s, list, moves) {
   };
   row.addEventListener("input", (e) => {  // beim Tippen schon rechnen, erst danach schön schreiben
     if (e.target === dur) {
-      const sec = parseStep(dur.value);
-      dur.classList.toggle("bad", !sec);
-      if (sec) { s.duration = sec; changed(); }
+      const ok = setAmount(s, dur.value, by.value);
+      dur.classList.toggle("bad", !ok);
+      if (ok) changed();
     } else if (e.target === lo || e.target === hi) {
-      if (lo.value && hi.value) { range(); changed(); }
+      if (lo.value && hi.value) { range(); fitTime(s); changed(); }
     } else if (e.target === rpm) {  // der Server prüft und speichert als [von, bis]
       if (rpm.value.trim()) s.cadence = rpm.value.trim(); else delete s.cadence;
     }
@@ -176,6 +235,7 @@ function stepRow(s, list, moves) {
   row.addEventListener("change", (e) => {
     const t = e.target;
     if (t.matches(".st-kind")) s.kind = t.value;
+    if (t === by) changeUnit(s, by.value);
     if (t === goal && t.value === "free") [s.low, s.high] = [0, 0];
     else if (t === goal && t.value !== "own") [s.low, s.high] = inTarget(goals(s.kind).find(([k]) => k === t.value)[1], stepTarget(s, w.target)) || [s.low, s.high];
     if (t === unit && !setTarget(s, unit.value)) { s.target = unit.value; [s.low, s.high] = [80, 88]; }  // Schwimmen nach Puls: keine Umrechnung
@@ -187,7 +247,7 @@ function stepRow(s, list, moves) {
   });
   row.addEventListener("click", (e) => {
     const act = e.target.closest("[data-do]")?.dataset.do;
-    if (act === "less" || act === "more") { s.duration = nudge(s.duration, act === "less" ? -1 : 1); done(); }
+    if (act === "less" || act === "more") { nudge(s, act === "less" ? -1 : 1); done(); }
     else if (act) arrange(list, s, act);
   });
   show();
@@ -210,11 +270,15 @@ function repeatBlock(r) {
     <b>× Intervalle</b><span class="muted small"></span>${tools(true)}</div><div class="st-list"></div>
     <button type="button" class="link small" data-add>+ Schritt in jeder Wiederholung</button>`;
   const count = box.querySelector("input"), sum = box.querySelector(".muted");
-  const show = () => { count.value = r.count; sum.textContent = `zusammen ${fmtStep(r.count * r.steps.reduce((a, s) => a + s.duration, 0))}`; };
+  const total = () => {
+    const sec = r.count * r.steps.reduce((a, s) => a + s.duration, 0);
+    sum.textContent = `zusammen ${r.steps.some((s) => s.distance) ? `≈ ${fmtMin(sec)}` : fmtStep(sec)}`;
+  };
+  const show = () => { count.value = r.count; total(); };
   r.steps.forEach((s) => box.querySelector(".st-list").append(stepRow(s, r.steps, false)));
   box.addEventListener("input", (e) => {
     if (e.target === count && Number(count.value) >= 1) { r.count = Math.min(99, Math.round(Number(count.value))); changed(); }
-    sum.textContent = `zusammen ${fmtStep(r.count * r.steps.reduce((a, s) => a + s.duration, 0))}`;
+    total();
   });
   box.addEventListener("change", show);
   box.addEventListener("click", (e) => {
@@ -257,6 +321,7 @@ function add(kind) {
 }
 
 export function render() {
+  w.steps.flatMap((s) => (s.kind === "repeat" ? s.steps : [s])).forEach((s) => (hasTargets(w.sport) ? fitTime(s) : delete s.distance));
   const box = $("#steps"), flat = !hasTargets(w.sport);
   const shown = onlyFrame ? w.steps.filter((s) => ["warmup", "cooldown"].includes(s.kind)) : w.steps;
   box.replaceChildren(...shown.map((s) => (s.kind === "repeat" ? repeatBlock(s) : stepRow(s, w.steps, !onlyFrame && w.steps.length > 1))));

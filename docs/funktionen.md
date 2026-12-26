@@ -153,6 +153,9 @@ der Navigation zeigt, in welchem Bereich. Wer mit Änderungen schließt (✕, Ab
 - **Ziele**: Je Baustein eine Intensität („Schwelle“) oder eigene Werte in Watt, Puls oder Pace; „Alle Ziele nach“ rechnet das
   ganze Workout über das Zonenmodell um. Gespeichert werden Prozent der Schwelle, deshalb passen die Werte auch nach einer neuen
   FTP. Ohne Schwelle stehen Prozent in den Feldern.
+- **Zeit oder Strecke**: Jeder Baustein hat eine Einheit (s, min, h, m, km). Bei einer Strecke schätzt die App die Dauer aus
+  Ziel und Schwelle (`zones.step_speed`; Rad: Tempo in der Ebene aus den Watt) und rechnet sie bei jedem Speichern neu. Garmin
+  und intervals.icu beenden den Schritt nach der Strecke, Zwift kennt nur Zeiten und nimmt die geschätzte.
 - **Kraft und Dehnen** bestehen aus Übungen; die Dauer ergibt sich aus dem Zirkel (`templates.circuit_seconds`). Aufwärmen und
   Ausklang ergänzt die App nirgends von selbst, auch nicht bei Workouts von einer KI. Bis Dezember 2026 kamen bei Kraft immer
   5 + 5 min dazu; kommende Einheiten mit diesem Rahmen bereinigt `db._migrate_circuits`.

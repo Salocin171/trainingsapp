@@ -183,7 +183,7 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
               + ", ".join(exercises.COMMON) + ".",
               f"- sport: {' | '.join(names)} | strength | mobility. Tage: mon…sun. \"description\" (kurz) optional.",
               "- steps (Kurzform): w=Einwärmen, i=Intervall, r=Erholung, s=Konstant, c=Ausfahren; Zahl = Minuten, "
-              "mit s = Sekunden (r20s); @von-bis in %; 4x(…) = Wiederholung.",
+              "mit s = Sekunden (r20s); Strecke statt Zeit mit km oder mtr (i1km, i400mtr); @von-bis in %; 4x(…) = Wiederholung.",
               "- Schritt mit eigenem Ziel: hr / pace / power hinter die % (w15@70-80hr = Einwärmen nach % LTHR), "
               "sonst gilt das \"target\" des Workouts.",
               "- Trittfrequenz nur wenn nötig: dahinter z. B. 90rpm oder 85-95rpm (i8@90-95 90rpm).",

@@ -19,7 +19,7 @@ const STEPS = [
   { since: "2026-12-26", page: "kalender", at: '[popovertarget="more-menu"]', title: "Krank? Die App macht mit Pause",
     text: "Melde dich hier unter „Krankheit“ krank. Deine Trainings werden pausiert und von den Geräten genommen. Bist du wieder gesund, steigst du locker ein und alles geht zurück an die Geräte." },
   { since: "2026-12-27", page: "kalender", at: '#btn-new, [data-click="btn-new"]', title: "Workouts baust du jetzt schneller",
-    text: "Sportart antippen, Vorlage wählen, Dauer einstellen, fertig. Oder du setzt es aus Bausteinen zusammen und gibst Watt, Puls oder Pace direkt ein. Aufwärmen und Ausklang gibt es nur, wenn du sie willst." },
+    text: "Sportart antippen, Vorlage wählen, Dauer einstellen, fertig. Oder du setzt es aus Bausteinen zusammen, nach Zeit oder Strecke, und gibst Watt, Puls oder Pace direkt ein. Aufwärmen und Ausklang gibt es nur, wenn du sie willst." },
 ];
 const PAD = 8, GAP = 16, EDGE = 12;  // Rand um die gezeigte Stelle, Abstand der Karte davon und vom Fensterrand
 

@@ -18,7 +18,7 @@ from . import (activity_files, analysis, availability, compliance, conflicts, db
 from .load import compute_series, daily_tss
 from .sync import TARGETS, available, supports
 from .sync import status as sync_status
-from .workouts import SPORTS, estimate_tss, lthr_for, summarize
+from .workouts import SPORTS, estimate_tss, flatten, lthr_for, summarize, with_distances
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +81,8 @@ def _sync_warnings(workout: dict, targets, settings: dict | None = None) -> dict
     if "zwift" in targets and settings.get("ftp") and changed >= (date.today() - timedelta(days=ZWIFT_FTP_NOTICE_DAYS)).isoformat():
         warnings.append(f"Neue FTP seit {date.fromisoformat(changed):%d.%m.}: in Zwift ebenfalls {settings['ftp']} W eintragen – "
                         "Zwift rechnet die Prozente der Datei mit seiner eigenen FTP.")
+    if "zwift" in targets and any(s.get("distance") for s in flatten(workout.get("steps", []))):
+        warnings.append("Zwift kennt in Workouts nur Zeiten: Schritte mit Strecke laufen dort so lange, wie die App schätzt.")
     if "intervals" in targets:
         seen = settings.get("intervals_seen") or {}
         differ = [f"{zones.THRESHOLD_LABELS[k]} {zones.fmt_threshold(k, v)} (App: {zones.fmt_threshold(k, settings[k])})"
@@ -96,7 +98,7 @@ def store_workout(data: dict, settings: dict | None = None, chosen: list[str] | 
     und das Ziel eingerichtet ist (sonst käme bei jedem Speichern ein Fehler, z. B. ohne intervals.icu-Schlüssel).
     chosen: im Editor angehakte Ziele, sie ersetzen den Auto-Sync; was dort abgewählt ist, verschwindet vom Gerät."""
     settings = settings or db.get_settings()
-    workout, errors = db.save_workout(data), {}
+    workout, errors = db.save_workout(with_distances(data, settings)), {}
     ready, wanted = connected(settings), set(settings["auto_sync"] if chosen is None else chosen)
     if chosen is not None:
         off = {k: v for k, v in (workout.get("sync") or {}).items() if k not in wanted}

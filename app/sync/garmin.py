@@ -167,7 +167,9 @@ def circuit_steps(workout: dict) -> list[dict] | None:
 
 
 def _end(s: dict) -> dict:
-    """Schrittende: Zeit, Wiederholungen (Kraft) oder – Wiederholungen ohne Zahl – Runden-Taste."""
+    """Schrittende: Zeit, Strecke (Meter), Wiederholungen (Kraft) oder – Wiederholungen ohne Zahl – Runden-Taste."""
+    if s.get("distance"):
+        return {"endCondition": {"conditionTypeId": 3, "conditionTypeKey": "distance"}, "endConditionValue": float(s["distance"])}
     if "reps" not in s:
         return {"endCondition": {"conditionTypeId": 2, "conditionTypeKey": "time"}, "endConditionValue": int(s["duration"])}
     if not s["reps"]:

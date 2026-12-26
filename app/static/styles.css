@@ -717,7 +717,7 @@ button.tips .ico { width: 17px; height: 17px; }
 
 /* --- Dialoge: Editor, Einstellungen, Aktivität … ---------------------------------------------------------------------- */
 /* Workout-Editor: Auswahl als Pillen, Ablauf als Bausteine mit der Farbe ihrer Zone */
-#editor { width: min(900px, 96vw); }
+#editor { width: min(940px, 96vw); }
 #editor h3 { margin: 0; font-size: 14px; }
 .chips { display: flex; flex-wrap: wrap; gap: 7px; }
 .chip { position: relative; display: inline-flex; flex-direction: row; align-items: center; gap: 6px; min-height: 36px; padding: 5px 13px; border: 1px solid var(--border); border-radius: 99px; background: var(--panel); color: var(--text); font-size: 13.5px; font-weight: 560; cursor: pointer; }
@@ -741,8 +741,8 @@ button.tips .ico { width: 17px; height: 17px; }
 
 #steps, .st-list { display: flex; flex-direction: column; gap: 6px; }
 #steps { margin: 12px 0 10px; }
-.st { display: grid; grid-template-columns: 134px 134px minmax(120px, 1fr) 126px 96px 58px auto; gap: 4px 7px; align-items: center; padding: 8px 8px 8px 12px; border-radius: 10px; background: var(--bg); box-shadow: inset 4px 0 0 var(--zone); }
-.st.flat { grid-template-columns: 136px 138px 1fr; }
+.st { display: grid; grid-template-columns: 134px 164px minmax(120px, 1fr) 126px 96px 58px auto; gap: 4px 7px; align-items: center; padding: 8px 8px 8px 12px; border-radius: 10px; background: var(--bg); box-shadow: inset 4px 0 0 var(--zone); }
+.st.flat { grid-template-columns: 136px 164px 1fr; }
 .st.flat .st-tools { justify-self: end; }
 .st select, .st input { width: 100%; min-width: 0; background: var(--panel); }
 .st-kind { font-weight: 620; }
@@ -752,6 +752,8 @@ button.tips .ico { width: 17px; height: 17px; }
 .st-dur button { padding: 6px 0; border: 0; border-radius: 0; background: none; font-size: 17px; line-height: 1.2; }
 .st-dur button:hover { background: var(--bg); }
 .st-dur input, .st-dur b { padding: 6px 0; border: 0; text-align: center; font-variant-numeric: tabular-nums; background: none; }
+.st-dur.by { grid-template-columns: 28px minmax(0, 1fr) 46px 28px; }
+.st-dur .st-by { padding: 6px 0 6px 2px; border: 0; background-color: transparent; color: var(--muted); font-size: 13px; }
 .st-range { display: flex; align-items: center; gap: 4px; }
 .st-range input { padding-inline: 4px; text-align: center; font-variant-numeric: tabular-nums; }
 .st .bad { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
@@ -1562,6 +1564,7 @@ body:has(> .login)::before { content: none; }
   .st .st-tools { grid-column: 5 / 7; justify-self: end; }
   .st > .st-dur, .st-range { grid-column: 1 / 4; }
   .st-dur { grid-template-columns: 28px minmax(0, 1fr) 28px; }
+  .st-dur.by { grid-template-columns: 26px minmax(0, 1fr) 42px 26px; }
   .st-head .st-dur { grid-template-columns: 30px 32px 30px; }
   .st-head .muted { display: none; }
   .st-goal { grid-column: 4 / 7; }
@@ -1581,6 +1584,11 @@ body:has(> .login)::before { content: none; }
   .dialog-foot { bottom: -16px; margin: 12px -16px -16px; padding-inline: 16px; }
   /* Blätter kommen auf dem Handy von unten */
   #small-sheet, #background-dialog { width: 100%; max-width: none; margin: auto 0 0; border-radius: 20px 20px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 360px) {
+  .st > .st-dur, .st-goal { grid-column: 1 / -1; }
+  .st-head { gap: 6px; }
+  .st-tools button { padding-inline: 6px; }
 }
 @media (max-width: 380px) { .fc .fc-toolbar-title { font-size: 19px; } }
 /* Bild zum Teilen auf schmalen Fenstern: das Bild füllt die Fläche, Werkzeuge liegen rechts darauf, Hintergründe darunter */

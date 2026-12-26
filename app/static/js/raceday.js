@@ -37,7 +37,7 @@ function fluidFromSweat(sweat, weight, hours) {
 }
 
 // Geschwindigkeit (m/s) auf flacher Strecke für eine Leistung – Luftwiderstand + Rollwiderstand, 97,6 % Antrieb
-function bikeSpeed(watts, cda, crr, mass) {
+export function bikeSpeed(watts, cda, crr, mass) {
   let lo = 1, hi = 25;
   for (let i = 0; i < 50; i++) {
     const v = (lo + hi) / 2;

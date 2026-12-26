@@ -1,7 +1,8 @@
 // Workout-Berechnungen und -Grafiken (gleiche Formeln wie app/workouts.py, für die Live-Vorschau).
 import { meta, state } from "./core.js";
-import { fmtMin, paceToSec, secToPace } from "./format.js";
+import { fmtMin, fmtNum, paceToSec, secToPace } from "./format.js";
 import { TARGET_SHORT, ZONE_COLORS } from "./labels.js";
+import { bikeSpeed } from "./raceday.js";
 
 // Stabi, Dehnen: TSS pauschal pro Stunde, keine Intensität und kein Profil
 export const isFlat = (sport) => sport in meta.flat_tss_per_hour;
@@ -83,6 +84,22 @@ export function targetScale(sport, target) {
     },
   };
 }
+
+// Erwartetes Tempo eines Schritts in m/s, um zwischen Strecke und Zeit zu rechnen – wie zones.step_speed
+const DEFAULT_SPEED = { ride: 7.8, run: 2.8, swim: 0.9, row: 3.7 };
+export function stepSpeed(s, sport, workoutTarget) {
+  const eff = state.settings.effective || state.settings, ride = sport === "ride", [key, meters] = PACE[sport] || RUN_PACE;
+  const base = ride ? eff.ftp : eff[key] && meters / eff[key], endu = meta.zone_model[sport].goals.endu;
+  if (!base) return DEFAULT_SPEED[sport];
+  const pct = (Number(s.low) + Number(s.high)) / 2;
+  const own = pct && convertPct(sport, pct, sportTarget(s, { sport, target: workoutTarget }), ride ? "power" : "pace");
+  const effort = base * (own || (s.kind === "interval" ? 100 : (endu.low + endu.high) / 2)) / 100;
+  return ride ? bikeSpeed(effort, 0.30, 0.004, (state.settings.weight || 70) + 9) : effort;
+}
+
+// „1000 m“, „10 km“ (Rad schon ab 1 km); Schwimmen immer in Metern
+export const inKm = (meters, sport) => sport !== "swim" && meters >= (sport === "ride" ? 1000 : 2000);
+export const fmtMeters = (meters, sport) => (inKm(meters, sport) ? `${fmtNum(Math.round(meters / 10) / 100)} km` : `${Math.round(meters)} m`);
 
 // Zielbereich eines Schritts in Watt / bpm / Pace, z. B. „210–230 W“ – wie zones.absolute_target: fehlt die Schwelle,
 // über das Zonenmodell nach Puls („≈“), fehlt auch die LTHR, nach Gefühl; Puls endet am Maximalpuls

@@ -530,6 +530,20 @@ def ride_speed(watts: float, weight: float) -> float:
     return lo
 
 
+# Zwischen Strecke und Zeit rechnen: ohne Ziel wie Grundlage (Intervall: Schwelle), ohne Schwelle ein ruhiges Tempo in m/s
+DEFAULT_SPEED = {"ride": 7.8, "run": 2.8, "swim": 0.9, "row": 3.7}
+
+
+def step_speed(sport: str, pct: float, target: str, s: dict, kind: str = "") -> float:
+    """Erwartetes Tempo eines geplanten Schritts in m/s (Rad: aus den Watt in der Ebene) – wie workout.js stepSpeed."""
+    base = signal_base(sport, resolve(s))
+    if not base:
+        return DEFAULT_SPEED[sport]
+    pct = convert(sport, pct, target, "power" if sport == "ride" else "pace") if pct else None
+    effort = base * (pct or (100 if kind == "interval" else sum(_goals()[sport]["endu"]) / 2)) / 100
+    return ride_speed(effort, s.get("weight") or DEFAULT_WEIGHT) if sport == "ride" else effort
+
+
 def race_seconds(race_type: str | None, s: dict) -> dict[str, float] | None:
     """Erwartete Dauer je Disziplin (s, ohne Wechsel) aus den eigenen Schwellen und dem Wettkampftempo (Mitte von
     race_range). None = Strecke oder eine Schwelle unbekannt."""

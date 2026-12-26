@@ -51,16 +51,22 @@ def _line(s: dict, workout: dict) -> str:
     return _target_line(s, workout) + (f" {lo}rpm" if lo == hi else f" {lo}-{hi}rpm") * bool(lo)
 
 
+def _length(s: dict) -> str:
+    """Dauer oder Strecke; „m“ heißt bei intervals.icu Minuten, Meter schreibt man „mtr“."""
+    meters = s.get("distance")
+    return fmt_duration(s["duration"]) if not meters else f"{meters // 1000}km" if meters % 1000 == 0 else f"{meters}mtr"
+
+
 def _target_line(s: dict, workout: dict) -> str:
     suffix = TARGET_SUFFIX.get(step_target(workout, s), "")
     low, high = round(s.get("low", 0)), round(s.get("high", s.get("low", 0)))
     if not low and not high:  # Pause, Stabi, Dehnen: nur Dauer
-        return f"- {fmt_duration(s['duration'])}"
+        return f"- {_length(s)}"
     if s["kind"] in ("warmup", "cooldown") and low != high:
         a, b = (low, high) if s["kind"] == "warmup" else (high, low)
-        return f"- {fmt_duration(s['duration'])} ramp {a}-{b}%{suffix}"
+        return f"- {_length(s)} ramp {a}-{b}%{suffix}"
     target = f"{low}%" if low == high else f"{low}-{high}%"
-    return f"- {fmt_duration(s['duration'])} {target}{suffix}"
+    return f"- {_length(s)} {target}{suffix}"
 
 
 def to_text(workout: dict) -> str:

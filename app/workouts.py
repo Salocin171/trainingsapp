@@ -15,6 +15,7 @@ Ein Schritt:
     {"kind": "warmup" | "interval" | "recovery" | "steady" | "cooldown",
      "duration": Sekunden, "low": %, "high": %,
      "target": "power" | "pace" | "hr",       # optional: weicht vom Ziel des Workouts ab (z. B. Einlaufen nach Puls)
+     "distance": Meter,                       # optional: endet nach dieser Strecke, "duration" ist dann geschätzt
      "cadence": [von, bis]}                   # optional: Trittfrequenz in rpm (Laufen: Schritte pro Minute)
 oder eine Wiederholung:
     {"kind": "repeat", "count": 5, "steps": [Schritt, ...]}
@@ -64,6 +65,32 @@ def flatten(steps: list[dict]) -> Iterator[dict]:
 
 def total_duration(steps: list[dict]) -> int:
     return sum(int(s.get("duration", 0)) for s in flatten(steps))
+
+
+def with_distances(workout: dict, settings: dict) -> dict:
+    """Dauer der Schritte mit Strecke aus Ziel und Schwellen schätzen (zones.step_speed)."""
+    sport = workout.get("sport")
+
+    def walk(steps: list[dict]) -> list[dict]:
+        out = []
+        for s in steps:
+            if s.get("kind") == "repeat":
+                s = {**s, "steps": walk(s.get("steps", []))}
+            elif s.get("distance"):
+                pct = (float(s.get("low", 0)) + float(s.get("high", s.get("low", 0)))) / 2
+                speed = zones.step_speed(sport, pct, step_target(workout, s), settings, s.get("kind", ""))
+                s = {**s, "duration": max(1, round(s["distance"] / speed))}
+            out.append(s)
+        return out
+    return {**workout, "steps": walk(workout.get("steps") or [])} if sport in zones.ZONE_MODEL else workout
+
+
+def amount(s: dict) -> str:
+    """Umfang eines Schritts als Text: „1000 m“, „10 km“, „8 min“, „30 s“."""
+    if meters := s.get("distance"):
+        return f"{meters / 1000:g} km".replace(".", ",") if meters >= 2000 else f"{meters} m"
+    minutes = s["duration"] / 60
+    return f"{minutes:g} min" if minutes >= 1 else f"{s['duration']} s"
 
 
 def estimate_tss(workout: dict) -> float:
@@ -175,8 +202,13 @@ def distance_from_name(name: str | None) -> float | None:
 
 
 def estimate_distance(workout: dict, settings: dict) -> float:
-    """Geplante Strecke in Metern (0 = unbekannt). Zuerst aus dem Namen, sonst aus den Schritten:
+    """Geplante Strecke in Metern (0 = unbekannt). Aus Schritten mit Strecke, sonst aus dem Namen, sonst aus der Dauer:
     Tempo = Schwelle / Intensität. Puls- und Wattziele werden dabei wie Tempo-Prozente behandelt (grobe Schätzung)."""
+    flat = list(flatten(workout.get("steps", [])))
+    if any(s.get("distance") for s in flat) and workout.get("sport") in zones.ZONE_MODEL:
+        pct = lambda s: (float(s.get("low", 0)) + float(s.get("high", s.get("low", 0)))) / 2  # noqa: E731
+        return round(sum(s.get("distance") or s.get("duration", 0) * zones.step_speed(workout["sport"], pct(s), step_target(workout, s), settings)
+                         for s in flat if s.get("distance") or pct(s)))  # 0 % = Pause am Beckenrand
     from_name = distance_from_name(workout.get("name"))
     if from_name:
         return from_name

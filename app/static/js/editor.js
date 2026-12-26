@@ -1,11 +1,11 @@
 // Workout-Editor: Sportart, Vorlage oder eigene Bausteine (editor-steps.js), bei Kraft und Dehnen Übungen (circuit.js),
 // dazu Tag, Name, Geräte und nach dem Training das Feedback. Name und Vorschau folgen dem Inhalt.
 import { $, api, dataChanged, meta, reportSync, state, toast, withBusy } from "./core.js";
-import { bindSteps, fmtStep, goalName, hasTargets, openSteps, retargetAll, switchSport } from "./editor-steps.js";
+import { bindSteps, fmtAmount, fmtStep, goalName, hasTargets, openSteps, retargetAll, switchSport, totalMeters } from "./editor-steps.js";
 import { escapeHtml, fmtMin, fmtNum, splitClock, todayIso } from "./format.js";
 import { icon } from "./icons.js";
 import { DEFAULT_TARGET, SPORT_LABEL, TARGET_SHORT, TARGETS_FOR } from "./labels.js";
-import { drawProfile, isFlat, targetScale, workoutStats } from "./workout.js";
+import { drawProfile, fmtMeters, isFlat, targetScale, workoutStats } from "./workout.js";
 import { bindCircuitEditor, circuitSeconds, finishCircuit, noteOnlyExercises, openCircuitEditor } from "./circuit.js";
 import { bindPlanning, deleteFromLibrary, libraryFor, libraryItem, loadLibrary, saveToLibrary } from "./planning.js";
 import { guardClose } from "./sheet.js";
@@ -151,16 +151,18 @@ function autoName() {
   const main = intervals?.steps[0] || current.steps.filter((s) => !["warmup", "cooldown"].includes(s.kind)).sort((a, b) => b.duration - a.duration)[0];
   if (!main || !hasTargets(current.sport) || template?.fixed) return template?.name || flat;
   const label = template?.name || (goalName(main) || (intervals ? "Intervalle" : flat));
-  return intervals ? `${label} ${intervals.count}×${fmtStep(main.duration)}` : `${label} ${fmtStep(workoutStats(current).duration)}`;
+  if (intervals) return `${label} ${intervals.count}×${fmtAmount(main)}`;
+  return `${label} ${main.distance ? fmtMeters(totalMeters(), current.sport) : fmtStep(workoutStats(current).duration)}`;
 }
 
 function update() {
   if (!named) form.elements.name.value = current.steps.length ? autoName() : "";
-  const st = workoutStats(current), flat = isFlat(current.sport), any = st.duration > 0;
+  const st = workoutStats(current), flat = isFlat(current.sport), any = st.duration > 0, meters = hasTargets(current.sport) ? totalMeters() : 0;
   $("#profile").style.display = any && hasTargets(current.sport) ? "" : "none";  // SVG kennt kein .hidden
   if (any && hasTargets(current.sport)) drawProfile($("#profile"), current.steps, current.sport, current.target);
-  $("#stats").innerHTML = any ? [[fmtMin(st.duration), "Dauer"], [st.tss, "TSS"], flat || !hasTargets(current.sport) ? null : [fmtNum(st.IF), "IF"]]
+  $("#stats").innerHTML = any ? [[fmtMin(st.duration), "Dauer"], meters ? [fmtMeters(meters, current.sport), "Strecke"] : null, [st.tss, "TSS"], flat || !hasTargets(current.sport) ? null : [fmtNum(st.IF), "IF"]]
     .filter(Boolean).map(([v, k]) => `<span><b>${v}</b> ${k}</span>`).join("") : `<span class="muted">Wähl oben eine Vorlage oder füg unten einen Baustein hinzu.</span>`;
+  $("#ed-zwift").hidden = !meters || !chosenDevices().includes("zwift");
   $("#ed-done").hidden = !current.id && form.date.value > todayIso();
 }
 
@@ -266,7 +268,7 @@ export function bindEditor() {
     update();
   };
   form.addEventListener("input", (e) => { if (e.target === form.elements.name) named = Boolean(e.target.value.trim()); });
-  form.date.onchange = update;
+  form.date.onchange = $("#sync-box").onchange = update;
   form.addEventListener("keydown", (e) => {  // Enter im Feld übernimmt den Wert und schließt nicht
     if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); e.target.blur(); }
   });
