@@ -36,6 +36,7 @@ class WorkoutIn(BaseModel):
     feel: int | None = None      # Befinden 1–5
     note: str = ""
     circuit: dict | None = None  # Zirkel-Timer: work/rest/round_rest (s), rounds, exercises
+    targets: list[str] | None = None  # nur für die Anfrage: Geräte, auf denen es stehen soll (None = Auto-Sync)
 
     @field_validator("steps")
     @classmethod

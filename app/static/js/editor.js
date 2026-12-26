@@ -1,267 +1,280 @@
-// Workout-Editor: Vorlage, Schritte, Vorschau, Speichern und an Geräte senden.
+// Workout-Editor: Sportart, Vorlage oder eigene Bausteine (editor-steps.js), bei Kraft und Dehnen Übungen (circuit.js),
+// dazu Tag, Name, Geräte und nach dem Training das Feedback. Name und Vorschau folgen dem Inhalt.
 import { $, api, dataChanged, meta, reportSync, state, toast, withBusy } from "./core.js";
-import { escapeHtml, fmtMin, fmtNum, todayIso } from "./format.js";
-import { DEFAULT_TARGET, KIND_LABEL, TARGET_SHORT, TARGETS_FOR, TIMER_SPORTS } from "./labels.js";
-import { absoluteRange, convertPct, drawProfile, stepTarget, workoutStats } from "./workout.js";
-import { bindCircuitEditor, finishCircuit, noteOnlyExercises, openCircuitEditor } from "./circuit.js";
+import { bindSteps, fmtStep, goalName, hasTargets, openSteps, retargetAll, switchSport } from "./editor-steps.js";
+import { escapeHtml, fmtMin, fmtNum, splitClock, todayIso } from "./format.js";
+import { icon } from "./icons.js";
+import { DEFAULT_TARGET, SPORT_LABEL, TARGET_SHORT, TARGETS_FOR } from "./labels.js";
+import { drawProfile, isFlat, targetScale, workoutStats } from "./workout.js";
+import { bindCircuitEditor, circuitSeconds, finishCircuit, noteOnlyExercises, openCircuitEditor } from "./circuit.js";
 import { bindPlanning, deleteFromLibrary, libraryFor, libraryItem, loadLibrary, saveToLibrary } from "./planning.js";
+import { guardClose } from "./sheet.js";
 
-const editor = $("#editor");
-const form = $("#editor-form");
-let current = null;  // das Workout im Editor (Schritte werden direkt darin geändert)
-let lastTarget = "";  // Ziel vor einem Wechsel in der Auswahl (zum Umrechnen der Prozente)
-const SHORT_FOR_HR = 120;  // s – kürzere Wiederholungen bekommen kein Pulsziel: der Puls kommt nicht hinterher
+const editor = $("#editor"), form = $("#editor-form");
+const START_MINUTES = { recovery: 40, long: 120, stabi: 30, mobility: 25 };  // Dauer beim ersten Klick, sonst 60 min
+let current = null;    // das Workout im Editor (Schritte und Zirkel werden direkt darin geändert)
+let template = null;   // geladene Vorlage {key, minutes}, solange nichts von Hand geändert ist
+let named = false;     // Name von Hand vergeben – sonst folgt er dem Inhalt
+let wish = "";         // bewusst gewähltes Ziel (Watt, Puls, Pace), gilt auch für die nächste Vorlage
+let text = "";         // Beschreibung aus der Vorlage: darf die nächste ersetzen
+let circuitTouched = false, before = "", guard;
 
-// Ziel des Workouts gewechselt (z. B. Watt → Puls): Prozente über das Zonenmodell umrechnen (Grundlage bleibt
-// Grundlage), Puls höchstens bis zum Maximalpuls. Kurze Wiederholungen und Schwimmen (keine Pulsspalte) behalten
-// ihr bisheriges Ziel als eigenes Ziel des Schritts.
-function retarget(from, to) {
-  if (!from || from === to) return;
-  const sport = form.sport.value, eff = state.settings.effective || state.settings;
-  const lthr = eff[meta.lthr_keys?.[sport] || "lthr_run"];
-  const cap = lthr && eff.max_hr ? (eff.max_hr / lthr) * 100 : Infinity;
-  const walk = (steps) => steps.forEach((s) => {
-    if (s.kind === "repeat") return walk(s.steps);
-    if (s.target) {  // eigenes Ziel bleibt
-      if (s.target === to) delete s.target;
-      return;
-    }
-    if (!(Number(s.low) || Number(s.high))) return;  // Pause, „so hart wie möglich“
-    const lo = convertPct(sport, Number(s.low), from, to), hi = convertPct(sport, Number(s.high), from, to);
-    if (lo == null || (to === "hr" && s.duration < SHORT_FOR_HR)) {
-      s.target = from;
-      return;
-    }
-    const r = (v) => Math.round(to === "hr" ? Math.min(v, cap) : v);
-    Object.assign(s, { low: r(lo), high: r(hi) });
-  });
-  walk(current.steps);
-}
+const exercises = () => (isFlat(current.sport) && current.circuit?.exercises?.length) || 0;
+const snapshot = () => JSON.stringify([readForm(), chosenDevices()]);
 
-export function openEditor(workout) {
+export async function openEditor(workout) {
   // Neues Workout: Sportart des Schwerpunkts (beim Triathlon Rad)
   const sport = { run: "run", ride: "ride", row: "row" }[state.settings.main_sport] || "ride";
-  current = {
-    sport, target: DEFAULT_TARGET[sport], name: "Neues Workout", description: "", steps: [], status: "planned",
-    ...structuredClone(workout),
-  };
-  const w = current;
-  $("#editor-title").textContent = w.id ? "Workout bearbeiten" : "Neues Workout";
+  const w = current = { sport, target: DEFAULT_TARGET[workout?.sport || sport] || "hr", name: "", description: "", steps: [], status: "planned",
+    ...structuredClone(workout) };
+  template = null;
+  [wish, text, named, circuitTouched] = ["", "", Boolean(w.name), !w.id];
+  const [clock, name] = splitClock(w.name);
+  form.elements.name.value = name;
+  form.time.value = clock;
   form.date.value = w.date;
-  form.sport.value = w.sport;
-  form.target.value = lastTarget = w.target;
-  form.name.value = w.name;
   form.description.value = w.description || "";
   form.done.checked = w.status === "done";
   form.actual_tss.value = w.actual_tss ?? "";
   form.rpe.value = w.rpe ?? "";
   form.feel.value = w.feel ?? "";
   form.note.value = w.note || "";
-  for (const cb of $("#sync-box").querySelectorAll("input")) {
-    cb.checked = Boolean(w.sync?.[cb.value])
-      || (!w.id && state.settings.auto_sync.includes(cb.value) && state.connected?.[cb.value] !== false);
-  }
-  const synced = Object.keys(w.sync || {});
-  $("#sync-state").textContent = synced.length ? `Übertragen: ${synced.join(", ")}` : "";
+  $("#ed-text").open = Boolean(w.description);
+  $("#ed-done").open = w.status === "done" || w.rpe != null;
   $("#btn-delete").hidden = !w.id;
-  $("#btn-circuit").hidden = !TIMER_SPORTS.includes(w.sport);
-  renderTemplateOptions(w.sport, w.template);
-  loadLibrary().then(() => editor.open && current === w && renderTemplateOptions(form.sport.value, $("#tpl-kind").value));
-  renderSteps();
-  openCircuitEditor(current);
+  const on = new Set([...Object.keys(w.sync || {}), ...(w.paused || [])]);
+  for (const cb of $("#sync-box").querySelectorAll("input")) cb.checked = on.has(cb.value) || (!w.id && state.settings.auto_sync.includes(cb.value));
+  renderSport();
   if (!editor.open) editor.showModal();
+  editor.scrollTop = 0;
+  await openCircuit();
+  loadLibrary().then(() => current === w && renderTemplates());
+  if (current === w) before = snapshot();
 }
 
-function renderTemplateOptions(sport, selected = null) {
-  const fitting = state.templates.filter((t) => t.sports.includes(sport));
-  const own = libraryFor(sport);
-  const options = (list) => list.map((t) => `<option value="${t.key}">${escapeHtml(t.name)}</option>`).join("");
-  $("#tpl-kind").innerHTML = (own.length ? '<optgroup label="Vorlagen">' : "") + options(fitting.length ? fitting : state.templates)
-    + (own.length ? `</optgroup><optgroup label="Meine Workouts">${options(own.map((x) => ({ key: `lib:${x.id}`,
-      name: x.duration ? `${x.name} · ${fmtMin(x.duration)}` : x.name })))}</optgroup>` : "");
-  if (selected && [...$("#tpl-kind").options].some((o) => o.value === selected)) $("#tpl-kind").value = selected;
-  showTemplateKind();
+// Alles, was an der Sportart hängt
+function renderSport() {
+  $("#ed-sports").innerHTML = Object.entries(SPORT_LABEL).map(([key, label]) => `<label class="chip sport-${key}">
+    <input type="radio" name="sport" value="${key}" ${key === current.sport ? "checked" : ""}>${icon(key)}<span>${label}</span></label>`).join("");
+  renderTemplates();
+  renderTargets();
+  renderDevices();
+  openSteps(current, stepsChanged, Boolean(exercises()));
+  update();
 }
 
-// Eigenes Workout gewählt: keine Minuten (es bringt seine Schritte mit), dafür „Entfernen“
-function showTemplateKind() {
-  const own = $("#tpl-kind").value.startsWith("lib:");
-  $("#tpl-min").hidden = own;
-  $("#tpl-min").nextSibling.textContent = own ? " " : " min ";
-  $("#btn-lib-delete").hidden = !own;
+const openCircuit = () => openCircuitEditor(current, () => { circuitTouched = true; template = null; fitCircuit(); renderTemplates(); update(); }).then(() => {
+  openSteps(current, stepsChanged, Boolean(exercises()));
+  update();
+});
+
+// Kraft und Dehnen mit Übungen: Die Dauer kommt aus dem Zirkel, davor und danach nur, was du hinzufügst
+function fitCircuit() {
+  if (exercises() && circuitTouched) {
+    const only = (kind) => current.steps.filter((s) => s.kind === kind);
+    current.steps = [...only("warmup"), { kind: "steady", duration: circuitSeconds(current.circuit), low: 0, high: 0 }, ...only("cooldown")];
+  }
+  openSteps(current, stepsChanged, Boolean(exercises()));
 }
 
-function loadLibraryWorkout(item) {
-  Object.assign(current, structuredClone({ steps: item.steps || [], template: item.template || "", target: item.target,
+function stepsChanged() {
+  if (template) { template = null; renderTemplates(); }
+  update();
+}
+
+// --- Vorlagen und eigene Workouts
+
+function renderTemplates() {
+  const sport = current.sport, fitting = state.templates.filter((t) => t.sports.includes(sport)), own = libraryFor(sport);
+  $("#ed-start").hidden = !fitting.length && !own.length;
+  const tests = fitting.filter((t) => t.key.startsWith("ftp_")), name = (t) => escapeHtml(t.name.replace(/^FTP-(Test )?/, ""));
+  $("#ed-templates").innerHTML = fitting.filter((t) => !tests.includes(t)).map((t) =>
+    `<button type="button" class="chip" data-template="${t.key}" aria-pressed="${t.key === template?.key}">${escapeHtml(t.name)}</button>`).join("")
+    + (tests.length ? `<select id="ed-tests" aria-label="FTP-Test"><option value="">FTP-Test …</option>${tests.map((t) =>
+      `<option value="${t.key}" ${t.key === template?.key ? "selected" : ""}>FTP-Test: ${name(t)}</option>`).join("")}</select>` : "")
+    + (own.length ? `<select id="ed-library" aria-label="Meine Workouts"><option value="">Meine Workouts …</option>${own.map((x) =>
+      `<option value="${x.id}">${escapeHtml(x.name)}${x.duration ? ` · ${fmtMin(x.duration)}` : ""}</option>`).join("")}</select>` : "");
+  const limits = template && state.templates.find((t) => t.key === template.key)?.limits[sport];
+  $("#ed-minutes").hidden = !limits || limits[0] === limits[1];
+  if (limits) $("#ed-minutes").querySelector("b").textContent = fmtStep(template.minutes * 60);
+}
+
+const replaces = () => !template && (current.steps.length || exercises()) && snapshot() !== before
+  && !confirm("Die Vorlage ersetzt deine bisherigen Schritte. Weiter?");
+
+async function loadTemplate(key, minutes) {
+  const w = current, limits = state.templates.find((t) => t.key === key).limits[w.sport];
+  minutes = Math.max(limits[0], Math.min(limits[1], minutes || START_MINUTES[key] || 60));
+  const t = await api(`/api/templates/${key}?sport=${w.sport}&minutes=${minutes}`);
+  if (w !== current) return;
+  Object.assign(w, { steps: t.steps, template: t.template, target: t.target, circuit: t.circuit });
+  template = { key, minutes, name: t.name, fixed: limits[0] === limits[1] };
+  fill(t.description);
+}
+
+function loadOwn(item) {
+  Object.assign(current, structuredClone({ steps: item.steps || [], template: item.template || "", target: item.target || current.target,
                                            circuit: item.circuit || null }));
-  if (!form.name.value || form.name.value === "Neues Workout") form.name.value = item.name;
-  if (!form.description.value) form.description.value = item.description || "";
-  form.target.value = lastTarget = item.target || form.target.value;
+  if (!named) { form.elements.name.value = splitClock(item.name)[1]; named = true; }
+  template = null;
+  fill(item.description || "");
 }
 
-// Formular → Workout (für Speichern und den Zirkel-Timer)
-export function readForm() {
-  Object.assign(current, {
-    date: form.date.value, sport: form.sport.value, target: form.target.value,
-    name: form.name.value, description: form.description.value,
-    status: form.done.checked ? "done" : "planned",
-    actual_tss: form.actual_tss.value === "" ? null : Number(form.actual_tss.value),
-    rpe: form.rpe.value === "" ? null : Number(form.rpe.value),
-    feel: form.feel.value === "" ? null : Number(form.feel.value),
-    note: form.note.value.trim(),
+function fill(description) {
+  circuitTouched = false;  // die Schritte passen schon zum Zirkel
+  if (!form.description.value.trim() || form.description.value === text) form.description.value = text = description;
+  openSteps(current, stepsChanged);
+  if (wish && wish !== current.target && TARGETS_FOR[current.sport]?.includes(wish)) retargetAll(wish);
+  renderTemplates();
+  renderTargets();
+  update();
+  openCircuit();
+}
+
+// --- Ziel, Name, Vorschau
+
+function renderTargets() {
+  const choices = TARGETS_FOR[current.sport] || [];
+  $("#ed-target").hidden = !choices.length;
+  $("#ed-target .segmented").innerHTML = choices.map((t) =>
+    `<label><input type="radio" name="target" value="${t}" ${t === current.target ? "checked" : ""}><span>${TARGET_SHORT[t]}</span></label>`).join("");
+  const scale = targetScale(current.sport, current.target), hint = $("#ed-threshold");
+  hint.hidden = !choices.length || Boolean(scale && !scale.estimated);
+  hint.textContent = scale ? "Diese Werte beruhen auf einer geschätzten Schwelle. Genauer werden sie mit einem Testergebnis unter „Zonen“."
+    : "Deine Schwelle dafür fehlt, deshalb stehen hier Prozent. Mit einem Testergebnis unter „Zonen“ zeigt die App echte Werte.";
+}
+
+// „Schwelle 4×8 min“, „Grundlage 1:00 h“ – bis jemand selbst einen Namen schreibt
+function autoName() {
+  const flat = SPORT_LABEL[current.sport];
+  const intervals = current.steps.find((s) => s.kind === "repeat");
+  const main = intervals?.steps[0] || current.steps.filter((s) => !["warmup", "cooldown"].includes(s.kind)).sort((a, b) => b.duration - a.duration)[0];
+  if (!main || !hasTargets(current.sport) || template?.fixed) return template?.name || flat;
+  const label = template?.name || (goalName(main) || (intervals ? "Intervalle" : flat));
+  return intervals ? `${label} ${intervals.count}×${fmtStep(main.duration)}` : `${label} ${fmtStep(workoutStats(current).duration)}`;
+}
+
+function update() {
+  if (!named) form.elements.name.value = current.steps.length ? autoName() : "";
+  const st = workoutStats(current), flat = isFlat(current.sport), any = st.duration > 0;
+  $("#profile").style.display = any && hasTargets(current.sport) ? "" : "none";  // SVG kennt kein .hidden
+  if (any && hasTargets(current.sport)) drawProfile($("#profile"), current.steps, current.sport, current.target);
+  $("#stats").innerHTML = any ? [[fmtMin(st.duration), "Dauer"], [st.tss, "TSS"], flat || !hasTargets(current.sport) ? null : [fmtNum(st.IF), "IF"]]
+    .filter(Boolean).map(([v, k]) => `<span><b>${v}</b> ${k}</span>`).join("") : `<span class="muted">Wähl oben eine Vorlage oder füg unten einen Baustein hinzu.</span>`;
+  $("#ed-done").hidden = !current.id && form.date.value > todayIso();
+}
+
+// --- Geräte
+
+function renderDevices() {
+  const w = current, shown = [...$("#sync-box").querySelectorAll("label")].filter((label) => {
+    const key = label.querySelector("input").value, on = w.sync?.[key] || w.paused?.includes(key);
+    label.hidden = !on && !state.connected?.[key] || (key === "zwift" && w.sport !== "ride");
+    label.title = w.sync?.[key] ? "Steht schon dort. Haken weg: beim Speichern dort löschen." : "";
+    return !label.hidden;
   });
-  finishCircuit(current);
-  return current;
+  $("#sync-box").hidden = !shown.length;
+  $("#ed-ill").hidden = !state.illness?.current;
 }
 
-function stepRow(s, list, index) {
-  const row = document.createElement("div");
-  row.className = "step";
-  row.innerHTML = `
-    <select>${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}" ${k === s.kind ? "selected" : ""}>${l}</option>`).join("")}</select>
-    <label class="inline"><input type="number" min="0.25" step="0.25" value="${s.duration / 60}"><span class="unit">min</span></label>
-    <label class="inline"><input type="number" min="0" max="200" value="${s.low}"><span class="unit">%</span></label>
-    <label class="inline"><input type="number" min="0" max="200" value="${s.high}"><span class="unit">%</span></label>
-    <select class="step-target" title="Woran sich dieser Schritt orientiert – unabhängig von den anderen Schritten"></select>
-    <input class="step-cadence" placeholder="rpm" value="${s.cadence ? [...new Set(s.cadence)].join("-") : ""}"
-      title="Trittfrequenz (optional), z. B. 90 oder 85-95">
-    <span class="abs" title="Zielbereich aus deinen Schwellenwerten"></span>
-    <button type="button" class="ghost" title="Entfernen">✕</button>`;
-  const [kind, dur, low, high, target, cadence] = row.querySelectorAll("select, input");
-  const abs = row.querySelector(".abs");
-  const showAbs = () => (abs.textContent = absoluteRange(s, form.sport.value, form.target.value));
-  // Ziel je Schritt: z. B. Einlaufen nach Puls, Intervalle nach Pace – leer heißt „wie das Workout“
-  const sportChoices = TARGETS_FOR[form.sport.value] || [];
-  const choices = sportChoices.length ? [...new Set([form.target.value, ...sportChoices])] : [];
-  if (s.target && !choices.includes(s.target)) delete s.target;  // z. B. nach Wechsel Laufen → Rad
-  target.style.visibility = cadence.style.visibility = choices.length ? "" : "hidden";  // Platz in der Zeile behalten
-  target.innerHTML = choices.map((k) => `<option value="${k}">${TARGET_SHORT[k]}</option>`).join("");
-  target.value = stepTarget(s, form.target.value);
-  const update = () => {
-    Object.assign(s, { kind: kind.value, duration: Math.round(Number(dur.value) * 60), low: Number(low.value), high: Number(high.value) });
-    if (choices.length && target.value !== form.target.value) s.target = target.value;
-    else delete s.target;
-    // Trittfrequenz als Text ("90", "85-95"); der Server prüft und speichert sie als [von, bis]
-    if (cadence.value.trim() && choices.length) s.cadence = cadence.value.trim();
-    else delete s.cadence;
-    showAbs();
-    updatePreview();
-  };
-  showAbs();
-  [kind, dur, low, high, target, cadence].forEach((el) => el.addEventListener("input", update));
-  row.querySelector("button").onclick = () => { list.splice(index, 1); renderSteps(); };
-  return row;
-}
-
-function renderSteps() {
-  const box = $("#steps");
-  box.innerHTML = "";
-  const steps = current.steps;
-  steps.forEach((s, i) => {
-    if (s.kind !== "repeat") return box.append(stepRow(s, steps, i));
-    const block = document.createElement("div");
-    block.className = "repeat";
-    block.innerHTML = `<div class="head">Wiederholung <input type="number" min="1" step="1" value="${s.count}"> ×
-      <button type="button" class="small">+ Schritt</button><button type="button" class="ghost" title="Entfernen">✕</button></div>`;
-    const [count] = block.querySelectorAll("input");
-    count.oninput = () => { s.count = Math.max(1, Math.round(Number(count.value)) || 1); updatePreview(); };
-    const [add, remove] = block.querySelectorAll("button");
-    add.onclick = () => { s.steps.push({ kind: "interval", duration: 300, low: 95, high: 100 }); renderSteps(); };
-    remove.onclick = () => { steps.splice(i, 1); renderSteps(); };
-    s.steps.forEach((c, j) => block.append(stepRow(c, s.steps, j)));
-    box.append(block);
-  });
-  updatePreview();
-}
-
-function updatePreview() {
-  drawProfile($("#profile"), current.steps, form.sport.value, form.target.value);
-  const st = workoutStats(current);
-  $("#stats").textContent = `Dauer ${fmtMin(st.duration)}, geschätzt ${st.tss} TSS, IF ${fmtNum(st.IF)}`;
-}
+const chosenDevices = () => [...$("#sync-box").querySelectorAll("label:not([hidden]) input:checked")].map((cb) => cb.value);
 
 // Kraft-Zirkel mit Übungen, die Garmin nicht kennt: vor dem Senden an Garmin fragen
 function confirmGarminNotes() {
-  const garmin = $("#sync-box").querySelector('input[value="garmin"]');
-  const notes = garmin?.checked ? noteOnlyExercises(current) : [];
+  const notes = chosenDevices().includes("garmin") ? noteOnlyExercises(current) : [];
   return !notes.length || confirm(`Garmin kennt ${notes.length === 1 ? "diese Übung" : "diese Übungen"} nicht: `
     + `${notes.join(", ")}.\n\nAuf der Uhr ${notes.length === 1 ? "steht sie" : "stehen sie"} nur als Notiz. Trotzdem speichern?\n`
     + "(Abbrechen und im Zirkel „Garmin-Übung wählen“, damit die Uhr sie kennt.)");
 }
 
-async function saveCurrent(syncTargets = null) {
+// --- Lesen und Speichern
+
+// Formular → Workout (für Speichern und den Zirkel-Timer)
+export function readForm() {
+  const number = (v) => (v === "" ? null : Number(v));
+  const name = form.elements.name.value.trim() || (current.steps.length ? autoName() : SPORT_LABEL[current.sport]);
+  Object.assign(current, {
+    date: form.date.value, name: form.time.value ? `${form.time.value} · ${name}` : name, description: form.description.value,
+    status: form.done.checked ? "done" : "planned",
+    actual_tss: number(form.actual_tss.value), rpe: number(form.rpe.value), feel: number(form.feel.value), note: form.note.value.trim(),
+  });
+  if (hasTargets(current.sport)) delete current.circuit;
+  finishCircuit(current);
+  return current;
+}
+
+async function save() {
+  const wrong = form.querySelector("#steps .bad");
+  if (wrong) { wrong.focus(); return toast("Dieses Feld ist noch nicht richtig ausgefüllt."); }
+  if (!form.date.value) { form.date.focus(); return toast("Wähl noch einen Tag."); }
   if (!confirmGarminNotes()) return;
-  let res = await api("/api/workouts", { method: "POST", body: readForm() });
-  // Beim Speichern wurden bereits übertragene Ziele aktualisiert – nur neue noch senden.
-  const missing = (syncTargets || []).filter((t) => !res.workout.sync?.[t]);
-  if (missing.length) {
-    const sent = await api(`/api/workouts/${res.workout.id}/sync`, { method: "POST", body: { targets: missing } });
-    res = { workout: sent.workout, errors: { ...res.errors, ...sent.errors } };
-  }
-  editor.close();
+  const res = await api("/api/workouts", { method: "POST", body: { ...readForm(), targets: chosenDevices() } });
+  guard.close();
   reportSync(res);
 }
 
 export function bindEditor() {
   bindCircuitEditor();
   bindPlanning();
+  bindSteps();
+  guard = guardClose(editor, { changes: () => (current && snapshot() !== before ? ["dieses Workout"] : []), save: () => save().catch((e) => toast(e.message, 8000)) });
   $("#btn-new").onclick = () => openEditor({ date: todayIso() });
-  $("#tpl-kind").onchange = showTemplateKind;
-  $("#btn-lib-save").onclick = withBusy($("#btn-lib-save"), async () => {
-    await saveToLibrary({ ...readForm(), id: undefined });
-    renderTemplateOptions(form.sport.value, $("#tpl-kind").value);
-  });
-  $("#btn-lib-delete").onclick = withBusy($("#btn-lib-delete"), async () => {
-    const item = libraryItem($("#tpl-kind").value.slice(4));
-    if (!item || !confirm(`„${item.name}“ aus der Bibliothek entfernen? Geplante Workouts bleiben.`)) return;
-    await deleteFromLibrary(item.id);
-    renderTemplateOptions(form.sport.value);
-    toast("Aus der Bibliothek entfernt");
-  });
-  $("#btn-template").onclick = async () => {
-    const own = libraryItem($("#tpl-kind").value.startsWith("lib:") && $("#tpl-kind").value.slice(4));
-    if (own) {
-      loadLibraryWorkout(own);
-      renderSteps();
-      current.sport = form.sport.value;
-      openCircuitEditor(current);
+  const step = (dir) => {
+    const at = template.minutes, by = at < 60 || (at === 60 && dir < 0) ? 5 : at < 180 || (at === 180 && dir < 0) ? 10 : 30;
+    return loadTemplate(template.key, at + dir * by);
+  };
+  $("#ed-start").onclick = (e) => {
+    const chip = e.target.closest("[data-template]"), minutes = e.target.closest("[data-min]");
+    if (chip && !replaces()) loadTemplate(chip.dataset.template).catch((err) => toast(err.message, 6000));
+    if (minutes) step(Number(minutes.dataset.min)).catch((err) => toast(err.message, 6000));
+  };
+  $("#ed-start").onchange = (e) => {
+    if (e.target.id === "ed-tests") {
+      if (e.target.value && !replaces()) loadTemplate(e.target.value).catch((err) => toast(err.message, 6000));
+      else renderTemplates();
       return;
     }
-    const t = await api(`/api/templates/${$("#tpl-kind").value}?sport=${form.sport.value}&minutes=${$("#tpl-min").value}`);
-    Object.assign(current, { steps: t.steps, template: t.template, target: t.target, circuit: t.circuit });
-    current.sport = form.sport.value;
-    openCircuitEditor(current);
-    if (!form.name.value || form.name.value === "Neues Workout") form.name.value = t.name;
-    if (!form.description.value) form.description.value = t.description;
-    form.target.value = lastTarget = t.target;
-    renderSteps();
+    const item = e.target.id === "ed-library" && libraryItem(e.target.value);
+    if (item && !replaces()) { loadOwn(item); $("#ed-library").value = item.id; $("#btn-lib-delete").hidden = false; } else $("#btn-lib-delete").hidden = true;
   };
-  // neue Schritte mit den Zielen der Sportart (Grundlage, VO2max-Intervall, Pause) statt der Rad-Werte für alle
-  const goal = (key) => meta.zone_model[form.sport.value]?.goals[key] || meta.zone_model.ride.goals[key];
-  const pct = (key) => ({ low: goal(key).low, high: goal(key).high });
-  $("#btn-add-step").onclick = () => { current.steps.push({ kind: "steady", duration: 600, ...pct("endu") }); renderSteps(); };
-  $("#btn-add-repeat").onclick = () => {
-    current.steps.push({ kind: "repeat", count: 4, steps: [
-      { kind: "interval", duration: 240, ...pct("vo2") }, { kind: "recovery", duration: 240, ...pct("off") },
-    ] });
-    renderSteps();
+  $("#btn-lib-save").onclick = withBusy($("#btn-lib-save"), async () => {
+    await saveToLibrary({ ...readForm(), id: undefined });
+    renderTemplates();
+  });
+  $("#btn-lib-delete").onclick = withBusy($("#btn-lib-delete"), async () => {
+    const item = libraryItem($("#ed-library")?.value);
+    if (!item || !confirm(`„${item.name}“ aus „Meine Workouts“ löschen? Geplante Workouts bleiben.`)) return;
+    await deleteFromLibrary(item.id);
+    $("#btn-lib-delete").hidden = true;
+    renderTemplates();
+    toast("Aus „Meine Workouts“ gelöscht");
+  });
+  $("#ed-sports").onchange = async (e) => {
+    const sport = e.target.value, keep = template;
+    switchSport(current, sport, DEFAULT_TARGET[sport] || "hr");
+    wish = "";
+    if (keep && state.templates.find((t) => t.key === keep.key).sports.includes(sport)) await loadTemplate(keep.key, keep.minutes);
+    else if (keep) Object.assign(current, { steps: [], template: "", circuit: null });
+    template = keep && current.steps.length ? template : null;
+    renderSport();
+    openCircuit();
   };
-  form.sport.onchange = () => {
-    form.target.value = lastTarget = DEFAULT_TARGET[form.sport.value] || "hr";
-    $("#btn-circuit").hidden = !TIMER_SPORTS.includes(form.sport.value);
-    renderTemplateOptions(form.sport.value);
-    renderSteps();
-    current.sport = form.sport.value;
-    openCircuitEditor(current);
+  $("#ed-target").onchange = (e) => {
+    wish = e.target.value;
+    retargetAll(wish);
+    renderTargets();
+    update();
   };
-  form.target.onchange = () => { retarget(lastTarget, form.target.value); lastTarget = form.target.value; renderSteps(); };
-  $("#btn-save").onclick = withBusy($("#btn-save"), () => saveCurrent());
-  $("#btn-send").onclick = withBusy($("#btn-send"), () =>
-    saveCurrent([...$("#sync-box").querySelectorAll("input:checked")].map((cb) => cb.value)));
+  form.addEventListener("input", (e) => { if (e.target === form.elements.name) named = Boolean(e.target.value.trim()); });
+  form.date.onchange = update;
+  form.addEventListener("keydown", (e) => {  // Enter im Feld übernimmt den Wert und schließt nicht
+    if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); e.target.blur(); }
+  });
+  $("#btn-save").onclick = withBusy($("#btn-save"), save);
   $("#btn-delete").onclick = withBusy($("#btn-delete"), async () => {
     if (!confirm("Workout löschen? Es wird auch auf den Geräten entfernt.")) return;
     await api(`/api/workouts/${current.id}`, { method: "DELETE" });
-    editor.close();
+    guard.close();
     toast("Gelöscht");
     dataChanged();
   });

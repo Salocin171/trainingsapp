@@ -28,7 +28,7 @@ def test_circuit_settings(tmp_path):
     from app.main import app
 
     stabi = templates.build("stabi", "strength", 34)
-    assert stabi["circuit"]["rounds"] == 2 and stabi["circuit"]["exercises"][0] == {"name": "Plank", "garmin": "PLANK/PLANK"}
+    assert stabi["circuit"]["rounds"] == 3 and stabi["circuit"]["exercises"][0] == {"name": "Plank", "garmin": "PLANK/PLANK"}
     assert all(e["name"] in stabi["description"] and e["garmin"] for e in stabi["circuit"]["exercises"])
 
     raw = {"sport": "strength", "template": "stabi", "minutes": 30,
@@ -41,6 +41,15 @@ def test_circuit_settings(tmp_path):
     for bad, message in [({"rounds": 61}, "rounds: 61"), ({"exercises": [{"name": "X", "reps": 500}]}, "reps: 500")]:
         with pytest.raises(plan_import.PlanError, match=message):
             plan_import.build_workout({**raw, "circuit": bad}, date(2026, 10, 29))
+
+    # Dauer = Zirkel, ohne automatisches Aufwärmen und Abkühlen
+    assert stabi["steps"] == [step("steady", 30, 0)]  # 3 × 8:40 min + 2 × 2 min Rundenpause
+    own = {"sport": "strength", "circuit": {"work": 60, "rest": 30, "rounds": 2, "round_rest": 90, "exercises": [
+        "Aufwärmen: Katze-Kuh", {"name": "Split Squat", "reps": 8}, {"name": "Wandsitz", "seconds": 30}]}}  # 210 s + 90 s + 210 s
+    build = lambda **extra: plan_import.build_workout({**own, **extra}, date(2026, 10, 29))["steps"]  # noqa: E731
+    assert build() == build(template="stabi", minutes=40) == [step("steady", 8.5, 0)]
+    assert build(steps="w5, c3") == [step("warmup", 5, 0), step("steady", 8.5, 0), step("cooldown", 3, 0)]
+    assert build(steps="w10, s70, c10")[1] == step("steady", 70, 0)  # eigene Dauer gilt
 
     db.set_db_path(tmp_path / "circuit.db")
     client = TestClient(app)

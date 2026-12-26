@@ -159,6 +159,21 @@ def _migrate_thresholds(conn, new: bool) -> None:
         conn.execute("REPLACE INTO settings(key, value) VALUES (?, ?)", (key, json.dumps(value)))
 
 
+def _migrate_circuits(conn) -> None:
+    """Bis Dezember 2026 setzte die Vorlage „Stabi / Kraft“ um jeden Zirkel 5 min Aufwärmen und 5 min Abkühlen, auch wenn er
+    beides schon enthielt, und die Dauer passte nicht. Kommende Einheiten mit genau diesem Rahmen bekommen die Dauer ihres
+    Zirkels. Die Vorlage baut diese Form nicht mehr, deshalb greift das kein zweites Mal."""
+    from .templates import circuit_block
+
+    for r in conn.execute("SELECT id, data FROM workouts WHERE date >= ? AND data LIKE '%\"stabi\"%'", (date.today().isoformat(),)).fetchall():
+        w = json.loads(r["data"])
+        shape = [(s["kind"], s.get("duration"), [x.get("duration") for x in s.get("steps", [])]) for s in w.get("steps", [])]
+        old = [("warmup", 300, []), ("repeat", None, [600, 120]), ("cooldown", 300, [])]
+        if w.get("template") == "stabi" and w.get("status") != "done" and shape == old and (w.get("circuit") or {}).get("exercises"):
+            w["steps"] = circuit_block(w["circuit"])
+            conn.execute("UPDATE workouts SET data = ? WHERE id = ?", (json.dumps(w), r["id"]))
+
+
 def _migrate_settings(stored: dict) -> dict:
     """Ältere Einstellungen ins aktuelle Format bringen."""
     if "lthr" in stored:  # früher ein Wert für alle Sportarten
@@ -265,6 +280,7 @@ def init_db() -> None:
         conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES ('heat_training', ?)", ("false" if new else "true",))
         if not conn.execute("SELECT 1 FROM settings WHERE key = 'threshold_meta'").fetchone():
             _migrate_thresholds(conn, new)
+        _migrate_circuits(conn)
     _initialized.add(path)
 
 

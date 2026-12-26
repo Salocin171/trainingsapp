@@ -6,7 +6,7 @@ import { escapeHtml, fmtTime } from "./format.js";
 import { bindExercisePicker, categoryName, exerciseByKey, garminFor, loadCatalog, pickExercise } from "./exercises.js";
 
 const CIRCUIT_FIELDS = { work: "Belastung", rest: "Pause", rounds: "Runden", round_rest: "Rundenpause" };
-const DEFAULTS = { work: 40, rest: 20, rounds: 3, round_rest: 60 };
+const DEFAULTS = { strength: { work: 40, rest: 20, rounds: 3, round_rest: 60 }, mobility: { work: 60, rest: 10, rounds: 1, round_rest: 0 } };
 let workout = null;   // das Workout im Editor (circuit wird direkt darin geändert)
 let onChange = () => {};
 
@@ -14,10 +14,10 @@ const box = () => $("#circuit-box");
 const exerciseOf = (e) => (typeof e === "string" ? { name: e } : e);
 const clamp = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
 // Garmin-Hinweise nur für Leute mit Garmin – für alle anderen ist der Katalog einfach eine Übungsliste
-const usesGarmin = () => Boolean(state.connected?.garmin || state.settings?.watch_platform === "garmin");
+const usesGarmin = () => workout?.sport === "strength" && Boolean(state.connected?.garmin || state.settings?.watch_platform === "garmin");
 
 function circuit() {
-  workout.circuit ||= { ...DEFAULTS, exercises: [] };
+  workout.circuit ||= { ...DEFAULTS[workout.sport], exercises: [] };
   workout.circuit.exercises = (workout.circuit.exercises || []).map(exerciseOf);
   return workout.circuit;
 }
@@ -33,7 +33,7 @@ async function defaultCircuit(w) {
 export async function openCircuitEditor(w, changed = () => {}) {
   workout = w;
   onChange = changed;
-  box().hidden = w.sport !== "strength";
+  box().hidden = !(w.sport in DEFAULTS);
   if (box().hidden) return;
   await Promise.all([loadCatalog(), defaultCircuit(w)]);
   if (workout === w) render();
@@ -93,12 +93,16 @@ function exerciseRow(ex, i, c) {
   </li>`;
 }
 
+// Dauer mit allen Pausen, ohne die nach der letzten Runde (wie templates.circuit_seconds)
+export function circuitSeconds(c) {
+  const perRound = c.exercises.reduce((sum, e) => sum + (e.seconds || c.work) + c.rest, 0) - c.rest;
+  return c.rounds * perRound + (c.rounds - 1) * (c.round_rest || c.rest);
+}
+
 function summary(c) {
   const n = c.exercises.length;
-  if (!n) return "Noch keine Übungen. Eine Runde = jede Übung einmal.";
-  const rounds = c.rounds;
-  const perRound = c.exercises.reduce((sum, e) => sum + (e.seconds || c.work) + c.rest, 0) - c.rest;
-  const total = rounds * perRound + (rounds - 1) * (c.round_rest || c.rest);
+  if (!n) return "Noch keine Übungen. Ohne Übungen zählt nur die Dauer unten.";
+  const rounds = c.rounds, total = circuitSeconds(c);
   const reps = c.exercises.some((e) => "reps" in e);
   const notes = usesGarmin() ? noteOnlyExercises(workout).length : 0;
   return `${rounds} ${rounds === 1 ? "Runde" : "Runden"} × ${n} ${n === 1 ? "Übung" : "Übungen"} · ${reps ? "ca. " : ""}${fmtTime(total)} min`
@@ -108,9 +112,12 @@ function summary(c) {
 function render() {
   const c = circuit();
   const limits = meta.circuit_limits;
+  box().style.setProperty("--sport", `var(--${workout.sport})`);
+  box().querySelector(".cx-settings").hidden = !c.exercises.length;
   box().querySelector(".cx-settings").innerHTML = Object.entries(CIRCUIT_FIELDS).map(([key, label]) => `
     <label>${label}${key === "rounds" ? "" : " (s)"}<input type="number" name="cx-${key}" data-key="${key}"
       min="${limits[key]?.[0] ?? 0}" max="${limits[key]?.[1] ?? 900}" step="${key === "rounds" ? 1 : 5}" value="${c[key]}"></label>`).join("");
+  $("#btn-circuit").hidden = !c.exercises.length;
   $("#cx-list").innerHTML = c.exercises.map((ex, i) => exerciseRow(ex, i, c)).join("");
   renderSummary();
 }

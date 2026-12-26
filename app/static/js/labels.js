@@ -19,9 +19,10 @@ export const PLATFORMS = {
   other: { label: "Andere Uhr oder App", via: "Datei hochladen" },
   none: { label: "Keine Uhr", via: "von Hand eintragen" },
 };
-export const KIND_LABEL = {
-  warmup: "Einwärmen", interval: "Intervall", recovery: "Erholung", steady: "Konstant", cooldown: "Ausfahren",
-};
+// Schritte eines Workouts, Anfang und Ende heißen je Sportart anders
+const KIND_LABEL = { steady: "Gleichmäßig", interval: "Belastung", recovery: "Pause" };
+const FRAME_LABEL = { ride: ["Einfahren", "Ausfahren"], run: ["Einlaufen", "Auslaufen"], swim: ["Einschwimmen", "Ausschwimmen"], row: ["Einrudern", "Ausrudern"] };
+export const kindLabel = (kind, sport) => KIND_LABEL[kind] || (FRAME_LABEL[sport] || ["Aufwärmen", "Ausklang"])[kind === "warmup" ? 0 : 1];
 export const SUGGESTION_LABEL = { rest: "Ruhetag", race: "Wettkampf" };
 export const WEEKDAYS = [["mon", "Mo"], ["tue", "Di"], ["wed", "Mi"], ["thu", "Do"], ["fri", "Fr"], ["sat", "Sa"], ["sun", "So"]];
 export const SLOT_TYPES = { recovery: "Regeneration", easy: "Locker", hard: "Hart", long: "Lang" };

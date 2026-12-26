@@ -20,7 +20,9 @@ def save_workout(body: WorkoutIn):
     existing = db.get_workout(body.id) if body.id else {}
     if body.id and not existing:
         raise HTTPException(404, "Workout nicht gefunden")
-    return services.store_workout({**(existing or {}), **body.model_dump()})
+    if unknown := set(body.targets or []) - TARGETS.keys():
+        raise HTTPException(400, f"Unbekannte Ziele: {unknown}")
+    return services.store_workout({**(existing or {}), **body.model_dump(exclude={"targets"})}, chosen=body.targets)
 
 
 @router.get("/workouts/{workout_id}")
@@ -137,7 +139,8 @@ def activity_route(activity_id: str):
 
 @router.get("/templates")
 def list_templates():
-    return [{"key": k, "name": t.name, "min": t.min, "max": t.max, "hard": t.hard, "sports": t.sports}
+    return [{"key": k, "name": t.name, "min": t.min, "max": t.max, "hard": t.hard, "sports": t.sports,
+             "limits": {s: templates.limits(k, s) for s in t.sports}}
             for k, t in templates.TEMPLATES.items()]
 
 

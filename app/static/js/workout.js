@@ -1,6 +1,6 @@
 // Workout-Berechnungen und -Grafiken (gleiche Formeln wie app/workouts.py, für die Live-Vorschau).
 import { meta, state } from "./core.js";
-import { fmtMin, secToPace } from "./format.js";
+import { fmtMin, paceToSec, secToPace } from "./format.js";
 import { TARGET_SHORT, ZONE_COLORS } from "./labels.js";
 
 // Stabi, Dehnen: TSS pauschal pro Stunde, keine Intensität und kein Profil
@@ -66,6 +66,24 @@ export function workoutStats(w) {
   return { duration, tss: Math.round(tss), IF: IF.toFixed(2) };
 }
 
+const PACE = { swim: ["css", 100, "/100 m"], row: ["row_pace", 500, "/500 m"] }, RUN_PACE = ["threshold_pace", 1000, "/km"];
+
+// Prozent ↔ echter Wert des Ziels für die Eingabe → {unit, estimated, maxPct, format(%) → Text, parse(Text) → %}; null ohne Schwelle
+export function targetScale(sport, target) {
+  const eff = state.settings.effective || state.settings, pace = target === "pace";
+  const [key, , unit] = target === "power" ? ["ftp", 0, "W"] : target === "hr" ? [meta.lthr_keys?.[sport] || "lthr_run", 0, "bpm"] : PACE[sport] || RUN_PACE;
+  const base = eff[key];
+  if (!base) return null;
+  return {
+    unit, estimated: (eff.estimated || []).includes(key), maxPct: target === "hr" && eff.max_hr ? (eff.max_hr / base) * 100 : Infinity,
+    format: (pct) => (pace ? secToPace(base / (pct / 100)) : String(Math.round((base * pct) / 100))),  // mehr % = schneller
+    parse: (text) => {
+      const v = pace ? paceToSec(text) : Number(text.replace(",", "."));
+      return v > 0 ? Math.round((pace ? base / v : v / base) * 1000) / 10 : null;
+    },
+  };
+}
+
 // Zielbereich eines Schritts in Watt / bpm / Pace, z. B. „210–230 W“ – wie zones.absolute_target: fehlt die Schwelle,
 // über das Zonenmodell nach Puls („≈“), fehlt auch die LTHR, nach Gefühl; Puls endet am Maximalpuls
 export function absoluteRange(s, sport, workoutTarget) {
@@ -74,7 +92,7 @@ export function absoluteRange(s, sport, workoutTarget) {
   if (["strength", "mobility"].includes(sport) || !(lo || hi)) return "";
   const eff = state.settings.effective || state.settings;
   const lthrKey = meta.lthr_keys?.[sport] || "lthr_run";
-  const [paceKey, meters, paceUnit] = { swim: ["css", 100, "/100 m"], row: ["row_pace", 500, "/500 m"] }[sport] || ["threshold_pace", 1000, "/km"];
+  const [paceKey, , paceUnit] = PACE[sport] || RUN_PACE;
   let key = target === "power" ? "ftp" : target === "hr" ? lthrKey : paceKey;
   let approx = false;
   if (!eff[key] && target !== "hr" && sport !== "swim") {

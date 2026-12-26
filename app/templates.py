@@ -105,9 +105,8 @@ STABI_EXERCISES = ["Plank", "Seitstütz", "Glute Bridge einbeinig", "Dead Bug", 
 STABI_CIRCUIT = {"work": 40, "rest": 20, "round_rest": 120}
 
 
-def stabi_circuit(steps: list[dict]) -> dict:
-    """Timer-Einstellungen passend zu den Stabi-Schritten: eine Runde je Wiederholung."""
-    rounds = next((s["count"] for s in steps if s.get("kind") == "repeat"), 1)
+def stabi_circuit(rounds: int) -> dict:
+    """Standard-Zirkel der Vorlage „Stabi / Kraft“."""
     # mit fester Garmin-Übung, damit die Uhr jede Übung beim Namen kennt
     items = [{"name": n, **({"garmin": key} if (key := exercises.by_name(n)) else {})} for n in STABI_EXERCISES]
     return {**STABI_CIRCUIT, "rounds": rounds, "exercises": items}
@@ -123,13 +122,35 @@ def circuit_for(workout: dict) -> dict | None:
     """Gespeicherter Zirkel oder – bei Stabi-Workouts von der Vorlage – der Standard-Zirkel."""
     if workout.get("circuit"):
         return workout["circuit"]
-    return stabi_circuit(workout.get("steps", [])) if workout.get("template") == "stabi" else None
+    if workout.get("template") != "stabi":
+        return None
+    # ältere Workouts ohne gespeicherten Zirkel: eine Runde je Wiederholung
+    return stabi_circuit(next((s["count"] for s in workout.get("steps", []) if s.get("kind") == "repeat"), 1))
+
+
+def circuit_seconds(circuit: dict) -> int:
+    """Dauer eines Zirkels mit allen Pausen, ohne die nach der letzten Runde; Übungen mit Wiederholungen zählen wie „work“."""
+    items = circuit_exercises(circuit)
+    if not items:
+        return 0
+    one = sum(e.get("seconds") or circuit["work"] for e in items) + circuit["rest"] * (len(items) - 1)
+    return circuit["rounds"] * one + (circuit["rounds"] - 1) * (circuit["round_rest"] or circuit["rest"])
+
+
+def circuit_block(circuit: dict, around: list[dict] = ()) -> list[dict]:
+    """Schritte eines Workouts mit Zirkel: seine echte Dauer. Aufwärmen und Ausklang nur, wenn sie ausdrücklich in `around`
+    stehen – oft sind sie schon Übungen im Zirkel."""
+    return ([s for s in around if s.get("kind") == "warmup"] + [step("steady", circuit_seconds(circuit) / 60, 0)]
+            + [s for s in around if s.get("kind") == "cooldown"])
+
+
+def _stabi_rounds(minutes: int) -> int:
+    one, pause = circuit_seconds(stabi_circuit(1)), STABI_CIRCUIT["round_rest"]
+    return max(1, round((minutes * 60 + pause) / (one + pause)))
 
 
 def stabi(sport, minutes):
-    rounds = max(1, round((minutes - 10) / 12))
-    return [step("warmup", 5, 0), repeat(rounds, step("interval", 10, 0), step("recovery", 2, 0)),
-            step("cooldown", 5, 0)]
+    return circuit_block(stabi_circuit(_stabi_rounds(minutes)))
 
 
 def mobility(sport, minutes):
@@ -263,7 +284,7 @@ def build(kind: str, sport: str, minutes: int, settings: dict | None = None) -> 
         "steps": steps,
     }
     if kind == "stabi":
-        workout["circuit"] = stabi_circuit(workout["steps"])
+        workout["circuit"] = stabi_circuit(_stabi_rounds(minutes))
     return workout
 
 

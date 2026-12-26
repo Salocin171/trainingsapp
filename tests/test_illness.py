@@ -76,6 +76,21 @@ def test_sick_days_leave_the_plan_and_the_devices(devices):
     assert not any(w.get("paused") for w in db.list_workouts(day(0), day(60)))
 
 
+def test_editor_decides_where_a_workout_goes(devices):
+    w = plan("Rad", 3)
+    assert devices["garmin"] == devices["zwift"] == {"Rad"}
+    w = services.store_workout(w, chosen=["garmin"])["workout"]  # Zwift abgewählt: dort weg
+    assert devices["zwift"] == set() and devices["garmin"] == {"Rad"} and set(w["sync"]) == {"garmin"} and not w.get("paused")
+    assert services.store_workout({**w, "id": None, "sync": {}, "name": "Nur hier"}, chosen=[])["workout"]["sync"] == {}
+    ill = services.report_illness(day(0), None, False, True)["current"]["id"]
+    finish_devices()
+    w = services.store_workout(db.get_workout(w["id"]), chosen=["zwift"])["workout"]
+    assert w["paused"] == ["zwift"] and devices["garmin"] == set()  # krank: gemerkt für später
+    services.recover(ill, day(0), fever=False, easy=False)
+    finish_devices()
+    assert devices["zwift"] == {"Rad"} and devices["garmin"] == set()
+
+
 def test_app_asks_again_the_next_day(devices):
     plan("heute", 0)
     ill = services.report_illness(day(0), None, False, True)["current"]

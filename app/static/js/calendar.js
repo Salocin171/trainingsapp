@@ -4,7 +4,7 @@ import { openDetail } from "./detail.js";
 import { openEditor } from "./editor.js";
 import { openFeedback } from "./feedback.js";
 import { copyByDrag } from "./planning.js";
-import { escapeHtml, fmtMin, fmtNum, todayIso } from "./format.js";
+import { escapeHtml, fmtMin, fmtNum, splitClock, START, todayIso } from "./format.js";
 import { icon } from "./icons.js";
 import { dayAfter, openIllness } from "./illness.js";
 import { COMPLIANCE_LABEL, SPORT_LABEL } from "./labels.js";
@@ -70,10 +70,9 @@ function scrollList() {
   scroller.scrollTop += day.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 }
 
-// „07:00 · Rad locker“ → Uhrzeit klein vorweg, damit der Name mehr Platz hat
-const START = /^(\d{1,2}:\d{2})\s*·\s*/;
-const clockOf = (name) => START.exec(name || "")?.[1].padStart(5, "0");  // zum Sortieren innerhalb eines Tages
+const clockOf = (name) => splitClock(name)[0] || undefined;  // zum Sortieren innerhalb eines Tages
 
+// „07:00 · Rad locker“ → Uhrzeit klein vorweg, damit der Name mehr Platz hat
 function eventCard(arg) {
   const p = arg.event.extendedProps, name = p.name || arg.event.title, time = START.exec(name)?.[1];
   const card = document.createElement("div");

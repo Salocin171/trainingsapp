@@ -49,7 +49,7 @@ from datetime import date, timedelta
 
 from . import exercises, templates
 from .periodization import monday
-from .workouts import SPORTS, STEP_KINDS, TARGETS, flatten, repeat, retarget, step
+from .workouts import FLAT_TSS_PER_HOUR, SPORTS, STEP_KINDS, TARGETS, flatten, repeat, retarget, step
 
 DAY_NAMES = {
     0: ("mon", "mo", "montag", "monday"), 1: ("tue", "di", "dienstag", "tuesday"),
@@ -295,9 +295,10 @@ def _workout(raw: dict, day: date, where: str, warnings: list | None = None, set
     if not sport:
         raise PlanError(f"{where}: unbekannter Sport {raw['sport']!r} "
                         f"(erlaubt: {', '.join(SPORTS).replace('ride', 'bike')})")
-    if "steps" in raw:
+    circuit = parse_circuit(raw["circuit"], where, warnings) if "circuit" in raw else None
+    if "steps" in raw or circuit and "template" not in raw:
         workout = {"sport": sport, "name": "Workout", "description": "", "template": "",
-                   "target": templates.default_target(sport), "steps": parse_steps(raw["steps"], where)}
+                   "target": templates.default_target(sport), "steps": parse_steps(raw["steps"], where) if "steps" in raw else []}
     elif "template" in raw:
         kind = raw["template"]
         if kind not in templates.TEMPLATES:
@@ -312,8 +313,11 @@ def _workout(raw: dict, day: date, where: str, warnings: list | None = None, set
         raise PlanError(f"{where}: Watt gibt es nur beim Rad – für {sport} pace oder hr angeben")
     if "template" in raw and target != workout["target"]:  # Vorlage nach Watt/Tempo → Prozente in das neue Ziel umrechnen
         workout = retarget(workout, target)
-    if "circuit" in raw:
-        workout["circuit"] = parse_circuit(raw["circuit"], where, warnings)
+    if circuit:
+        workout["circuit"] = circuit
+        # Dauer aus dem Zirkel, wenn keine eigene geplant ist; Aufwärmen und Ausklang ergänzt die App nicht
+        if circuit["exercises"] and sport in FLAT_TSS_PER_HOUR and ("steps" not in raw or all(s.get("kind") in ("warmup", "cooldown") for s in workout["steps"])):
+            workout["steps"] = templates.circuit_block(circuit, workout["steps"] if "steps" in raw else [])
     name = str(raw.get("name") or workout["name"]).strip()
     if raw.get("time"):
         m = re.fullmatch(r"(\d{1,2})[:.](\d{2})", str(raw["time"]).strip())

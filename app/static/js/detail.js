@@ -2,7 +2,7 @@
 import { $, api, reportSync, withBusy } from "./core.js";
 import { openEditor } from "./editor.js";
 import { escapeHtml, fmtDate, fmtMin, fmtNum, sportColor } from "./format.js";
-import { KIND_LABEL, SPORT_LABEL, TIMER_SPORTS } from "./labels.js";
+import { kindLabel, SPORT_LABEL, TIMER_SPORTS } from "./labels.js";
 import { acceptSuggestion } from "./sidebar.js";
 import { openCircuit } from "./timer.js";
 import { openCopy, saveToLibrary } from "./planning.js";
@@ -27,11 +27,11 @@ function stepDuration(sec) {
 }
 
 function stepLine(s, w) {
-  const pct = Number(s.low) === Number(s.high) ? `${s.low} %` : `${s.low}–${s.high} %`;
+  const [low, high] = [Math.round(s.low), Math.round(s.high)], pct = low === high ? `${low} %` : `${low}–${high} %`;
   const abs = absoluteRange(s, w.sport, w.target);
   const zone = Number(s.low) || Number(s.high) ? ` · ${pct}` : "";
   const rpm = s.cadence ? ` · ${[...new Set(s.cadence)].join("–")} rpm` : "";
-  return `${KIND_LABEL[s.kind] || escapeHtml(s.kind)} ${stepDuration(s.duration)}${zone}${abs ? ` · <span class="abs">${abs}</span>` : ""}${rpm}`;
+  return `${kindLabel(s.kind, w.sport)} ${stepDuration(s.duration)}${zone}${abs ? ` · <span class="abs">${abs}</span>` : ""}${rpm}`;
 }
 
 function renderDetailSteps(w) {

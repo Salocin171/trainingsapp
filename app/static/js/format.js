@@ -56,4 +56,8 @@ export const secToPace = (sec) => {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 };
 
+// „07:30 · Rad locker“ → ["07:30", "Rad locker"]; ohne Uhrzeit vorn ["", Name]
+export const START = /^(\d{1,2}:\d{2})\s*·\s*/;
+export const splitClock = (name) => [(START.exec(name || "")?.[1] || "").replace(/^(\d):/, "0$1:"), (name || "").replace(START, "")];
+
 export const todayIso = () => new Date().toLocaleDateString("sv-SE");  // JJJJ-MM-TT in lokaler Zeit

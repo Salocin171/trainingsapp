@@ -91,7 +91,8 @@ Coros und Wahoo** verbinden. Ohne diese Wege: Menü *Mehr (…) → Aktivitäten
   Cooper, FRIEND, 5-min-Test, Concept2, Herzfrequenz-Verhältnis) mit dem Wert, bei dem sie am besten übereinstimmen.
 - **Kalender** mit Belastungsblöcken, Monats-, Block-, Wochen- und Listenansicht; Drag & Drop zum Verschieben.
 - **Wochenübersicht** unter der Wochenansicht: km und Stunden je Sport, Soll, Intensität, harte Einheiten, Form am Sonntag.
-- **Workout-Editor** mit Vorlagen, Wiederholungen und Zielen je Schritt (Watt, Pace, Puls); **Zirkel-Timer** für Stabi.
+- **Workout-Editor**: Vorlage und Dauer wählen oder aus Bausteinen bauen, Ziele in Watt, Pace oder Puls; **Zirkel-Timer** für
+  Stabi.
 - **Kraft-Zirkel** mit dem kompletten **Garmin-Übungskatalog** (über 1500 Übungen, Suche auf Deutsch und Englisch,
   Filter nach Kategorie und Muskelgruppe), Wiederholungen oder Zeit und Gewicht; die App zeigt bei jeder Übung, was
   auf der Uhr ankommt, und schickt Garmin nur Übungen, die es kennt.

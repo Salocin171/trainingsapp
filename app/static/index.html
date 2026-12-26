@@ -195,86 +195,76 @@
     </div>
   </main>
 
-  <!-- Workout-Editor -->
-  <dialog id="editor">
-    <form method="dialog" id="editor-form">
-      <div class="row-between">
-        <h2 id="editor-title">Workout</h2>
-        <button value="cancel" class="ghost" aria-label="Schließen">✕</button>
+  <!-- Workout-Editor (js/editor.js, Bausteine: js/editor-steps.js) -->
+  <dialog id="editor" aria-label="Workout">
+    <form method="dialog" id="editor-form" novalidate>
+      <div class="ed-top">
+        <label class="title-field" title="Name ändern"><input name="name" maxlength="110" aria-label="Name des Workouts" placeholder="Neues Workout" autocomplete="off"><svg class="ico"><use href="/static/icons.svg#edit"/></svg></label>
+        <input type="date" name="date" aria-label="Tag">
+        <input type="time" name="time" aria-label="Uhrzeit (optional)" title="Uhrzeit (optional)">
+        <button type="button" data-close class="ghost" aria-label="Schließen" autofocus>✕</button>
       </div>
-      <div class="grid">
-        <label>Datum <input type="date" name="date" required></label>
-        <label>Sport
-          <select name="sport">
-            <option value="swim">Schwimmen</option><option value="ride">Rad</option><option value="run">Laufen</option>
-            <option value="row">Rudern</option><option value="strength">Stabi / Kraft</option>
-            <option value="mobility">Dehnen / Yoga</option><option value="other">Sonstiges</option>
-          </select>
-        </label>
-        <label>Ziel
-          <select name="target">
-            <option value="power">% FTP (Watt)</option><option value="pace">% Schwellengeschwindigkeit / CSS (mehr % = schneller)</option>
-            <option value="hr">% LTHR (Puls)</option>
-          </select>
-        </label>
-        <label class="wide">Name <input name="name" required></label>
-        <label class="wide">Beschreibung <textarea name="description" rows="3"></textarea></label>
-      </div>
+      <div id="ed-sports" class="chips" role="radiogroup" aria-label="Sportart"></div>
 
-      <div class="row template-row">
-        <select id="tpl-kind"></select>
-        <input id="tpl-min" type="number" min="10" max="360" value="60" step="5"> min
-        <button type="button" id="btn-template" class="small">Vorlage laden</button>
-        <button type="button" id="btn-lib-delete" class="small ghost danger" hidden title="Aus der Bibliothek entfernen">Entfernen</button>
-        <button type="button" id="btn-lib-save" class="small" title="Dieses Workout als Vorlage in „Meine Workouts“ speichern">In Bibliothek</button>
-        <button type="button" id="btn-circuit" class="small primary">▶ Zirkel-Timer</button>
-      </div>
+      <section id="ed-start">
+        <div class="row-between">
+          <h3>Vorlage</h3>
+          <button type="button" id="btn-lib-delete" class="small ghost danger" hidden>Aus „Meine Workouts“ löschen</button>
+          <span id="ed-minutes" class="st-dur" hidden><button type="button" data-min="-1" aria-label="Kürzer">−</button><b></b><button type="button" data-min="1" aria-label="Länger">+</button></span>
+        </div>
+        <div id="ed-templates" class="chips"></div>
+      </section>
 
       <fieldset id="circuit-box" class="circuit-box" hidden>
-        <legend>Zirkel</legend>
+        <legend>Übungen</legend>
         <div class="grid cx-settings"></div>
         <ol id="cx-list" class="cx-list"></ol>
         <div class="row cx-foot">
           <button type="button" class="small primary" data-act="add">+ Übung hinzufügen</button>
+          <button type="button" id="btn-circuit" class="small">▶ Timer starten</button>
           <span id="cx-summary" class="small"></span>
         </div>
       </fieldset>
 
-      <svg id="profile" viewBox="0 0 600 90" preserveAspectRatio="none"></svg>
-      <p id="stats" class="muted"></p>
-
-      <div id="steps"></div>
-      <div class="row">
-        <button type="button" id="btn-add-step" class="small">+ Schritt</button>
-        <button type="button" id="btn-add-repeat" class="small">+ Wiederholung</button>
-      </div>
-
-      <fieldset>
-        <legend>Erledigt &amp; Feedback</legend>
-        <div class="row">
-          <label class="inline"><input type="checkbox" name="done"> abgeschlossen</label>
-          <label class="inline">Ist-TSS <input type="number" name="actual_tss" step="1" style="width:6em"></label>
-          <label class="inline">Anstrengung (RPE) <select name="rpe"></select></label>
-          <label class="inline">Befinden <select name="feel"></select></label>
+      <section id="ed-plan">
+        <div class="row-between ed-bar">
+          <div id="stats" class="ed-stats" aria-live="polite"></div>
+          <div id="ed-target"><span class="field-label">Alle Ziele nach</span><div class="segmented" role="radiogroup" aria-label="Alle Ziele nach"></div></div>
         </div>
-        <label>Notiz <input name="note" placeholder="Wie lief's? Beine, Wetter, Verpflegung …"></label>
+        <p id="ed-threshold" class="hint" hidden></p>
+        <svg id="profile" viewBox="0 0 600 90" preserveAspectRatio="none" role="img" aria-label="Ablauf als Profil"></svg>
+        <div id="steps"></div>
+        <div id="add-steps" class="chips"></div>
+      </section>
+
+      <details id="ed-text"><summary>Beschreibung</summary>
+        <textarea name="description" rows="4" aria-label="Beschreibung" placeholder="Technik, Strecke, Verpflegung …"></textarea></details>
+      <details id="ed-done"><summary>Erledigt und Feedback</summary>
+        <div class="grid">
+          <label class="inline"><input type="checkbox" name="done"> Erledigt</label>
+          <label>TSS laut Gerät <input type="number" name="actual_tss" step="1"></label>
+          <label>Anstrengung (RPE) <select name="rpe"></select></label>
+          <label>Befinden <select name="feel"></select></label>
+          <label class="wide">Notiz <input name="note" placeholder="Wie lief's? Beine, Wetter, Verpflegung …"></label>
+        </div>
+      </details>
+
+      <fieldset id="sync-box">
+        <legend>Geht an</legend>
+        <div class="chips">
+          <label class="chip"><input type="checkbox" value="garmin"><span>Garmin</span></label>
+          <label class="chip"><input type="checkbox" value="intervals"><span>intervals.icu</span></label>
+          <label class="chip local-only"><input type="checkbox" value="zwift"><span>Zwift</span></label>
+          <label class="chip mac-only"><input type="checkbox" value="calendar"><span>Kalender</span></label>
+        </div>
+        <p id="ed-ill" class="hint" hidden>Du bist krankgemeldet. Das Workout geht erst raus, wenn du wieder gesund bist.</p>
       </fieldset>
 
-      <fieldset class="row" id="sync-box">
-        <legend>Auf Geräte senden</legend>
-        <label class="inline"><input type="checkbox" value="garmin"> Garmin</label>
-        <label class="inline"><input type="checkbox" value="intervals"> intervals.icu (Wahoo u. a.)</label>
-        <label class="inline local-only"><input type="checkbox" value="zwift"> Zwift</label>
-        <label class="inline mac-only"><input type="checkbox" value="calendar"> Kalender</label>
-        <span id="sync-state" class="muted"></span>
-      </fieldset>
-
-      <div class="row-between">
+      <div class="row-between dialog-foot">
         <button type="button" id="btn-delete" class="danger">Löschen</button>
-        <div class="row">
-          <button type="button" id="btn-send">Speichern &amp; senden</button>
-          <button type="button" id="btn-save" class="primary">Speichern</button>
-        </div>
+        <span class="grow"></span>
+        <button type="button" id="btn-lib-save" title="Unter „Meine Workouts“ ablegen">Als Vorlage merken</button>
+        <button type="button" id="btn-save" class="primary">Speichern</button>
       </div>
     </form>
   </dialog>

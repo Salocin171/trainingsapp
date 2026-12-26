@@ -1,4 +1,5 @@
 """Datenbank: Speichern, Migration älterer Datenbanken, Einrichtung."""
+from datetime import date, timedelta
 
 from app import db, recommend
 
@@ -82,6 +83,22 @@ def test_new_database_starts_with_standard_values_and_no_notice():
     s = db.get_settings()
     assert s["ftp"] == db.DEFAULT_SETTINGS["ftp"] and s["threshold_meta"]["ftp"]["source"] == "standard"
     assert services.update_notice() is None
+
+
+def test_upcoming_circuits_lose_the_automatic_warmup():
+    from app import templates
+    from app.workouts import repeat, step
+
+    circuit = {"work": 60, "rest": 0, "rounds": 2, "round_rest": 60, "exercises": [{"name": "Aufwärmen"}, {"name": "Plank"}]}
+    old = [step("warmup", 5, 0), repeat(2, step("interval", 10, 0), step("recovery", 2, 0)), step("cooldown", 5, 0)]
+    day = lambda n: (date.today() + timedelta(days=n)).isoformat()  # noqa: E731
+    w = {"sport": "strength", "template": "stabi", "name": "Kraft", "status": "planned", "circuit": circuit, "steps": old}
+    ids = [db.save_workout(x)["id"] for x in (
+        {**w, "date": day(1)}, {**w, "date": day(-1)}, {**w, "date": day(1), "status": "done"},
+        {**w, "date": day(1), "steps": [step("warmup", 10, 0), *old[1:]]}, {**w, "date": day(1), "template": ""})]
+    db.init_db()  # nächster Start der App
+    assert db.get_workout(ids[0])["steps"] == templates.circuit_block(circuit) == [step("steady", 5, 0)]
+    assert all(db.get_workout(i)["steps"][-1] == old[-1] for i in ids[1:])  # Vergangenes, Erledigtes und Eigenes bleibt
 
 
 def test_tour_shows_only_what_came_after_the_setup(tmp_path):

@@ -146,9 +146,17 @@ der Navigation zeigt, in welchem Bereich. Wer mit Änderungen schließt (✕, Ab
 
 ## Workouts
 
-- **Klick auf einen Tag** → neues Workout. Vorlage wählen (Grundlage, Sweet Spot, Schwelle, VO2max …), Schritte
-  anpassen, Vorschau und TSS sehen. Jeder Schritt kann ein eigenes Ziel haben (z. B. Einlaufen nach Puls, Intervalle nach
-  Pace).
+- **+ Workout** oder Klick auf einen Tag → Editor ([`editor.js`](../app/static/js/editor.js)). Sportart wählen, dann eine
+  **Vorlage** (Grundlage, Sweet Spot, Schwelle, VO2max, FTP-Test …) mit einstellbarer Dauer oder eigene **Bausteine**
+  ([`editor-steps.js`](../app/static/js/editor-steps.js)): Einfahren, Gleichmäßig, Intervalle, Ausfahren. Der Name folgt dem
+  Inhalt („Schwelle 4×8 min“), bis man selbst einen schreibt; die Uhrzeit steht vorn im Namen.
+- **Ziele**: Je Baustein eine Intensität („Schwelle“) oder eigene Werte in Watt, Puls oder Pace; „Alle Ziele nach“ rechnet das
+  ganze Workout über das Zonenmodell um. Gespeichert werden Prozent der Schwelle, deshalb passen die Werte auch nach einer neuen
+  FTP. Ohne Schwelle stehen Prozent in den Feldern.
+- **Kraft und Dehnen** bestehen aus Übungen; die Dauer ergibt sich aus dem Zirkel (`templates.circuit_seconds`). Aufwärmen und
+  Ausklang ergänzt die App nirgends von selbst, auch nicht bei Workouts von einer KI. Bis Dezember 2026 kamen bei Kraft immer
+  5 + 5 min dazu; kommende Einheiten mit diesem Rahmen bereinigt `db._migrate_circuits`.
+- **Geht an**: Die angehakten Geräte bekommen das Workout beim Speichern; Haken weg löscht es dort.
 - **Klick auf ein geplantes Workout** → Details: Beschreibung, Uhrzeit (aus dem Namen, z. B. „08:00 · …“), Dauer, TSS,
   IF, Profil, Ablauf mit Watt/Pace und Ernährung (siehe unten). Von dort: Bearbeiten, Als erledigt markieren, bei
   Kraft/Stabi **▶ Workout starten**.
@@ -157,10 +165,10 @@ der Navigation zeigt, in welchem Bereich. Wer mit Änderungen schließt (✕, Ab
   mit gedrückter **⌥/Alt-Taste ziehen** legt eine Kopie an, statt zu verschieben. Kopiert wird nur der Inhalt (Sport,
   Name, Beschreibung, Ziel, Schritte, Zirkel – `library.COPY_KEYS`); Status, Ist-Werte, Feedback und die Übertragung
   an Geräte nicht. Jede Kopie ist ein neues Workout und geht wie jedes neue Workout an die Auto-Sync-Ziele.
-- **Eigene Bibliothek**: **In Bibliothek** (Details oder Editor) speichert ein Workout als Vorlage. Im Editor steht es
-  in der Vorlagen-Auswahl unter „Meine Workouts“ (nur für dieselbe Sportart): wählen, **Vorlage laden**, Datum
-  setzen, speichern. **Entfernen** löscht es aus der Bibliothek; eingeplante Workouts bleiben.
-- **„Speichern & senden“** überträgt an die angehakten Geräte. Übertragene Workouts werden bei jeder Änderung (auch
+- **Eigene Bibliothek**: **Als Vorlage merken** (Editor) oder **In Bibliothek** (Details) speichert ein Workout. Im
+  Editor steht es bei den Vorlagen unter „Meine Workouts“ (nur für dieselbe Sportart). Von dort lässt es sich auch wieder
+  löschen; eingeplante Workouts bleiben.
+- Übertragene Workouts werden bei jeder Änderung (auch
   Verschieben per Drag & Drop) aktualisiert und beim Löschen auch dort entfernt.
 - **Beim Öffnen** gleicht die App FTP, LTHR (Rad und Laufen getrennt), Max-Puls und Schwellentempo mit Garmin ab
   (abschaltbar; der neuere Wert gewinnt, siehe Schwellen) und lädt die Aktivitäten der letzten 14 Tage. Eine *neue*

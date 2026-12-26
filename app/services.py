@@ -91,18 +91,25 @@ def _sync_warnings(workout: dict, targets, settings: dict | None = None) -> dict
     return {"warnings": warnings} if warnings else {}
 
 
-def store_workout(data: dict, settings: dict | None = None) -> dict:
+def store_workout(data: dict, settings: dict | None = None, chosen: list[str] | None = None) -> dict:
     """Workout speichern. Bereits übertragene Ziele aktuell halten, sonst Auto-Sync – nur wo der Sport passt
-    und das Ziel eingerichtet ist (sonst käme bei jedem Speichern ein Fehler, z. B. ohne intervals.icu-Schlüssel)."""
+    und das Ziel eingerichtet ist (sonst käme bei jedem Speichern ein Fehler, z. B. ohne intervals.icu-Schlüssel).
+    chosen: im Editor angehakte Ziele, sie ersetzen den Auto-Sync; was dort abgewählt ist, verschwindet vom Gerät."""
     settings = settings or db.get_settings()
-    workout = db.save_workout(data)
-    ready = connected(settings)
-    auto = {t for t in settings["auto_sync"] if ready.get(t)}
+    workout, errors = db.save_workout(data), {}
+    ready, wanted = connected(settings), set(settings["auto_sync"] if chosen is None else chosen)
+    if chosen is not None:
+        off = {k: v for k, v in (workout.get("sync") or {}).items() if k not in wanted}
+        rest, errors = _withdraw({**workout, "sync": off})
+        workout = db.save_workout({**workout, "sync": {**{k: v for k, v in (workout.get("sync") or {}).items() if k in wanted}, **rest["sync"]},
+                                   **({"paused": [t for t in workout["paused"] if t in wanted]} if workout.get("paused") else {})})
     # auch bereits übertragene Ziele nur, wenn sie die Sportart (noch) verstehen – z. B. Laufen nicht mehr an Zwift
-    targets = sorted(t for t in set((workout.get("sync") or {}).keys()) | auto if supports(t, workout.get("sport")))
+    targets = sorted(t for t in ((workout.get("sync") or {}).keys() - errors.keys()) | {t for t in wanted if ready.get(t)}
+                     if supports(t, workout.get("sport")))
     if workout.get("status") == "done" or not targets:
-        return {"workout": summarize(workout), "errors": {}}
-    return sync_workout(workout, targets, settings)
+        return {"workout": summarize(workout), "errors": errors}
+    res = sync_workout(workout, targets, settings)
+    return {**res, "errors": {**errors, **res["errors"]}}
 
 
 def remove_workout(workout: dict) -> dict:

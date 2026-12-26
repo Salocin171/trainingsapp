@@ -41,8 +41,12 @@ def test_mcp_server_tools(tmp_path, monkeypatch):
     assert db.get_workout(wid)["sport"] == "ride"  # gelesen als "bike", zurückgeschrieben als "ride"
     assert [w["id"] for w in call("get_calendar", {"start": "2027-03-01", "end": "2027-03-07"})["workouts"]] == [wid]
     assert call("create_workout", {"date": "2027-03-03", "sport": "swim", "template": "threshold", "minutes": 50})["workout"]["sport"] == "swim"
-    call("update_workout", {"workout_id": wid, "circuit": {"rounds": 3, "exercises": ["Plank"]}})
-    assert db.get_workout(wid)["circuit"]["rounds"] == 3
+    stabi = call("create_workout", {"date": "2027-03-04", "sport": "strength", "template": "stabi", "minutes": 45,
+                                    "circuit": {"work": 60, "rest": 0, "rounds": 2, "round_rest": 60, "exercises": ["Aufwärmen", "Plank"]}})
+    assert stabi["workout"]["minutes"] == 5  # 2 × 2 min + 1 min, nichts dazu
+    call("update_workout", {"workout_id": stabi["workout"]["id"], "circuit": {"work": 60, "rest": 0, "rounds": 3, "round_rest": 0, "exercises": ["Plank"]}})
+    changed = db.get_workout(stabi["workout"]["id"])
+    assert changed["circuit"]["rounds"] == 3 and [s["duration"] for s in changed["steps"]] == [180]
     call("delete_workout", {"workout_id": wid})
     assert wid not in [w["id"] for w in call("get_calendar", {"start": "2027-03-01", "end": "2027-03-07"})["workouts"]]
     preview = call("import_plan", {"plan": {"weeks": [{"days": {

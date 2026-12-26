@@ -26,7 +26,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from app import config, exercises, plan_import
-from app.workouts import total_duration
+from app.templates import circuit_block
+from app.workouts import FLAT_TSS_PER_HOUR, total_duration
 
 BASE = f"http://127.0.0.1:{config.PORT}"
 logging.getLogger("httpx").setLevel(logging.WARNING)  # keine Zeile pro Anfrage im MCP-Log
@@ -355,6 +356,8 @@ def create_workout(date: str, sport: str, name: str = "", description: str = "",
             ("reps": 0 = ohne feste Zahl, z. B. bis kurz vor Versagen); "weight" in kg. Hinweise wie Tempo in den Namen.
             "garmin": Kennung aus find_exercises – ohne sie ordnet die App den Namen selbst zu; Übungen, die Garmin
             nicht kennt, stehen auf der Uhr nur als Notiz (siehe "warnings" in der Antwort).
+            Mit circuit kein template und keine minutes angeben: Die Dauer kommt aus dem Zirkel. Die App ergänzt weder Aufwärmen
+            noch Ausklang – entweder als Übungen im Zirkel oder mit steps "w5, c5", nicht beides.
     send_to: z. B. ["garmin", "intervals", "zwift", "calendar"] (calendar = Kalender-App des Macs) – nur auf Wunsch des Nutzers.
     """
     raw = {"sport": sport, "name": name, "description": description, "minutes": minutes}
@@ -362,7 +365,7 @@ def create_workout(date: str, sport: str, name: str = "", description: str = "",
         raw["target"] = target
     if steps:
         raw["steps"] = steps
-    elif template:
+    elif template and not circuit:
         raw["template"] = template
     if circuit:
         raw["circuit"] = circuit
@@ -394,7 +397,8 @@ def update_workout(workout_id: int, date: str = "", name: str = "", description:
                    steps: list[dict] | str | None = None, status: str = "", rpe: float | None = None,
                    feel: int | None = None, note: str = "", circuit: dict | None = None,
                    send_to: list[str] | None = None) -> dict:
-    """Workout ändern (nur angegebene Felder). steps und circuit im selben Format wie bei create_workout.
+    """Workout ändern (nur angegebene Felder). steps und circuit im selben Format wie bei create_workout; ein neuer circuit
+    ohne steps ersetzt auch Dauer, Aufwärmen und Ausklang.
     target: power | pace | hr für alle Schritte ohne eigenes Ziel; eigenes Ziel je Schritt über die steps
     (Kurzform "i20s@95-103pace", Liste "target": "pace").
     status: planned | done. rpe 0–10, feel 1–5. Bereits übertragene Workouts werden auf den Geräten aktualisiert."""
@@ -412,6 +416,8 @@ def update_workout(workout_id: int, date: str = "", name: str = "", description:
     if circuit:
         try:
             w["circuit"] = plan_import.parse_circuit(circuit, "Workout")
+            if w["circuit"]["exercises"] and w["sport"] in FLAT_TSS_PER_HOUR and (not steps or all(s["kind"] in ("warmup", "cooldown") for s in w["steps"])):
+                w["steps"] = circuit_block(w["circuit"], w["steps"] if steps else [])  # sonst bliebe die alte Dauer stehen
         except plan_import.PlanError as e:
             raise ToolError(str(e)) from None
     for key, value in (("date", date), ("name", name), ("description", description), ("status", status), ("note", note)):

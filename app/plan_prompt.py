@@ -174,9 +174,11 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
               f'  oder {{"sport":"{names[-1]}","template":"endurance","minutes":60,"name":"Grundlage locker"}}',
               '  Kraft: {"sport":"strength","template":"stabi","minutes":40} · Mobility: {"sport":"mobility",'
               '"template":"mobility","minutes":25}',
-              '  Kraft mit eigenen Übungen: zusätzlich "circuit":{"work":40,"rest":20,"rounds":3,"round_rest":60,'
+              '  Kraft mit eigenen Übungen: statt "template" und "minutes" "circuit":{"work":40,"rest":20,"rounds":3,"round_rest":60,'
               '"exercises":[{"name":"Seitstütz","garmin":"PLANK/SIDE_PLANK"},{"name":"Goblet-Kniebeuge",'
               '"garmin":"SQUAT/GOBLET_SQUAT","reps":10,"weight":12}]} (Sekunden; reps = Wiederholungen, weight in kg)',
+              '- Die App ergänzt nichts: kein Aufwärmen, kein Ausklang. Bei Kraft gehören sie als Übungen in den Zirkel oder als '
+              '"steps":"w5, c5" dazu, nicht beides. Die Dauer rechnet die App aus dem Zirkel. Bei Ausdauer stehen sie in den steps.',
               '- "garmin" nur mit diesen Kennungen (sonst weglassen, dann zählt der Name): '
               + ", ".join(exercises.COMMON) + ".",
               f"- sport: {' | '.join(names)} | strength | mobility. Tage: mon…sun. \"description\" (kurz) optional.",

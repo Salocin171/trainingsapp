@@ -85,8 +85,11 @@ def test_garmin_strength_circuit():
     """Stabi geht als Zirkel an Garmin: je Übung ein Schritt mit Katalog-Übung, Pausen, Rundenpause."""
     workout = {"date": "2026-10-29", "status": "planned", **templates.build("stabi", "strength", 34)}
     j = garmin.to_garmin_json(workout, db.DEFAULT_SETTINGS)
-    warm, rounds, cool = j["workoutSegments"][0]["workoutSteps"]
-    assert (rounds["numberOfIterations"], rounds["skipLastRestStep"]) == (2, True)
+    [rounds] = j["workoutSegments"][0]["workoutSteps"]  # kein Aufwärmen, kein Abkühlen dazu
+    assert (rounds["numberOfIterations"], rounds["skipLastRestStep"]) == (3, True)
+    framed = {**workout, "steps": templates.circuit_block(workout["circuit"], [step("warmup", 5, 0), step("cooldown", 3, 0)])}
+    kinds = [s["stepType"]["stepTypeKey"] for s in garmin.to_garmin_json(framed, db.DEFAULT_SETTINGS)["workoutSegments"][0]["workoutSteps"]]
+    assert kinds == ["warmup", "repeat", "cooldown"]  # ausdrücklich geplant bleibt es
     first, rest = rounds["workoutSteps"][:2]
     assert (first["description"], first["category"], first["exerciseName"], first["endConditionValue"]) == ("Plank", "PLANK", "PLANK", 40)
     assert (rest["stepType"]["stepTypeKey"], rest["endConditionValue"]) == ("rest", 20)
@@ -96,7 +99,7 @@ def test_garmin_strength_circuit():
     assert garmin.exercise("Kniebeugen einbeinig")["exerciseName"] == "PARTIAL_SINGLE_LEG_SQUAT"
     reps = {**workout, "circuit": {"work": 50, "rest": 0, "rounds": 1, "round_rest": 0, "exercises": [
         {"name": "Split Squat", "reps": 8}, {"name": "Liegestütze", "reps": 0}, {"name": "Wandsitz", "seconds": 45}]}}
-    split, push, wall = garmin.to_garmin_json(reps, db.DEFAULT_SETTINGS)["workoutSegments"][0]["workoutSteps"][1]["workoutSteps"]
+    split, push, wall = garmin.to_garmin_json(reps, db.DEFAULT_SETTINGS)["workoutSegments"][0]["workoutSteps"][0]["workoutSteps"]
     assert (split["endCondition"]["conditionTypeKey"], split["endConditionValue"]) == ("reps", 8)
     assert push["endCondition"]["conditionTypeKey"] == "lap.button" and "endConditionValue" not in push
     assert (wall["endCondition"]["conditionTypeKey"], wall["endConditionValue"]) == ("time", 45)
