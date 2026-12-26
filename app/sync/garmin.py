@@ -380,7 +380,7 @@ def parse_stream(raw: dict) -> dict | None:
         return None
     t0 = rows[0][index["directTimestamp"]] if "directTimestamp" in index else 0
     time = [r[index["sumDuration"]] if "sumDuration" in index else (r[index["directTimestamp"]] - t0) / 1000 for r in rows]
-    cadence_key = next((k for k in ("directBikeCadence", "directRunCadence", "directDoubleCadence") if k in index), None)
+    cadence_key = next((k for k in ("directBikeCadence", "directDoubleCadence", "directRunCadence") if k in index), None)
     stream = {"t": [round(x or 0, 1) for x in time]}
     if "directTimestamp" in index and t0:
         stream["elapsed"] = [round(((r[index["directTimestamp"]] or t0) - t0) / 1000, 1) for r in rows]
