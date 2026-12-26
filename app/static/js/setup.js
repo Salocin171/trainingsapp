@@ -2,7 +2,7 @@
 // später über Einstellungen → „Einrichtung erneut durchgehen“.
 import { $, api, dataChanged, meta, missing, showState, state, toast, withBusy } from "./core.js";
 import { escapeHtml, secToPace, todayIso } from "./format.js";
-import { NUMBER_THRESHOLDS, PACE_THRESHOLDS, PLATFORMS } from "./labels.js";
+import { NUMBER_THRESHOLDS, PACE_THRESHOLDS, PLATFORMS, RACE_GROUP } from "./labels.js";
 import { guardClose, showPanel } from "./sheet.js";
 import {
   connectIntervals, fillCalendarSelect, icsLinks, isDefaultPattern, loadYear, raceTypeOptions, refreshStatus, renderOrigins,
@@ -20,7 +20,7 @@ const TESTS = { ftp: "FTP-Test (Vorlage „FTP-Test 20 min“ oder Rampentest)",
   row_pace: "2000-m-Test im Zonenrechner", lthr_row: "30 min Rudern (Ø Puls der letzten 20 min)", max_hr: "" };
 const INTERVALS_PLATFORMS = ["polar", "suunto", "coros", "wahoo"];
 // Wettkampfart, wenn die Sportart wechselt und die bisherige nicht passt
-const DEFAULT_RACE = { triathlon: "tri_olympic", run: "run_half", ride: "ride_granfondo", row: "row_2k" };
+const DEFAULT_RACE = { triathlon: "tri_olympic", run: "run_half", ride: "ride_granfondo", row: "row_2k", swim: "other", strength: "other" };
 let step = 0;
 let garminProfile = {};  // von Garmin geholte Werte (beim Verbinden schon gespeichert)
 let estimate = {};       // geschätzte Startwerte (Schlüssel → Wert); bleiben sie stehen, gelten sie als „geschätzt“
@@ -144,9 +144,9 @@ function onSportChange() {
   const main = radio("main_sport");
   const current = suform.race_type.value;
   suform.race_type.innerHTML = raceTypeOptions(main);
-  const group = { triathlon: "tri", run: "run", ride: "ride", row: "row" }[main];
-  const fits = state.raceTypes.find((t) => t.key === current)?.group === group;
+  const fits = state.raceTypes.find((t) => t.key === current)?.group === RACE_GROUP[main];
   suform.race_type.value = fits ? current : DEFAULT_RACE[main];
+  if (main === "strength" && !suform.goal_date.value) setRadio("goal_mode", "none");  // Kraft: meist ohne Wettkampf
 }
 
 // --- Autostart: autostart.command für genau diesen Ordner ausführen (startet den Server als Hintergrunddienst neu)
@@ -235,8 +235,9 @@ async function estimateValues() {
   fillValues(filled);
   estimate = { ...estimate, ...filled };
   renderOrigins(suform, { ...s, ...filled }, Object.fromEntries(Object.keys(filled).map((k) => [k, { source: "geschätzt" }])));
-  const tests = [...new Set(Object.keys(filled).map((k) => TESTS[k]).filter(Boolean))];
-  showState("#setup-estimate-state", `Geschätzt: ${res.basis.join("; ")}. ${tests.length ? `Genauer wird es mit: ${tests.join(", ")}.` : ""}`, "ok");
+  const shown = (key) => !suform[key].closest("[data-sport]")?.hidden;  // nur, was zur gewählten Sportart gehört
+  const tests = [...new Set(Object.keys(filled).filter(shown).map((k) => TESTS[k]).filter(Boolean))];
+  showState("#setup-estimate-state", `Geschätzt: ${res.basis.filter((b) => b.keys.some(shown)).map((b) => b.text).join("; ")}. ${tests.length ? `Genauer wird es mit: ${tests.join(", ")}.` : ""}`, "ok");
 }
 
 // --- Abschließen

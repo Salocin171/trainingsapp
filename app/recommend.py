@@ -20,7 +20,7 @@ from .workouts import estimate_tss
 WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 WEEKDAY_DE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 ENDURANCE = templates.ENDURANCE_SPORTS
-SPORT_DE = {"swim": "Schwimmen", "ride": "Rad", "run": "Laufen", "row": "Rudern", "strength": "Stabi",
+SPORT_DE = {"swim": "Schwimmen", "ride": "Rad", "run": "Laufen", "row": "Rudern", "strength": "Kraft/Stabi",
             "mobility": "Dehnen/Yoga"}
 TYPE_DE = {"recovery": "Regeneration", "easy": "locker", "hard": "hart", "long": "lang"}
 
@@ -59,6 +59,8 @@ PEAK_HINT = {
     "run": "Wettkampfspezifisch: Wettkampftempo üben, Schuhe und Verpflegung wie im Rennen testen.",
     "ride": "Wettkampfspezifisch: Wettkampftempo und Position üben, Verpflegung und Material wie im Rennen testen.",
     "row": "Wettkampfspezifisch: Renneinteilung (Start, Streckenschlag, Endspurt) und Wettkampftempo üben.",
+    "swim": "Wettkampfspezifisch: Wettkampftempo, Start und Wenden üben, vor Freiwasserrennen draußen schwimmen.",
+    "strength": "Wettkampfspezifisch: die Übungen des Wettkampfs, schwer und mit langen Pausen.",
 }
 RACE_WEEK_HINT = {
     "triathlon": "Rennwoche: Material checken, Rad zum Check-in vorbereiten, ab 2 Tage vorher "
@@ -100,8 +102,25 @@ def _open_slots(slots: list[dict], taken_sports: list[str]) -> list[dict]:
     return out
 
 
-def _fixed_minutes(slot: dict, block: str, hours: float | None = None) -> int | None:
-    share = min(1.0, hours / FULL_FIXED_HOURS) if hours else 1.0
+def _fixed_share(slots: list[dict], block: str, hours: float) -> float:
+    """Anteil der vollen Dauer für Kraft und Dehnen. Ohne Ausdauer im Wochenmuster sind sie das Training selbst und
+    füllen die Wochenstunden (die Vorlagen begrenzen nach oben)."""
+    full = sum(_fixed_minutes(s, block) or 0 for s in slots)
+    if full and hours and not any(s["sport"] in ENDURANCE for s in slots):
+        return hours * 60 / full
+    return min(1.0, hours / FULL_FIXED_HOURS) if hours else 1.0
+
+
+def _strength_kind(settings: dict, day: date) -> str:
+    """Schwere Krafttage im Wochenmuster: Kraft A und B im Wechsel, auch über die Woche hinaus; sonst Stabi."""
+    heavy = [i for i, key in enumerate(WEEKDAYS) if {"type": "hard", "sport": "strength"} in
+             [{"type": s["type"], "sport": s["sport"]} for s in settings["week_pattern"].get(key, [])]]
+    if day.weekday() not in heavy:
+        return "stabi"
+    return ("kraft_a", "kraft_b")[(day.toordinal() // 7 * len(heavy) + heavy.index(day.weekday())) % 2]
+
+
+def _fixed_minutes(slot: dict, block: str, share: float = 1.0) -> int | None:
     if slot["sport"] == "strength":
         return max(templates.limits("stabi", "strength")[0], round(STRENGTH_MINUTES[block] * share))
     if slot["sport"] == "mobility":
@@ -134,20 +153,6 @@ def _fit_pattern(slots: list[dict], minutes: float) -> set[int]:
 
 def _weight(slot: dict) -> float:
     return TYPE_WEIGHT.get(slot["type"], 1.0) * SPORT_WEIGHT.get(slot["sport"], 1.0)
-
-
-def _activity_if(a: dict) -> float:
-    hours = (a.get("duration") or 0) / 3600
-    return (a["tss"] / (hours * 100)) ** 0.5 if hours and a.get("tss") else 0.0
-
-
-def _activity_hard(a: dict) -> bool:
-    """Hart nach denselben Grenzen wie Pläne (Zonen bzw. IF, zones.activity_level); ohne Zonen und IF grob über den
-    TSS je Stunde wie ein IF ab der Hart-Grenze des Rads (88 %)."""
-    m = a.get("metrics") or {}
-    if m.get("hr_zones") or m.get("if"):
-        return zones.activity_level(a.get("sport"), m)[1]
-    return _activity_if(a) >= zones.ZONE_MODEL["ride"]["hard"] / 100
 
 
 def _downgrade(kind: str) -> str:
@@ -205,7 +210,7 @@ def analyze(series: list[dict], activities: list[dict], wellness: dict, settings
         basis = "Zonen"
     else:
         total_time = sum(a["duration"] or 0 for a in recent)
-        hard_time, mid_time = sum(a["duration"] or 0 for a in recent if _activity_hard(a)), None
+        hard_time, mid_time = sum(a["duration"] or 0 for a in recent if zones.activity_hard(a)), None
         basis = "geschätzt"
     if total_time > 3600 * 4:
         hard_count = sum(a.get("id") in hard_ids for a in recent)
@@ -254,11 +259,12 @@ def _week_budgets(settings: dict, today: date, last_day: date) -> dict:
         info = periodization.week_info(settings, week)
         slots = [(i, n, slot) for i in range(7) for n, slot in enumerate(slots_for(settings, week + timedelta(days=i)))]
         hours = info["target_hours"]
-        fixed = sum(_fixed_minutes(s, info["block"], hours) or 0 for _, _, s in slots if s["sport"] not in ENDURANCE)
+        share = _fixed_share([s for _, _, s in slots], info["block"], hours)
+        fixed = sum(_fixed_minutes(s, info["block"], share) or 0 for _, _, s in slots if s["sport"] not in ENDURANCE)
         endurance_minutes = max(hours * 60 - fixed, 0)
         dropped = _fit_pattern([s for _, _, s in slots], endurance_minutes)
         weight = sum(_weight(s) for k, (_, _, s) in enumerate(slots) if s["sport"] in ENDURANCE and k not in dropped)
-        budgets[week.isoformat()] = {"info": info, "per_weight": endurance_minutes / weight if weight else 0.0,
+        budgets[week.isoformat()] = {"info": info, "fixed_share": share, "per_weight": endurance_minutes / weight if weight else 0.0,
                                      "dropped": {(slots[k][0], slots[k][1]) for k in dropped}}
         week += timedelta(weeks=1)
     return budgets
@@ -277,6 +283,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
     race = periodization.race_date(settings)
     planned = [w for w in workouts if w.get("status") != "done" and w["date"] >= today.isoformat()]
     triathlon = (settings.get("main_sport") or "triathlon") == "triathlon"
+    endurance = any(has_sport(settings, x) for x in ENDURANCE)  # sonst ist Dehnen selbst Training, kein Ruhetag
     rides = has_sport(settings, "ride")  # Laufpause: lockeres Rad nur für Leute, die auch Rad fahren
 
     taken_by_day: dict[str, list[str]] = {}
@@ -291,7 +298,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
     # Harte Einheiten je Sport (erledigt oder geplant) – Abstand gilt in beide Richtungen
     hard_dates: dict[str, set[date]] = {}
     for a in activities:
-        if _activity_hard(a):
+        if zones.activity_hard(a):
             hard_dates.setdefault(a["sport"], set()).add(date.fromisoformat(a["date"]))
     hard_planned = {(w["date"], w.get("sport")) for w in planned if templates.is_hard_workout(w)}
     for d, sport in hard_planned:
@@ -332,7 +339,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
         open_slots = _open_slots(slots, taken_by_day.get(iso, []))
         if days_left == 2:
             suggestions.append({**base, "kind": "rest", "reasons": ["2 Tage vor dem Wettkampf: Ruhetag"]})
-        elif not any(s["sport"] != "mobility" for s in slots) and not taken_by_day.get(iso):
+        elif not any(s["sport"] != "mobility" for s in slots) and not taken_by_day.get(iso) and (endurance or not slots):
             suggestions.append({**base, "kind": "rest", "reasons": ["Ruhetag laut Wochenmuster"]})
 
         hard_today = {sport for (d, sport) in hard_planned if d == iso}
@@ -346,7 +353,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
                     continue  # Laufpause: Rad ist an dem Tag ohnehin geplant bzw. wird nie gefahren
                 sport, slot_type = "ride", "recovery"
                 reasons.append(f"Laufpause nach {race_name} (Tag {effect['days']}/{effect['no_run']}) – Rad statt Laufen")
-            minutes = _fixed_minutes(slot, block, info["target_hours"]) if sport == slot["sport"] else None
+            minutes = _fixed_minutes(slot, block, week["fixed_share"]) if sport == slot["sport"] else None
 
             if sport == "mobility":
                 kind = "mobility"
@@ -355,7 +362,7 @@ def plan_days(settings: dict, today: date, state: dict, workouts: list[dict], ac
                     continue  # keine neuen Muskelreize kurz vor dem Rennen
                 if effect and (effect["type"] == "before" or effect["days"] <= effect["rest"]):
                     continue  # rund um Wettkämpfe kein Stabi
-                kind = "stabi"
+                kind = _strength_kind(settings, day) if slot_type == "hard" else "stabi"
             else:
                 minutes = week["per_weight"] * _weight(slot)
                 if slot_type == "hard":

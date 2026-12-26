@@ -25,7 +25,7 @@ DEFAULT_SETTINGS = {
     "birth_year": 0,             # Einrichtung (optional): Startwerte schätzen – 0 / "" = keine Angabe
     "sex": "",                   # m | f
     "level": "",                 # zones.LEVELS
-    "main_sport": "triathlon",   # Schwerpunkt: triathlon | run | ride | row → Wochenmuster, Felder, Texte
+    "main_sport": "triathlon",   # Schwerpunkt: MAIN_SPORTS → Wochenmuster, Felder, Texte
     "watch_platform": "",        # Uhr/Radcomputer: garmin | polar | suunto | coros | wahoo | other | none ("" = nie gewählt)
     "intervals_api_key": "",     # intervals.icu (Polar, Suunto, Coros, Wahoo …); leer = Wert aus .env
     "intervals_athlete_id": "",  # z. B. i12345; leer = Wert aus .env
@@ -111,8 +111,27 @@ DEFAULT_PATTERNS = {
         "sat": [_slot("long", "row")],
         "sun": [_slot("easy", "row"), _slot("easy", "mobility")],
     },
+    "swim": {
+        "mon": [_slot("easy", "mobility")],
+        "tue": [_slot("hard", "swim"), _slot("easy", "strength")],
+        "wed": [_slot("easy", "swim")],
+        "thu": [_slot("hard", "swim")],
+        "fri": [_slot("easy", "strength")],
+        "sat": [_slot("long", "swim")],
+        "sun": [_slot("easy", "mobility")],
+    },
+    "strength": {  # ganzer Körper an 3 Tagen mit Pause dazwischen (ACSM 2009: Einsteiger 2–3 Tage pro Woche)
+        "mon": [_slot("hard", "strength")],
+        "tue": [_slot("easy", "mobility")],
+        "wed": [_slot("hard", "strength")],
+        "thu": [],
+        "fri": [_slot("hard", "strength")],
+        "sat": [_slot("easy", "mobility")],
+        "sun": [],
+    },
 }
-MAIN_SPORTS = {"triathlon": "Triathlon", "run": "Laufen", "ride": "Radfahren", "row": "Rudern"}
+MAIN_SPORTS = {"triathlon": "Triathlon", "run": "Laufen", "ride": "Radfahren", "swim": "Schwimmen", "row": "Rudern",
+               "strength": "Kraft & Fitness"}
 
 
 # Standard-Wochenmuster der ersten Version (eine Einheit pro Tag, ohne Schwimmen)

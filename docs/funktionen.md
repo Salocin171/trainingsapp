@@ -22,7 +22,7 @@ Wie die App rechnet und was die einzelnen Teile der Oberfläche tun. Kurzfassung
 Beim ersten Start führt die **Einrichtung** in fünf Schritten durch: Sport, Uhr, Werte, Ziel, Zeiten & Autostart.
 Später: *Einstellungen → Einrichtung erneut durchgehen*.
 
-- **Schwerpunkt** (`main_sport`): Triathlon, Laufen, Radfahren oder Rudern. Danach richten sich das Standard-Wochenmuster
+- **Schwerpunkt** (`main_sport`): Triathlon, Laufen, Radfahren, Schwimmen, Rudern oder Kraft & Fitness. Danach richten sich das Standard-Wochenmuster
   (`db.DEFAULT_PATTERNS`), welche Schwellen abgefragt werden, die Wettkampfarten in der Auswahl, der Blockfokus, die
   Hinweise im wettkampfspezifischen Block und der KI-Auftrag (Rolle, Schwellen, Zonen, typische Woche). Ein nie
   angepasstes Wochenmuster wechselt beim Umstellen mit; ein eigenes bleibt. Koppelläufe gibt es nur beim Triathlon,
@@ -128,9 +128,15 @@ der ursprüngliche.
   letzten Abgleich geändert hat oder der Wert der App nicht gemessen ist; sonst bleibt der eigene (z. B. aus einem Test),
   die Abweichung wird gemeldet. Weichen die Pulszonen der Garmin-Uhr von denen der App ab, nennt die App die bpm zum
   Eintragen.
+- **Kraft & Fitness**: Krafttraining, Stabi und Dehnen als Schwerpunkt. Ohne Ausdauer im Wochenmuster füllen sie die
+  Wochenstunden (`recommend._fixed_share`), sonst bleiben sie Ergänzung. Harte Krafttage bekommen **Kraft A** und **Kraft B**
+  im Wechsel (ganzer Körper, 8–12 Wiederholungen, Runden = Sätze), leichte den Stabi-Zirkel. Alle Vorlagen, auch
+  Dehnen / Yoga, bestehen aus Übungen (`templates.CIRCUITS`); die Details zeigen sie als Liste, der Timer führt hindurch.
+  Beim Dehnen kommt auf der Garmin-Uhr nur die Dauer an.
 - **Einrichtung**: optional Geburtsjahr, Geschlecht und Niveau → „Startwerte schätzen“ (Maximalpuls nach Tanaka bzw.
   bei Frauen nach Gulati, LTHR 85/88/90 % davon, FTP aus W/kg nach der Allen/Coggan-Bewertung, Laufschwelle aus VDOT
-  30/40/50). Geschätzte Werte stehen als „geschätzt“, die App schlägt passende Tests vor.
+  30/40/50; Lauf-, Schwimm- und Rudertempo bei Frauen 7–10 % langsamer, ohne Angabe die Mitte, `zones.SEX_SPEED`).
+  Geschätzte Werte stehen als „geschätzt“, die App schlägt passende Tests vor.
 
 ## Einstellungen
 

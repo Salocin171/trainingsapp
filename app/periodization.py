@@ -53,14 +53,19 @@ SPORT_FOCUS = {
     "row": {"base": "Aerobe Grundlage (UT2), Technik, Kraft/Stabi aufbauen",
             "build2": "Längere Schwellenintervalle, Umfang steigt weiter",
             "peak": "Wettkampftempo und Renneinteilung, kurze harte Intervalle"},
+    "swim": {"build2": "Längere Schwellensätze, Umfang steigt weiter",
+             "peak": "Wettkampftempo, Renneinteilung und Freiwasser üben"},
+    "strength": {"base": "Saubere Technik, Umfang aufbauen, Beweglichkeit", "build1": "Gewichte steigern, 8–12 Wiederholungen",
+                 "build2": "Schwerer, weniger Wiederholungen", "peak": "Wettkampfübungen, schwer und mit langen Pausen"},
 }
 # Ohne Wettkampf (kein Datum) gibt es keinen Taper – der Grundlagen-Block bekommt einen allgemeinen Fokus
 NO_RACE_FOCUS = "Allgemeine Fitness: Umfang im Belastungsrhythmus, etwas Intensität, Kraft/Stabi"
+NO_RACE_STRENGTH = "Ganzer Körper, 8–12 Wiederholungen, Gewicht nach und nach steigern, dazu Dehnen"
 
 
 def focus(block: str, settings: dict) -> str:
     if block == "base" and not settings.get("goal_date"):
-        return NO_RACE_FOCUS
+        return NO_RACE_STRENGTH if settings.get("main_sport") == "strength" else NO_RACE_FOCUS
     return SPORT_FOCUS.get(settings.get("main_sport") or "", {}).get(block) or BLOCK_FOCUS[block]
 
 
@@ -101,7 +106,8 @@ def _cycle(settings: dict, week_start: date, weeks_out: int | None, taper_len: i
     if weeks_out is not None:  # rückwärts vom Rennen: letzte Woche vor dem Tapering = letzte Belastungswoche
         pos = (weeks_out - taper_len + 1) % n
         return (n if pos == 0 else n - pos, pos == 0)
-    pos = week_start.isocalendar().week % n
+    # Wochen durchzählen statt Kalenderwoche: Nach einem Jahr mit 53 Wochen käme sonst Woche 1 zweimal
+    pos = ((week_start - date(2025, 12, 29)).days // 7 + 1) % n
     return (n if pos == 0 else pos, pos == 0)
 
 

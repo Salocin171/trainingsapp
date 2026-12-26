@@ -22,7 +22,7 @@ const clamp = (value, [lo, hi]) => Math.min(hi, Math.max(lo, value));
 // Übung: {name, reps?, seconds?}; ältere Zirkel speichern nur den Namen. Wiederholungen ohne Zahl: reps 0.
 // Eingabe eine pro Zeile, Kurzform hinter dem letzten „|“: „12 Wdh“, „Wdh“ oder „45 s“ (wie plan_import.py)
 const exerciseOf = (e) => (typeof e === "string" ? { name: e } : e);
-const repsLabel = (reps) => (reps ? `${reps} Wdh` : "Wdh");
+export const repsLabel = (reps) => (reps ? `${reps} Wdh` : "Wdh");
 const exerciseLine = (e) => e.name + ("reps" in e ? ` | ${repsLabel(e.reps)}` : e.seconds ? ` | ${e.seconds} s` : "");
 function parseExerciseLine(line) {
   const bar = line.lastIndexOf("|"), tail = line.slice(bar + 1).trim(), name = line.slice(0, bar).trim();

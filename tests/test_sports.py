@@ -41,7 +41,7 @@ def test_settings_accept_new_sports_and_race_types():
     for bad in ({"main_sport": "golf"}, {"race_type": "darts"}, {"watch_platform": "nokia"}):
         assert client.put("/api/settings", json=bad).status_code == 422, bad
     meta = client.get("/api/meta").json()
-    assert set(meta["default_patterns"]) == set(meta["main_sports"]) == {"triathlon", "run", "ride", "row"}
+    assert set(meta["default_patterns"]) == set(meta["main_sports"]) == {"triathlon", "run", "ride", "row", "swim", "strength"}
 
 
 def test_suggestions_can_be_switched_off():
@@ -313,3 +313,53 @@ def test_file_with_two_points_at_the_same_second():
     stream = activity_files._stream([{"time": t, "hr": 120.0}, {"time": t, "hr": 120.0, "speed": 3.0},
                                      {"time": t + timedelta(seconds=1), "hr": 121.0, "speed": 3.0}])
     assert stream["t"] == [0, 0, 1] and stream["speed"] == [None, 3.0, 3.0]
+
+
+def test_strength_and_stretching_as_main_sport():
+    """Kraft & Fitness: Die Wochenstunden gehen in Kraft und Dehnen, alles mit Übungen, Kraft A und B im Wechsel."""
+    from app import plan_prompt, recommend, templates
+    from app.workouts import total_duration
+    s = {**SETTINGS, "main_sport": "strength", "goal_date": "", "week_hours": 4, "recovery_every": 0,
+         "week_pattern": db.DEFAULT_PATTERNS["strength"]}
+    days = recommend.plan_days(s, date(2027, 1, 11), {"ctl": 15, "atl": 15}, [], [], {}, 14)
+    planned = [d for d in days if d.get("workout")]
+    assert [d["kind"] for d in planned if d["sport"] == "strength"] == ["kraft_a", "kraft_b"] * 3 or \
+        [d["kind"] for d in planned if d["sport"] == "strength"] == ["kraft_b", "kraft_a"] * 3
+    assert all(d["workout"]["circuit"]["exercises"] for d in planned)
+    assert sum(total_duration(d["workout"]["steps"]) for d in planned) / 3600 == pytest.approx(8, rel=0.15)
+    rest = [d["date"] for d in days if d["kind"] == "rest"]
+    assert rest == ["2027-01-14", "2027-01-17", "2027-01-21", "2027-01-24"]  # Dehnen ist hier Training, kein Ruhetag
+    for kind in templates.CIRCUITS:  # die Übungen füllen die gewünschte Dauer
+        lo, hi = templates.limits(kind, "")
+        for minutes in (max(lo, 25), 45, hi):
+            w = templates.build(kind, "strength", minutes)
+            assert abs(total_duration(w["steps"]) / 60 - minutes) <= 8 and w["circuit"]["work"] in range(40, 91)
+
+    text = plan_prompt.build(s, date(2027, 1, 11), 2, [], default_pattern=s["week_pattern"])
+    assert "Kraft- und Fitnesstrainer" in text and "kraft_a" in text
+    assert not any(x in text for x in ("LTHR Laufen", "Zonen ", "ftp_20", "% bedeutet"))
+    mixed = {**s, "week_pattern": {**s["week_pattern"], "sun": [{"type": "easy", "sport": "row"}]}}
+    assert "Zonen Rudern" in plan_prompt.build(mixed, date(2027, 1, 11), 2, [])
+
+
+def test_estimates_differ_by_sex_and_manual_sessions_use_their_own_sport():
+    from app import zones
+    man, woman, unknown = (zones.estimate_thresholds(1990, x, "fortgeschritten", 65, 2026) for x in ("m", "f", ""))
+    for key in ("threshold_pace", "css", "row_pace"):
+        assert man[key] < unknown[key] < woman[key] <= man[key] * 1.12
+    s = {**SETTINGS, "lthr_run": 160, "lthr_row": 150}
+
+    def hard(sport, **kw):
+        tss, source = zones.activity_tss(sport, 3600, s, **kw)
+        return zones.activity_hard({"sport": sport, "duration": 3600, "tss": tss, "metrics": {"tss_source": source}})
+    # Ø-Puls: hart ab Z4 der Sportart (95 % LTHR), Anstrengung ab 8; Kraft zählt nie als harte Ausdauereinheit
+    assert [hard("run", avg_hr=x) for x in (135, 148, 154)] == [False, False, True]
+    assert [hard("row", avg_hr=x) for x in (125, 138, 145)] == [False, False, True]
+    assert [hard("run", rpe=x) for x in (4, 7, 8)] == [False, False, True] and not hard("strength", rpe=9)
+
+
+def test_week_rhythm_without_race_survives_a_year_with_53_weeks():
+    from app import periodization
+    s = {**SETTINGS, "goal_date": "", "cycle_start": "", "recovery_every": 4}
+    weeks = [periodization.week_info(s, date(2026, 12, 14) + timedelta(weeks=i))["cycle_week"] for i in range(5)]
+    assert weeks == [3, 4, 1, 2, 3]

@@ -39,7 +39,7 @@ server = MCPServer(
     name="trainingsapp",
     title="Trainingsapp",
     instructions=(
-        "Persönliche Trainingsapp für Triathlon, Laufen, Rad und Rudern (Schwerpunkt: main_sport in den Einstellungen; "
+        "Persönliche Trainingsapp für Triathlon, Laufen, Rad, Schwimmen, Rudern und Kraft/Fitness (Schwerpunkt: main_sport in den Einstellungen; "
         "Vorbereitung auf das Saisonziel oder allgemeine Fitness ohne Wettkampf). Daten: geplante Workouts, importierte "
         "Aktivitäten (Garmin, intervals.icu, Dateien, von Hand), Belastung (CTL/ATL/TSB), Periodisierung bis zum "
         "Wettkampf, Vorschläge mit Begründung. Sportarten: swim, bike, run, row (Rudern), strength (Stabi), mobility "
@@ -297,7 +297,7 @@ def estimate_zones(run_results: list[dict] | None = None, swim_results: list[dic
 
 @server.tool(annotations=READ)
 def get_settings() -> dict:
-    """Einstellungen: main_sport (triathlon|run|bike|row), Schwellen (ftp, lthr_run, lthr_ride, lthr_row,
+    """Einstellungen: main_sport (triathlon|run|bike|swim|row|strength), Schwellen (ftp, lthr_run, lthr_ride, lthr_row,
     threshold_pace s/km, css s/100 m, row_pace s/500 m, max_hr, weight; null = unbekannt) mit Herkunft je Schwelle
     (threshold_meta: standard/vermutlich_standard/geschätzt = nicht gemessen, test/garmin/intervals/manuell) und
     threshold_hints (Plausibilität), Wettkampf (goal_name, goal_date, race_type;
@@ -346,7 +346,7 @@ def create_workout(date: str, sport: str, name: str = "", description: str = "",
             Trittfrequenz optional (selten nötig): "i8@90-95 90rpm" bzw. "cadence": [85, 95].
     time: Startzeit "07:30" (kommt vorne in den Namen). fueling: {"before", "during", "after", "day"} als Text →
             KH-Block in der Beschreibung; ohne fueling berechnet die App die Ernährung selbst.
-    template: recovery, endurance, long, race_pace, tempo, sweetspot, threshold, vo2max, openers, brick, stabi, mobility;
+    template: recovery, endurance, long, race_pace, tempo, sweetspot, threshold, vo2max, openers, brick, stabi, kraft_a, kraft_b, mobility;
             FTP-Tests (nur bike, feste Dauer): ftp_20, ftp_ramp, ftp_cp (3 + 12 min), ftp_12 (1 min Sprint, 20 min locker,
             12 min Vollgas) – nach dem Import fragt die App den Nutzer, ob sie die neue FTP übernehmen soll.
     target: power | pace | hr (Standard je Sport) – gilt für alle Schritte ohne eigenes "target".
@@ -534,7 +534,7 @@ def update_settings(values: dict) -> dict:
     Erlaubt: ftp, lthr_run, lthr_ride, lthr_row, max_hr, threshold_pace (s/km), css (s/100 m), row_pace (s/500 m) –
     null = unbekannt; unplausible Werte (z. B. LTHR über dem Maximalpuls) lehnt die App ab, Auffälliges steht in
     threshold_hints. Werte aus einem Test mit {"threshold_meta": {"ftp": {"source": "test"}}} kennzeichnen.
-    main_sport (triathlon|run|bike|row), suggestions (bool), heat_training (bool), weight, sweat_rate (l/h), goal_name,
+    main_sport (triathlon|run|bike|swim|row|strength), suggestions (bool), heat_training (bool), weight, sweat_rate (l/h), goal_name,
     goal_date ("" = ohne Wettkampf), race_type (Schlüssel wie bei add_race), week_hours (gilt ab der laufenden Woche, frühere Wochen behalten ihr Soll),
     week_hours_history ([{"start": Montag | "" = von Anfang an, "hours": h}] – Wochenstunden früherer Wochen korrigieren), recovery_every, cycle_start (Montag der 1. Belastungswoche, "" = vom
     Wettkampf rückwärts), taper_weeks (0 = Standard), target_ctl, week_pattern, auto_sync (garmin, intervals, zwift,

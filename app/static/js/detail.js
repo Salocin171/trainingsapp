@@ -4,7 +4,7 @@ import { openEditor } from "./editor.js";
 import { escapeHtml, fmtDate, fmtMin, fmtNum, sportColor } from "./format.js";
 import { kindLabel, SPORT_LABEL, TIMER_SPORTS } from "./labels.js";
 import { acceptSuggestion } from "./sidebar.js";
-import { openCircuit } from "./timer.js";
+import { openCircuit, repsLabel } from "./timer.js";
 import { openCopy, saveToLibrary } from "./planning.js";
 import { absoluteRange, drawProfile, fmtMeters, isFlat, workoutStats } from "./workout.js";
 
@@ -39,8 +39,14 @@ function renderDetailSteps(w) {
   const items = (w.steps || []).map((s) => s.kind === "repeat"
     ? `<li>${s.count} × ( ${s.steps.map((c) => stepLine(c, w)).join(" / ")} )</li>`
     : `<li>${stepLine(s, w)}</li>`);
-  $("#d-steps").innerHTML = items.join("");
-  $("#d-steps-box").hidden = !items.length || isFlat(w.sport);
+  // Kraft und Dehnen: statt der Schritte die Übungen, gleich aufgeklappt
+  const c = isFlat(w.sport) && w.circuit?.exercises?.length ? w.circuit : null;
+  const exercises = (c?.exercises || []).map((e) => (typeof e === "string" ? { name: e } : e)).map((e) => `<li>${escapeHtml(e.name)} · <span class="abs">${
+    e.reps != null ? repsLabel(e.reps) : `${e.seconds || c.work} s`}${e.weight ? ` · ${fmtNum(e.weight)} kg` : ""}</span></li>`);
+  $("#d-steps").innerHTML = (c ? exercises : items).join("");
+  $("#d-steps-title").textContent = c ? `Übungen, ${c.rounds} ${c.rounds === 1 ? "Runde" : "Runden"}` : "Ablauf";
+  $("#d-steps-box").open = Boolean(c);
+  $("#d-steps-box").hidden = c ? false : !items.length || isFlat(w.sport);
 }
 
 function fuelCell(label, q, sub = "", src = "") {

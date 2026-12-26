@@ -30,7 +30,7 @@ Einstellungen „Automatisch senden“ aktiv ist. Ein vollständiges Beispiel li
 | `workouts[]` | alternativ Workouts mit festem `date` (JJJJ-MM-TT) |
 | `sport` | `swim`, `bike`, `run`, `row`, `strength` (Stabi), `mobility` (Dehnen/Yoga), `other` – auch `ride`, `Radfahren`, `running` … werden erkannt |
 | `target` | `power` (% FTP, nur Rad), `pace` (% der Schwellen- bzw. CSS-Geschwindigkeit, mehr % = schneller), `hr` (% LTHR) – Standard je Sport; gilt für alle Schritte ohne eigenes Ziel. Mit `template` rechnet die App die Prozente der Vorlage in das gewählte Ziel um |
-| `template` + `minutes` | Vorlage statt Schritten: `recovery`, `endurance`, `long`, `race_pace`, `tempo`, `sweetspot`, `threshold`, `vo2max`, `openers`, `brick`, `stabi`, `mobility` |
+| `template` + `minutes` | Vorlage statt Schritten: `recovery`, `endurance`, `long`, `race_pace`, `tempo`, `sweetspot`, `threshold`, `vo2max`, `openers`, `brick`, `stabi`, `kraft_a`, `kraft_b`, `mobility` |
 | `name`, `description` | Name und Beschreibung (optional) |
 | `time` | Startzeit, z. B. `"07:00"` – steht dann vorne im Namen; daraus berechnet die Ernährung den Zeitpunkt |
 | `steps` (Kurzform) | `"w15@50-75, 4x(i8@97-102, r4@50-55), c10@50-65"` – `w` Einwärmen, `i` Intervall, `r` Erholung, `s` Konstant, `c` Ausfahren; Zahl = Minuten, `s` dahinter = Sekunden (`r20s`), `km` oder `mtr` = Strecke statt Zeit (`i1km`, `i400mtr`; Schwimmen, Rad, Laufen, Rudern); `@von-bis` in %; `4x(…)` = Wiederholung; `hr` / `pace` / `power` hinter den % gibt dem Schritt ein eigenes Ziel (`w15@70-80hr` = Einwärmen nach Puls); optional Trittfrequenz dahinter (`i8@90-95 90rpm`, `85-95rpm`). Spart gut 80 % Text gegenüber der Liste |

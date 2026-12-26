@@ -209,7 +209,7 @@ export function openSettings(section = "sport") {
   fill(s);
   fillCalendarSelect(sform.mac_calendar, s.mac_calendar);
   $("#race-type").innerHTML = raceTypeOptions(s.main_sport);
-  $("#race-type").value = { run: "run_10k", ride: "ride", row: "row_2k" }[s.main_sport] || "run_half";
+  $("#race-type").value = { run: "run_10k", ride: "ride", row: "row_2k", swim: "other", strength: "other" }[s.main_sport] || "run_half";
   renderRaceTypeHint();
   renderRaces();
   renderPattern();

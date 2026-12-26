@@ -20,6 +20,8 @@ const STEPS = [
     text: "Melde dich hier unter „Krankheit“ krank. Deine Trainings werden pausiert und von den Geräten genommen. Bist du wieder gesund, steigst du locker ein und alles geht zurück an die Geräte." },
   { since: "2026-12-27", page: "kalender", at: '#btn-new, [data-click="btn-new"]', title: "Workouts baust du jetzt schneller",
     text: "Sportart antippen, Vorlage wählen, Dauer einstellen, fertig. Oder du setzt es aus Bausteinen zusammen, nach Zeit oder Strecke, und gibst Watt, Puls oder Pace direkt ein. Was du öfter brauchst, speicherst du als eigene Vorlage." },
+  { since: "2026-12-28", page: "kalender", at: '#btn-new, [data-click="btn-new"]', title: "Kraft und Dehnen mit fertigen Übungen",
+    text: "Neu sind die Vorlagen Kraft A und Kraft B, und auch Dehnen / Yoga besteht jetzt aus Übungen. Ein Klick auf eine Einheit zeigt sie, der Timer führt dich hindurch. In den Einstellungen gibt es außerdem die Schwerpunkte Schwimmen und Kraft & Fitness." },
 ];
 const PAD = 8, GAP = 16, EDGE = 12;  // Rand um die gezeigte Stelle, Abstand der Karte davon und vom Fensterrand
 

@@ -12,7 +12,7 @@ import { bindPlanning, deleteFromLibrary, libraryFor, libraryItem, loadLibrary, 
 import { guardClose } from "./sheet.js";
 
 const editor = $("#editor"), form = $("#editor-form");
-const START_MINUTES = { recovery: 40, long: 120, stabi: 30, mobility: 25 };  // Dauer beim ersten Klick, sonst 60 min
+const START_MINUTES = { recovery: 40, long: 120, stabi: 30, kraft_a: 45, kraft_b: 45, mobility: 25 };  // Dauer beim ersten Klick, sonst 60 min
 let current = null;    // das Workout im Editor (Schritte und Zirkel werden direkt darin geändert)
 let template = null;   // geladene Vorlage {key, minutes} bzw. eigene {own}, solange nichts von Hand geändert ist
 let named = false;     // Name von Hand vergeben – sonst folgt er dem Inhalt („own“: kam von einer eigenen Vorlage)
@@ -27,7 +27,7 @@ const snapshot = () => JSON.stringify([readForm(), chosenDevices()]);
 export async function openEditor(workout, asTemplate = null) {
   making = asTemplate;
   // Neues Workout: Sportart des Schwerpunkts (beim Triathlon Rad)
-  const sport = { run: "run", ride: "ride", row: "row" }[state.settings.main_sport] || "ride";
+  const main = state.settings.main_sport, sport = main in SPORT_LABEL ? main : "ride";
   const w = current = { sport, target: DEFAULT_TARGET[workout?.sport || sport] || "hr", name: "", description: "", steps: [], status: "planned",
     ...structuredClone(workout) };
   template = null;

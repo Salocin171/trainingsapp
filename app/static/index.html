@@ -289,7 +289,7 @@
       <div id="d-facts" class="facts detail-facts"></div>
       <svg id="d-profile" viewBox="0 0 600 90" preserveAspectRatio="none"></svg>
       <details id="d-steps-box" class="detail-steps">
-        <summary>Ablauf</summary>
+        <summary id="d-steps-title">Ablauf</summary>
         <ol id="d-steps"></ol>
       </details>
 
@@ -360,6 +360,16 @@
                 <input type="radio" name="main_sport" value="row">
                 <span class="stripe"><i class="sport-row"></i></span>
                 <span class="choice-text"><b>Rudern</b><small>Ergometer und Boot, 2000 m bis Langstrecke</small></span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="main_sport" value="swim">
+                <span class="stripe"><i class="sport-swim"></i></span>
+                <span class="choice-text"><b>Schwimmen</b><small>Becken oder Freiwasser</small></span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="main_sport" value="strength">
+                <span class="stripe"><i class="sport-strength"></i><i class="sport-mobility"></i></span>
+                <span class="choice-text"><b>Kraft &amp; Fitness</b><small>Krafttraining, Stabi und Dehnen mit fertigen Übungen</small></span>
               </label>
             </div>
             <p class="hint">Kraft und Dehnen plant die App bei jeder Sportart mit ein.</p>
@@ -861,7 +871,9 @@
                 <label><input type="radio" name="main_sport" value="triathlon"><span>Triathlon</span></label>
                 <label><input type="radio" name="main_sport" value="run"><span>Laufen</span></label>
                 <label><input type="radio" name="main_sport" value="ride"><span>Radfahren</span></label>
+                <label><input type="radio" name="main_sport" value="swim"><span>Schwimmen</span></label>
                 <label><input type="radio" name="main_sport" value="row"><span>Rudern</span></label>
+                <label><input type="radio" name="main_sport" value="strength"><span>Kraft &amp; Fitness</span></label>
               </div>
             </div>
             <div class="field">
@@ -872,7 +884,7 @@
               </div>
             </div>
             <div class="grid" data-goal="race">
-              <label>Wettkampf <input name="goal_name" placeholder="z. B. Ironman Hamburg"></label>
+              <label>Wettkampf <input name="goal_name" placeholder="z. B. Stadtlauf Hamburg"></label>
               <label>Datum <input type="date" name="goal_date"></label>
               <label>Art <select name="race_type"></select></label>
             </div>

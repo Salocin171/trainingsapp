@@ -4,6 +4,7 @@ Intensitäten in % von FTP (Rad), % der Schwellengeschwindigkeit (Lauf, Rudern) 
 CSS-Geschwindigkeit (Schwimmen). Kraft/Stabi und Dehnen/Yoga haben kein Intensitätsziel (0 %).
 Eigene Vorlagen: Funktion schreiben und in TEMPLATES eintragen.
 """
+from math import ceil
 from typing import Callable, NamedTuple
 
 from . import exercises, zones
@@ -112,6 +113,38 @@ def stabi_circuit(rounds: int) -> dict:
     return {**STABI_CIRCUIT, "rounds": rounds, "exercises": items}
 
 
+# Krafttraining für den ganzen Körper in zwei Varianten, mit Gewichten oder ohne; Runden = Sätze. 8–12 Wiederholungen und
+# Übungen über mehrere Gelenke nach ACSM 2009 (Progression Models in Resistance Training), Auswahl eigene.
+KRAFT_CIRCUIT = {"work": 45, "rest": 45, "round_rest": 120}
+KRAFT_EXERCISES = {
+    "kraft_a": [("Goblet-Kniebeuge", "SQUAT/GOBLET_SQUAT", 10), ("Liegestütze", "PUSH_UP/PUSH_UP", 10),
+                ("Rumänisches Kreuzheben", "DEADLIFT/ROMANIAN_DEADLIFT", 10),
+                ("Rudern einarmig, je Seite", "ROW/ONE_ARM_BENT_OVER_ROW", 10), ("Ausfallschritte, je Seite", "LUNGE/LUNGE", 10),
+                ("Wadenheben", "CALF_RAISE/STANDING_CALF_RAISE", 12), ("Plank", "PLANK/PLANK", None)],
+    "kraft_b": [("Bulgarische Kniebeuge, je Seite", "LUNGE/DUMBBELL_BULGARIAN_SPLIT_SQUAT", 8),
+                ("Überkopfdrücken", "SHOULDER_PRESS/STRICT_PRESS", 10), ("Glute Bridge", "HIP_RAISE/HIP_RAISE", 12),
+                ("Rudern mit Band", "BANDED_EXERCISES/ROW", 12), ("Step-ups, je Seite", "SQUAT/STEP_UP", 10),
+                ("Dead Bug", "HIP_STABILITY/DEAD_BUG", 10), ("Seitstütz", "PLANK/SIDE_PLANK", None)],
+}
+MOBILITY_EXERCISES = ["Katze-Kuh", "Hüftbeuger rechts", "Hüftbeuger links", "Oberschenkelrückseite rechts",
+                      "Oberschenkelrückseite links", "Waden rechts", "Waden links", "Brustwirbelsäule drehen rechts",
+                      "Brustwirbelsäule drehen links", "Herabschauender Hund", "Brust und Schultern", "Kindhaltung"]
+MOBILITY_ROUND = 20  # Minuten je Runde: so bleiben 40–90 s je Dehnung
+
+
+def kraft_circuit(kind: str, minutes: int) -> dict:
+    items = [{"name": n, "garmin": key, **({"reps": reps} if reps else {})} for n, key, reps in KRAFT_EXERCISES[kind]]
+    return _with_rounds({**KRAFT_CIRCUIT, "exercises": items}, minutes)
+
+
+def mobility_circuit(minutes: int) -> dict:
+    """Ein Durchgang je angefangene 20 min; die Haltezeit füllt die Dauer aus."""
+    n, rounds = len(MOBILITY_EXERCISES), ceil(minutes / MOBILITY_ROUND)
+    work = (minutes * 60 - 10 * (n * rounds - 1)) / (n * rounds)
+    return {"work": 5 * round(work / 5), "rest": 10, "rounds": rounds, "round_rest": 10,
+            "exercises": [{"name": x} for x in MOBILITY_EXERCISES]}
+
+
 def circuit_exercises(circuit: dict) -> list[dict]:
     """Übungen als {"name", "garmin"?, "reps"?, "seconds"?, "weight"?} – ältere Zirkel speichern nur Namen
     (= Zeit wie "work", Garmin-Übung über den Namen, siehe exercises.resolve)."""
@@ -144,17 +177,20 @@ def circuit_block(circuit: dict, around: list[dict] = ()) -> list[dict]:
             + [s for s in around if s.get("kind") == "cooldown"])
 
 
-def _stabi_rounds(minutes: int) -> int:
-    one, pause = circuit_seconds(stabi_circuit(1)), STABI_CIRCUIT["round_rest"]
-    return max(1, round((minutes * 60 + pause) / (one + pause)))
+def _with_rounds(circuit: dict, minutes: int) -> dict:
+    """So viele Runden, dass der Zirkel am besten in die Minuten passt."""
+    one, pause = circuit_seconds({**circuit, "rounds": 1}), circuit["round_rest"]
+    return {**circuit, "rounds": max(1, round((minutes * 60 + pause) / (one + pause)))}
 
 
-def stabi(sport, minutes):
-    return circuit_block(stabi_circuit(_stabi_rounds(minutes)))
+# Zirkel der Vorlagen für Kraft, Stabi und Dehnen: Minuten → Zirkel
+CIRCUITS = {"stabi": lambda minutes: _with_rounds(stabi_circuit(1), minutes), "mobility": mobility_circuit,
+            "kraft_a": lambda minutes: kraft_circuit("kraft_a", minutes),
+            "kraft_b": lambda minutes: kraft_circuit("kraft_b", minutes)}
 
 
-def mobility(sport, minutes):
-    return [step("steady", minutes, 0)]
+def _circuit(kind: str):
+    return lambda sport, minutes: circuit_block(CIRCUITS[kind](minutes))
 
 
 # FTP-Tests (nur Rad, feste Dauer). Abschnitte „so hart wie möglich“ ohne Ziel: eine Vorgabe auf der Uhr würde bremsen.
@@ -202,8 +238,10 @@ TEMPLATES = {
     "vo2max": Template("VO2max", _with_intervals("vo2max", "vo2"), 40, 90, True, ENDURANCE_SPORTS),
     "openers": Template("Aktivierung", _with_intervals("openers", "open"), 20, 50, False, ENDURANCE_SPORTS),
     "brick": Template("Koppellauf", brick, 10, 60, False, ("run",)),
-    "stabi": Template("Stabi / Kraft", stabi, 20, 70, False, ("strength",)),
-    "mobility": Template("Dehnen / Yoga", mobility, 10, 75, False, ("mobility",)),
+    "stabi": Template("Stabi / Kraft", _circuit("stabi"), 20, 70, False, ("strength",)),
+    "kraft_a": Template("Kraft A", _circuit("kraft_a"), 20, 70, False, ("strength",)),
+    "kraft_b": Template("Kraft B", _circuit("kraft_b"), 20, 70, False, ("strength",)),
+    "mobility": Template("Dehnen / Yoga", _circuit("mobility"), 10, 75, False, ("mobility",)),
     "ftp_20": Template("FTP-Test 20 min", ftp_20, 66, 66, True, ("ride",)),
     "ftp_ramp": Template("FTP-Rampentest", ftp_ramp, 37, 37, True, ("ride",)),
     "ftp_cp": Template("FTP-Test 3 + 12 min", ftp_cp, 81, 81, True, ("ride",)),
@@ -231,6 +269,8 @@ DESCRIPTIONS = {
     "brick": "Direkt nach dem Rad loslaufen. Ziel: schnell ins Wettkampftempo finden.",
     "stabi": f"Zirkel, {STABI_CIRCUIT['work']} s Belastung / {STABI_CIRCUIT['rest']} s Pause je Übung: "
              f"{', '.join(STABI_EXERCISES)}.",
+    **dict.fromkeys(("kraft_a", "kraft_b"), "Ganzer Körper, jede Runde ist ein Satz. Gewicht so wählen, dass am Ende noch etwa "
+                    "2 Wiederholungen gingen. Ohne Gewichte: langsamer oder einbeinig."),
     "mobility": "Dehnen / Yoga: Hüftbeuger, Hamstrings, Waden, Brustwirbelsäule, Schultern. "
                 "Ruhig atmen, nichts erzwingen.",
     "ftp_20": "Einfahren mit 3 × 1 min hoher Trittfrequenz, 5 min so hart wie möglich, 10 min locker, dann 20 min so "
@@ -283,8 +323,8 @@ def build(kind: str, sport: str, minutes: int, settings: dict | None = None) -> 
         "template": kind,
         "steps": steps,
     }
-    if kind == "stabi":
-        workout["circuit"] = stabi_circuit(_stabi_rounds(minutes))
+    if kind in CIRCUITS:
+        workout["circuit"] = CIRCUITS[kind](minutes)
     return workout
 
 

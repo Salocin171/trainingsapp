@@ -7,7 +7,7 @@ Bewusst knapp gehalten: Je kürzer Auftrag und Antwort, desto weniger Tokens.
 from datetime import date, timedelta
 
 from . import exercises, periodization, races as race_effects, zones as zone_model
-from .templates import TEMPLATES, ZONES
+from .templates import ENDURANCE_SPORTS, TEMPLATES, ZONES
 
 SPORT_DE = {"swim": "Schwimmen", "ride": "Rad", "run": "Laufen", "row": "Rudern", "strength": "Kraft/Stabi",
             "mobility": "Mobility/Yoga"}
@@ -15,13 +15,16 @@ TYPE_DE = {"recovery": "Regeneration", "easy": "locker", "hard": "hart", "long":
 WEEKDAYS = [("mon", "Mo"), ("tue", "Di"), ("wed", "Mi"), ("thu", "Do"), ("fri", "Fr"), ("sat", "Sa"), ("sun", "So")]
 # Je Schwerpunkt (Einstellung main_sport): Rolle der KI, Ausdauersportarten, typische Woche ohne festes Muster
 COACH = {"triathlon": "Triathlon-Trainer*in", "run": "Lauftrainer*in", "ride": "Radsport-Trainer*in",
-         "row": "Rudertrainer*in"}
-SPORTS_FOR = {"triathlon": ("swim", "ride", "run"), "run": ("run",), "ride": ("ride",), "row": ("row",)}
+         "row": "Rudertrainer*in", "swim": "Schwimmtrainer*in", "strength": "Kraft- und Fitnesstrainer*in"}
+SPORTS_FOR = {"triathlon": ("swim", "ride", "run"), "run": ("run",), "ride": ("ride",), "row": ("row",), "swim": ("swim",),
+              "strength": ()}  # dazu kommen Ausdauersportarten aus dem Wochenmuster
 TYPICAL_WEEK = {
     "triathlon": "typisch 2–3× Schwimmen, 2–3× Rad, 3–4× Laufen, 1–2× Kraft/Stabi",
     "run": "typisch 4–6× Laufen (davon 1–2 hart und ein langer Lauf), 1–2× Kraft/Stabi",
     "ride": "typisch 4–5× Rad (davon 1–2 hart und eine lange Ausfahrt), 1–2× Kraft/Stabi",
     "row": "typisch 4–6× Rudern (davon 1–2 hart und eine lange Einheit), 2× Kraft/Stabi",
+    "swim": "typisch 3–5× Schwimmen (davon 1–2 hart und eine lange Einheit), 2× Kraft/Stabi",
+    "strength": "typisch 2–4× Krafttraining (ganzer Körper oder aufgeteilt), 1–3× Mobility",
 }
 
 
@@ -101,7 +104,8 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
     sonst verteilt die KI die Einheiten selbst nach den Regeln und freien Zeiten."""
     s = settings
     main = s.get("main_sport") if s.get("main_sport") in COACH else "triathlon"
-    sports = SPORTS_FOR[main]
+    in_pattern = {x["sport"] for slots in (s.get("week_pattern") or {}).values() for x in slots}
+    sports = (*SPORTS_FOR[main], *(x for x in ENDURANCE_SPORTS if x in in_pattern and x not in SPORTS_FOR[main]))
     lines = [f"Du bist erfahrene*r {COACH[main]}. Erstelle meinen nächsten Trainingsblock als JSON für meine "
              "Trainingsapp. Antworte NUR mit dem JSON, ohne Erklärungen.", "", "## Ich"]
     lines.append(f"Gewicht {_num(s.get('weight')) or '?'} kg · {_thresholds(s, sports)}")
@@ -114,7 +118,7 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
         recent = f", Trainingsstunden der letzten Wochen (alle Einheiten, älteste zuerst): {' / '.join(_hours(h) for h in past_hours)}" if past_hours else ""
         lines.append(f"Fitness (CTL) aktuell {round(ctl)}{recent}")
 
-    example = "ride" if main == "triathlon" else sports[0]  # Sportart der Beispiel-Einheit im Format
+    example = "ride" if main == "triathlon" else (*sports, "")[0]  # Sportart der Beispiel-Einheit im Format
     names = ["bike" if x == "ride" else x for x in sports]  # so heißt Radfahren nach außen
     lines += ["", "## Vorgaben der App je Woche (Soll = alle Einheiten zusammen, auch Kraft/Stabi und Mobility)"]
     end = start + timedelta(weeks=weeks, days=-1)
@@ -154,25 +158,28 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
             lines.append(f"- {date.fromisoformat(r['date']):%d.%m.%Y} {r['name']} ({r.get('priority', 'A')}){note}")
 
     lines += ["", "## Regeln",
-              "- Soll-Stunden je Woche ±10 % einhalten; ca. 80 % locker (unter der ersten Schwelle).",
+              "- Soll-Stunden je Woche ±10 % einhalten" + ("; ca. 80 % locker (unter der ersten Schwelle)." if sports else "."),
               "- " + ("Mein Wochenmuster als Grundgerüst, an freie Zeiten anpassen." if own_pattern else
                       f"Kein festes Wochenmuster: Einheiten selbst auf die Woche verteilen – {TYPICAL_WEEK[main]}, "
                       "mindestens ein Ruhetag; lange Einheiten dort, wo viel Zeit frei ist (oft am Wochenende)."),
-              "- Jede Ausdauereinheit bekommt eine \"time\" in einem freien Zeitfenster; die Dauer muss hineinpassen.",
-              *([] if s.get("own_spacing_rules") else  # Abstände regelt der Nutzer selbst (eigene Skills)
+              f"- Jede {'Ausdauereinheit' if main != 'strength' else 'Einheit'} bekommt eine \"time\" in einem freien Zeitfenster; die Dauer muss hineinpassen.",
+              *(["- Dieselbe Muskelgruppe frühestens nach 48 h wieder schwer; Gewicht oder Wiederholungen von Woche zu Woche "
+                 "leicht steigern."] if main == "strength" else []),
+              *([] if s.get("own_spacing_rules") or not sports else  # Abstände regelt der Nutzer selbst (eigene Skills)
                 ["- Harte Einheiten derselben Sportart mindestens 48 h auseinander, pro Tag höchstens eine harte "
                  "Einheit."]),
               *(["- Kein harter Lauf am Tag nach der längsten Radeinheit."] if main == "triathlon" else []),
-              "- Kraft nicht am Vortag harter Intervalle.",
+              *(["- Kraft nicht am Vortag harter Intervalle."] if sports else []),
               "- Entlastungswoche wirklich locker und kürzer.",
               "- Wettkämpfe: Tag davor kurz mit Steigerungen, danach Erholung.",
               "- Ernährung NICHT angeben – die App berechnet Kohlenhydrate, Trinken und Eiweiß selbst.",
               "", "## JSON-Format (genau so)",
               f'{{"name":"Block ab {start:%d.%m.}","start":"{start.isoformat()}","weeks":[{{"week":1,"days":{{'
               '"tue":[W,W],"sat":[W]}}]}',
-              f'W = {{"sport":"{"bike" if example == "ride" else example}","name":"Schwelle 4x8","time":"07:00","steps":"{_example_steps(example)}"}}',
-              f'  oder {{"sport":"{names[-1]}","template":"endurance","minutes":60,"name":"Grundlage locker"}}',
-              '  Kraft: {"sport":"strength","template":"stabi","minutes":40} · Mobility: {"sport":"mobility",'
+              *([f'W = {{"sport":"{"bike" if example == "ride" else example}","name":"Schwelle 4x8","time":"07:00","steps":"{_example_steps(example)}"}}',
+                 f'  oder {{"sport":"{names[-1]}","template":"endurance","minutes":60,"name":"Grundlage locker"}}'] if sports else
+                ["W = eine Einheit:"]),
+              '  Kraft: {"sport":"strength","template":"stabi","minutes":40} (oder kraft_a, kraft_b) · Mobility: {"sport":"mobility",'
               '"template":"mobility","minutes":25}',
               '  Kraft mit eigenen Übungen: statt "template" und "minutes" "circuit":{"work":40,"rest":20,"rounds":3,"round_rest":60,'
               '"exercises":[{"name":"Seitstütz","garmin":"PLANK/SIDE_PLANK"},{"name":"Goblet-Kniebeuge",'
@@ -181,7 +188,8 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
               '"steps":"w5, c5" dazu, nicht beides. Die Dauer rechnet die App aus dem Zirkel. Bei Ausdauer stehen sie in den steps.',
               '- "garmin" nur mit diesen Kennungen (sonst weglassen, dann zählt der Name): '
               + ", ".join(exercises.COMMON) + ".",
-              f"- sport: {' | '.join(names)} | strength | mobility. Tage: mon…sun. \"description\" (kurz) optional.",
+              f"- sport: {' | '.join([*names, 'strength', 'mobility'])}. Tage: mon…sun. \"description\" (kurz) optional.",
+              *([] if not sports else [
               "- steps (Kurzform): w=Einwärmen, i=Intervall, r=Erholung, s=Konstant, c=Ausfahren; Zahl = Minuten, "
               "mit s = Sekunden (r20s); Strecke statt Zeit mit km oder mtr (i1km, i400mtr); @von-bis in %; 4x(…) = Wiederholung.",
               "- Schritt mit eigenem Ziel: hr / pace / power hinter die % (w15@70-80hr = Einwärmen nach % LTHR), "
@@ -191,6 +199,7 @@ def build(settings: dict, start: date, weeks: int, race_list: list[dict], ctl: f
               + (" Schwimmpausen ohne %." if "swim" in sports else ""),
               *(f"- Zonen {SPORT_DE[x]}: {_zones(x)}" for x in sports),
               *(f"- Puls {SPORT_DE[x]} (% LTHR, passt zu den Zonen oben – Grundlage = Z2): {_hr_zones(x)}"
-                for x in sports if x != "swim"),
-              f"- template + minutes statt steps: {', '.join(TEMPLATES)}"]
+                for x in sports if x != "swim")]),
+              "- template + minutes statt steps: " + ", ".join(k for k, t in TEMPLATES.items()
+                                                                if {*t.sports} & {*sports, "strength", "mobility"})]
     return "\n".join(lines)

@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from . import plan_import, zones
+from .db import MAIN_SPORTS
 from .races import DISTANCES
 from .sync import TARGETS
 from .workouts import SPORTS
@@ -315,7 +316,7 @@ class SettingsIn(BaseModel):
     birth_year: Annotated[int, Field(ge=0, le=2100)] = None
     sex: Literal["", "m", "f"] = None
     level: Literal[("", *zones.LEVELS)] = None
-    main_sport: Literal["triathlon", "run", "ride", "row"] = None
+    main_sport: Literal[tuple(MAIN_SPORTS)] = None
     watch_platform: Literal["", "garmin", "polar", "suunto", "coros", "wahoo", "other", "none"] = None
     intervals_api_key: str = None
     intervals_athlete_id: str = None

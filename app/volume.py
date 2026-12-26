@@ -115,7 +115,7 @@ def intensity_from_zones(zone_seconds: list) -> dict:
 def _activity_item(a: dict) -> dict:
     zs = (a.get("metrics") or {}).get("hr_zones")
     intensity = intensity_from_zones(zs) if zs and sum(zs) else None
-    hard = zones.activity_level(a.get("sport"), a.get("metrics") or {})[1]
+    hard = zones.activity_hard(a)
     check = (a.get("metrics") or {}).get("zone_check")
     return {"date": a["date"], "sport": a.get("sport") or "other", "name": a.get("name") or "", "done": True,
             "seconds": a.get("duration") or 0, "meters": a.get("distance") or 0, "estimated": False,

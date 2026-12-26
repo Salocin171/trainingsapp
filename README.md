@@ -1,6 +1,6 @@
 # Trainingsapp
 
-Trainingsplanung für Triathlon, Laufen, Radfahren und Rudern – mit Wettkampf (5 km bis Ironman, Radmarathon, 2000 m
+Trainingsplanung für Triathlon, Laufen, Radfahren, Schwimmen, Rudern und Krafttraining – mit Wettkampf (5 km bis Ironman, Radmarathon, 2000 m
 Rudern) oder ohne. Lokal auf deinem Computer: Kalender mit mehreren Einheiten pro Tag, Workout-Editor, Periodisierung
 bis zum Wettkampf, Vorschläge mit Begründung (abschaltbar), Ernährung je Einheit, Auswertung. Aktivitäten kommen von
 **Garmin**, über **intervals.icu** (Polar, Suunto, Coros, Wahoo …), als **FIT/GPX/TCX-Datei** oder von Hand; Workouts
@@ -83,7 +83,7 @@ Coros und Wahoo** verbinden. Ohne diese Wege: Menü *Mehr (…) → Aktivitäten
 
 ## Was die App kann
 
-- **Sportarten**: Triathlon, Laufen, Radfahren, Rudern – je mit eigenem Wochenmuster, eigenen Schwellen und
+- **Sportarten**: Triathlon, Laufen, Radfahren, Schwimmen, Rudern, Kraft & Fitness – je mit eigenem Wochenmuster, eigenen Schwellen und
   Wettkampfarten; Saisonziel mit oder ohne Wettkampf.
 - **Zonenrechner**: aus Wettkampf- und Testzeiten (5 km bis Marathon, 20-min-Test, Rampentest, CSS-Test, 2000 m
   Rudern, LTHR) Schwellen und die wahrscheinliche Zone 2 schätzen – mehrere veröffentlichte Modelle nebeneinander, mit

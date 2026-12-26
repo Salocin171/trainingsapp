@@ -123,7 +123,7 @@ def test_week_target_includes_strength_and_mobility():
     hours = week["info"]["target_hours"]
     endurance = sum(week["per_weight"] * recommend._weight(s) for i, n, s in slots
                     if s["sport"] in recommend.ENDURANCE and (i, n) not in week["dropped"])
-    fixed = sum(recommend._fixed_minutes(s, week["info"]["block"], hours) or 0 for _, _, s in slots
+    fixed = sum(recommend._fixed_minutes(s, week["info"]["block"], week["fixed_share"]) or 0 for _, _, s in slots
                 if s["sport"] not in recommend.ENDURANCE)
     assert fixed > 0
     assert endurance + fixed == pytest.approx(hours * 60)
@@ -136,7 +136,8 @@ def test_few_hours_shrink_the_pattern_and_scale_strength():
     week = recommend._week_budgets(few, monday, monday)[monday.isoformat()]
     assert week["dropped"]  # das Triathlon-Muster (9 Ausdauereinheiten) passt nicht in 3 h
     strength = {"type": "easy", "sport": "strength"}
-    assert recommend._fixed_minutes(strength, "base", 3) == 20 < recommend._fixed_minutes(strength, "base", 10) == 45
+    share = lambda hours: recommend._fixed_share([strength, {"type": "easy", "sport": "run"}], "base", hours)  # noqa: E731
+    assert recommend._fixed_minutes(strength, "base", share(3)) == 20 < recommend._fixed_minutes(strength, "base", share(10)) == 45
     days = recommend.plan_days(few, monday, {"ctl": 30, "atl": 30}, [], [], {}, 7)
     hours = sum(total_duration(d["workout"]["steps"]) for d in days if d.get("workout")) / 3600
     assert hours <= 3 * 1.1

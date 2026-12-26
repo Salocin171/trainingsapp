@@ -453,6 +453,20 @@ def activity_level(sport: str, metrics: dict) -> tuple[bool, bool]:
     return easy, hard
 
 
+def activity_hard(a: dict) -> bool:
+    """Erledigte Einheit hart? Nach activity_level; ohne Zonen und IF (z. B. von Hand eingetragen) grob über den TSS je
+    Stunde: aus dem Ø-Puls ab Z4 der Sportart, sonst wie ein IF ab der Hart-Grenze des Rads (88 %, RPE 8)."""
+    m = a.get("metrics") or {}
+    if m.get("hr_zones") or m.get("if"):
+        return activity_level(a.get("sport"), m)[1]
+    hours = (a.get("duration") or 0) / 3600
+    factor = (a["tss"] / (hours * 100)) ** 0.5 if hours and a.get("tss") else 0.0
+    if a.get("sport") not in ZONE_MODEL:
+        return False
+    limit = ZONE_MODEL[a["sport"]]["signal"][2] if m.get("tss_source") == "hr" else ZONE_MODEL["ride"]["hard"]
+    return factor >= limit / 100
+
+
 def intensity(sport: str, pct: float, target: str = "pace") -> float:
     """Intensitätsfaktor eines Ziels für den TSS: Anteil der Schwellenleistung (Rad, Rudern über v³) bzw. der
     Schwellengeschwindigkeit (Laufen, Schwimmen); Pulsziele über die Pulsspalte des Modells."""
@@ -710,6 +724,9 @@ LEVELS = {"einsteiger": "Einsteiger", "fortgeschritten": "Fortgeschritten", "lei
 #   FTP in W/kg: Untergrenzen von Fair/Good/Excellent der Allen/Coggan-Bewertung
 #   Laufen VDOT 30/40/50 (Daniels: 5 km in 30:40 / 24:08 / 19:57)
 #   CSS und Rudern: grobe eigene Annahme ohne Quelle – ein Test ersetzt sie schnell
+#   Laufen, CSS und Rudern gelten für Männer; Frauen SEX_SPEED langsamer (Sandbakk 2018: in den meisten Sportarten stabil
+#   8–12 % Abstand, Schwimmen ≈ 7 %), ohne Angabe die Mitte – wie bei der FTP
+SEX_SPEED = {"threshold_pace": 0.90, "css": 0.93, "row_pace": 0.90}
 LEVEL_START = {
     "einsteiger": {"lthr": 0.85, "rating": 0, "vdot": 30, "css": 150, "row_pace": 155},
     "fortgeschritten": {"lthr": 0.88, "rating": 1, "vdot": 40, "css": 120, "row_pace": 135},
@@ -805,7 +822,8 @@ def _vdot_level(pace: float) -> float:
 
 
 def estimate_thresholds(birth_year: int | None, sex: str, level_: str, weight: float | None, year: int) -> dict:
-    """Startwerte aus Alter, Geschlecht und Niveau (Einrichtung) → {Schlüssel: Wert, "basis": Texte}. Alles optional.
+    """Startwerte aus Alter, Geschlecht und Niveau (Einrichtung) → {Schlüssel: Wert, "basis":
+    [{"text", "keys": Schlüssel, für die er gilt}]}. Alles optional.
     Maximalpuls: Tanaka 208 − 0,7·Alter (Männer und ohne Angabe; Tanaka fand keinen Unterschied der Geschlechter),
     Frauen Gulati 206 − 0,88·Alter. Übrige Quellen bei LEVEL_START."""
     age = year - birth_year if birth_year else DEFAULT_AGE
@@ -816,15 +834,18 @@ def estimate_thresholds(birth_year: int | None, sex: str, level_: str, weight: f
     wkg = sum(FTP_RATINGS[x][start["rating"]] for x in sexes) / len(sexes)
     out = {"max_hr": round(max_hr), "lthr_run": round(lthr), "lthr_ride": round(lthr - BIKE_LTHR_OFFSET),
            "lthr_row": round(lthr - BIKE_LTHR_OFFSET), "ftp": int(5 * round(wkg * (weight or DEFAULT_WEIGHT) / 5)),
-           "threshold_pace": round(threshold_pace_for_vdot(start["vdot"])), "css": start["css"],
-           "row_pace": start["row_pace"]}
-    out["basis"] = [
-        f"Maximalpuls nach {'Gulati (Frauen)' if sex == 'f' else 'Tanaka'} für {age} Jahre"
-        + ("" if birth_year else " (ohne Geburtsjahr: 40 Jahre angenommen)"),
-        f"LTHR ≈ {start['lthr'] * 100:.0f} % des Maximalpulses, Rad und Rudern {BIKE_LTHR_OFFSET} bpm darunter",
-        f"FTP ≈ {wkg:.2f} W/kg × {weight or DEFAULT_WEIGHT:g} kg (Allen/Coggan-Bewertung)".replace(".", ","),
-        f"Laufschwelle aus VDOT {start['vdot']} (Daniels)", "CSS und Rudern: grobe Annahme",
-    ]
+           "threshold_pace": threshold_pace_for_vdot(start["vdot"]), "css": start["css"], "row_pace": start["row_pace"]}
+    for key, women in SEX_SPEED.items():
+        out[key] = round(out[key] / {"m": 1, "f": women}.get(sex, (1 + women) / 2))
+    slower = {"m": "", "f": ", für Frauen {} % langsamer", "": ", Mitte aus Frauen und Männern"}.get(sex, "")
+    out["basis"] = [{"text": text, "keys": keys} for text, *keys in [
+        (f"Maximalpuls nach {'Gulati (Frauen)' if sex == 'f' else 'Tanaka'} für {age} Jahre"
+        + ("" if birth_year else " (ohne Geburtsjahr: 40 Jahre angenommen)"), "max_hr"),
+        (f"LTHR ≈ {start['lthr'] * 100:.0f} % des Maximalpulses, Rad und Rudern {BIKE_LTHR_OFFSET} bpm darunter", "lthr_run", "lthr_ride", "lthr_row"),
+        (f"FTP ≈ {wkg:.2f} W/kg × {weight or DEFAULT_WEIGHT:g} kg (Allen/Coggan-Bewertung)".replace(".", ","), "ftp"),
+        (f"Laufschwelle aus VDOT {start['vdot']} (Daniels){slower.format(10)}", "threshold_pace"),
+        (f"Schwimmen: grobe Annahme{slower.format(7)}", "css"), (f"Rudern: grobe Annahme{slower.format(10)}", "row_pace"),
+    ]]
     return out
 
 

@@ -21,7 +21,7 @@ export function renderGoals(goals) {
       <span class="bar" title="Strich: So weit wärst du bei gleichmäßigem Training"><span class="done" style="width:${Math.min(100, g.pct)}%"></span><i style="left:${g.expected}%"></i></span>
       <span class="small ${behind ? "behind" : "muted"}">${fmtNum(g.value)} von ${fmtNum(g.target)} ${unit}${planned}${behind ? ", hinter Plan" : ""}</span>
     </button></li>`;
-  }).join("") : `<li class="muted small">Noch keine Ziele. Leg zum Beispiel 300 km Rad pro Monat an.</li>`;
+  }).join("") : `<li class="muted small">Noch keine Ziele. Leg zum Beispiel 4 Stunden pro Woche an.</li>`;
 }
 
 function openGoal(goal) {
