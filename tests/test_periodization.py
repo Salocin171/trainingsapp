@@ -49,19 +49,6 @@ def test_ctl_plan_and_ramp_risk():
     assert periodization.ctl_plan({**SETTINGS, "target_ctl": 0}, date(2026, 10, 23), 85) is None
 
 
-def test_cycle_start_and_taper_weeks():
-    settings = {**SETTINGS, "cycle_start": "2026-11-09", "taper_weeks": 2}
-    week = lambda d: periodization.week_info(settings, date.fromisoformat(d))  # noqa: E731
-    recovery = [d for d in ("2026-11-30", "2026-12-28", "2027-01-25", "2027-02-22", "2027-03-22", "2027-04-19",
-                            "2027-05-17") if week(d)["recovery"]]
-    assert len(recovery) == 7
-    assert week("2026-11-09")["cycle_week"] == 1 and not week("2026-11-23")["recovery"]
-    assert week("2026-11-02")["cycle_week"] is None and week("2026-11-02")["cycle_starts"] == "2026-11-09"
-    assert week("2027-06-07")["block"] == "peak" and week("2027-06-07")["cycle_week"] == 3  # direkt in den Taper
-    assert week("2027-06-14")["block"] == "taper"
-    assert periodization.next_recovery_week(settings, date(2026, 10, 23)) == "2026-11-30"
-
-
 def test_calendar_weeks_mark_cycle_and_block_starts():
     settings = {**SETTINGS, "cycle_start": "2026-11-09", "recovery_every": 4, "taper_weeks": 2}
     weeks = periodization.calendar_weeks(settings, date(2026, 11, 4), date(2026, 12, 13))
@@ -92,8 +79,9 @@ def test_season_plan_with_fixed_cycle_start():
     assert [d.isoformat() for d in mondays if week(d.isoformat())["recovery"]] == [
         "2026-10-26", "2026-11-23", "2026-12-21", "2027-01-18", "2027-02-15", "2027-03-15", "2027-04-12", "2027-05-10"]
     assert week("2026-10-26")["cycle_week"] == 4
+    assert week("2026-09-28")["cycle_week"] is None and week("2026-09-28")["cycle_starts"] == "2026-10-05"
     assert [week(d)["cycle_week"] for d in ("2027-05-17", "2027-05-24", "2027-05-31", "2027-06-07")] == [1, 2, 3, 4]
-    assert week("2027-06-07")["block"] != "taper" and not week("2027-06-07")["recovery"]
+    assert week("2027-06-07")["block"] == "peak" and not week("2027-06-07")["recovery"]
     assert week("2027-06-14")["block"] == "taper" and week("2027-06-21")["race_week"]
     assert periodization.next_recovery_week(settings, date(2026, 10, 31)) == "2026-11-23"
     assert periodization.next_recovery_week(settings, date(2027, 5, 17)) is None

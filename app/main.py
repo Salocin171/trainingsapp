@@ -3,12 +3,13 @@
 
 Die Endpunkte stehen in app/routes/ (ein Modul je Bereich), die Abläufe in app/services.py.
 """
+import json
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from mcp.server.transport_security import TransportSecuritySettings
 
@@ -107,13 +108,24 @@ async def same_origin_only(request: Request, call_next):
 
 @app.middleware("http")
 async def always_fresh_ui(request, call_next):
-    """Oberfläche bei jedem Laden neu prüfen (ETag), damit der Browser nach Updates keine alten Skripte nutzt."""
+    """Oberfläche bei jedem Laden neu prüfen (ETag), damit der Browser nach Updates keine alten Skripte nutzt. Behalten darf er
+    nur, was seinen Stand in der Adresse trägt (siehe index)."""
     response = await call_next(request)
-    if not request.url.path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-cache"
+    path = request.url.path
+    if not path.startswith("/api/"):
+        keep = path.startswith("/static/") and "v" in request.query_params and response.status_code < 400
+        response.headers["Cache-Control"] = "max-age=31536000, immutable" if keep else "no-cache"
     return response
 
 
 @app.get("/")
 def index():
-    return FileResponse(config.STATIC_DIR / "index.html")
+    """Startseite mit dem Stand jeder Skript- und Stildatei in der Adresse (?v=…): Der Browser behält sie, bis sie sich ändern,
+    statt bei jedem Öffnen rund 50 Dateien nachzufragen. Für „import … from "./core.js"“ gibt es dieselben Adressen als importmap."""
+    html = (config.STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    files = {f"/static/{p.relative_to(config.STATIC_DIR).as_posix()}": p.stat().st_mtime_ns
+             for pattern in ("js/*.js", "vendor/*.js", "*.css") for p in config.STATIC_DIR.glob(pattern)}
+    addresses = {path: f"{path}?v={version}" for path, version in files.items()}
+    for path, address in addresses.items():
+        html = html.replace(f'"{path}"', f'"{address}"')
+    return HTMLResponse(html.replace("<head>", f'<head>\n  <script type="importmap">{json.dumps({"imports": addresses})}</script>', 1))

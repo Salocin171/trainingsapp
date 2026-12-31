@@ -125,14 +125,6 @@ def test_launcher_uses_running_python_when_new_enough(launcher):
         assert launcher.find_python() == sys.executable
 
 
-def test_meta_tells_the_platform():
-    from fastapi.testclient import TestClient
-    from app.main import app
-    meta = TestClient(app).get("/api/meta").json()
-    assert meta["platform"] in ("mac", "windows", "other")
-    assert meta["mac_calendar"] is (meta["platform"] == "mac")
-
-
 def test_batch_files_are_ascii():
     """cmd.exe liest .bat in der OEM-Codepage – Umlaute würden verstümmelt; die Texte kommen aus launcher.py."""
     for bat in [*ROOT.glob("*.bat"), *ROOT.glob("scripts/*.bat")]:

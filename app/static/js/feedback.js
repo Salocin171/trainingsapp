@@ -70,8 +70,7 @@ export function openFeedback(a, plan, dayWorkouts = []) {
   // Runden gibt es bei Garmin und aus Dateien; intervals.icu und von Hand eingetragene Einheiten haben keine
   const recorded = ENDURANCE.includes(a.sport) && /^(garmin|file):/.test(a.id);
   showRoute($("#feedback-route"), recorded && a.id, sportVar(a.sport));
-  if (recorded) showActivityLaps($("#feedback-laps"), a.id);
-  else $("#feedback-laps").innerHTML = "";
+  showActivityLaps($("#feedback-laps"), recorded && a.id);
 }
 
 async function saveFeedback() {

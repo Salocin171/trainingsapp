@@ -189,9 +189,9 @@ def periods(items: list[dict], today: date, unit: str, count: int) -> list[dict]
     out = []
     for start in starts:
         end = next_start(start, unit) - timedelta(days=1)
-        out.append({"start": start.isoformat(), "end": end.isoformat(), "label": period_label(start, unit),
-                    "current": start <= today <= end,
-                    **sums([it for it in items if start.isoformat() <= it["date"] <= end.isoformat()])})
+        first, last = start.isoformat(), end.isoformat()
+        out.append({"start": first, "end": last, "label": period_label(start, unit), "current": start <= today <= end,
+                    **sums([it for it in items if first <= it["date"] <= last])})
     return out
 
 

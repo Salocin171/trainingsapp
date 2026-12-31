@@ -105,7 +105,8 @@ Coros und Wahoo** verbinden. Ohne diese Wege: Menü *Mehr (…) → Aktivitäten
   lockerer Wiedereinstieg.
 - **Plan vs. Ist**: importierte Aktivitäten werden den Workouts zugeordnet (Compliance-Farben), RPE und Befinden fließen
   in die Vorschläge ein.
-- **Abschnitte** jeder Einheit: Zwischenzeiten, Pace/Watt und Puls je Intervall, verglichen mit dem Ziel aus dem Plan.
+- **Abschnitte** jeder Einheit: Zwischenzeiten, Pace/Watt und Puls je Intervall, verglichen mit dem Ziel aus dem Plan; der
+  Ø Puls auch als Diagramm.
 - **Ernährung** vor, während und nach jeder Einheit.
 - **Saison auf einen Blick**: Fitness und Ermüdung als Bergkette bis zum Wettkampf, dahinter der Himmel zur Tageszeit oder
   ein Foto.
@@ -182,7 +183,7 @@ app/
     index.html, styles.css, icons.svg (alle Symbole), fonts/, bg/ (Hintergründe), LIZENZEN.md
     js/             Oberfläche als ES-Module, ein Modul je Bereich (main.js startet alles)
 scripts/            Mac: ensure_venv.sh · Windows: launcher.py (Start, Update, Autostart) und find_python.bat
-tests/              pytest, eine Datei je Bereich; jeder Test bekommt eine eigene leere Datenbank
+tests/              pytest, eine Datei je Bereich; jeder Test bekommt eine eigene leere Datenbank, keiner echte Zugänge
 docs/               ausführliche Beschreibung
 ```
 

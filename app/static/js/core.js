@@ -4,7 +4,7 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 
 // Daten, die mehrere Teile der Oberfläche brauchen (beim Start bzw. von der Seitenleiste geladen)
 export const state = {
-  settings: null, templates: [], raceTypes: [], connected: null,
+  settings: null, templates: [], raceTypes: [], connected: null, ready: null,  // ready: erledigt, sobald connected bekannt ist
   suggestions: [], goals: [], conflicts: [], cycleStart: null, illness: null,
 };
 

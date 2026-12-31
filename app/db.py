@@ -3,6 +3,7 @@ import json
 import sqlite3
 from contextlib import closing, contextmanager
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 
 from . import config, periodization
@@ -436,10 +437,10 @@ def list_activities(start: str, end: str) -> list[dict]:
     damit ihn der nächste Import nicht überschreibt."""
     with connect() as c:
         rows = c.execute(
-            "SELECT a.*, f.data AS feedback FROM activities a LEFT JOIN feedback f ON f.activity_id = a.id "
-            "WHERE a.date >= ? AND a.date <= ? ORDER BY a.date", (start, end)
+            "SELECT a.*, f.data AS feedback, s.data AS stream FROM activities a LEFT JOIN feedback f ON f.activity_id = a.id "
+            "LEFT JOIN cache s ON s.key = 'stream:' || a.id WHERE a.date >= ? AND a.date <= ? ORDER BY a.date", (start, end)
         ).fetchall()
-    out = [{**dict(r), "metrics": json.loads(r["metrics"] or "{}"), "feedback": json.loads(r["feedback"] or "{}")} for r in rows]
+    out = [{**dict(r), "feedback": json.loads(r["feedback"] or "{}")} for r in rows]
     return _strength_load(_own_hr_zones([{**a, "name": a["feedback"].get("name") or a["name"]} for a in out]))
 
 
@@ -463,47 +464,71 @@ def _strength_load(activities: list[dict]) -> list[dict]:
 
 
 def _own_hr_zones(activities: list[dict]) -> list[dict]:
+    """Kennzahlen mit eigenen Zonen (_own_metrics) und TSS mit der Schwelle vom Tag der Einheit statt der gespeicherten Texte."""
+    from .analysis import _brick_check
+    from .zones import resolve
+
+    settings = get_settings()
+    # nur, was in die Werte eingeht: andere Einstellungen (z. B. der Zeitpunkt des Garmin-Abgleichs) ändern sich ständig
+    own = {k: settings[k] for k in (*THRESHOLD_KEYS, "threshold_history", "birth_year", "sex", "level", "weight")}
+    thresholds = json.dumps([own, resolve(own)])
+    texts = [(a["metrics"] or "{}", a.pop("stream") or "{}") for a in activities]
+    for a, (metrics, _) in zip(activities, texts):
+        a["metrics"] = _parsed(metrics)
+    after_ride = _brick_check(activities)
+    for a, (metrics, stream) in zip(activities, texts):
+        m, tss = _own_metrics(metrics, stream, thresholds, a["sport"], a["date"], a.get("duration") or 0, a.get("name") or "",
+                              a["sport"] == "run" and after_ride(a))
+        a["metrics"] = dict(m)
+        if tss is not None:
+            a["tss"] = tss
+    return activities
+
+
+@lru_cache(maxsize=4096)
+def _parsed(text: str):
+    """json.loads, das sich unveränderte Einträge merkt. Das Ergebnis ist geteilt: nur lesen."""
+    return json.loads(text)
+
+
+@lru_cache(maxsize=4096)
+def _own_metrics(metrics: str, stream: str, thresholds: str, sport: str, day: str, seconds: float, name: str,
+                 brick: bool) -> tuple[dict, float | None]:
     """Zonen nach den eigenen Schwellen statt der Zonen der Uhr: Rad/Laufen/Rudern nach Puls (LTHR, Zonenmodell der
     Sportart), Schwimmen nach Runden-Tempo (CSS). Dazu Zonen nach Watt bzw. Tempo, der Abgleich Watt/Tempo gegen Puls
     (zones.zone_agreement) und die Puls-Drift. Alles aus der gespeicherten Zusammenfassung des Verlaufs (stream:<id>,
     siehe services.fill_stream_stats) mit den aktuellen Schwellen – neue Schwellen gelten sofort, auch rückwirkend.
-    Zonen der Uhr bzw. von intervals.icu nur, wenn es keinen Verlauf gibt (zones_source = "device"), auf 5 Zonen gebracht."""
-    from .analysis import EF_MAX_TEMP, INDOOR_WORDS, _brick_check
+    Zonen der Uhr bzw. von intervals.icu nur, wenn es keinen Verlauf gibt (zones_source = "device"), auf 5 Zonen gebracht.
+
+    → (Kennzahlen, TSS | None = gespeicherter Wert gilt). Gemerkt, weil fast jede Ansicht alle Einheiten der letzten Monate
+    braucht. Schlüssel sind die gespeicherten Texte selbst, darum nie veraltet. Das Ergebnis ist geteilt: nur Kopien ändern."""
+    from .analysis import EF_MAX_TEMP, INDOOR_WORDS
     from .workouts import lthr_for
-    from .zones import (LTHR_KEY, RECOMPUTED_SOURCES, activity_tss, five, hr_zone_seconds, resolve, signal_level_seconds,
+    from .zones import (LTHR_KEY, RECOMPUTED_SOURCES, activity_tss, five, hr_zone_seconds, signal_level_seconds,
                         signal_zone_seconds, swim_zone_seconds, thresholds_on, zone_agreement)
 
-    if not activities:
-        return activities
-    stats = cache_entries("stream:")
-    settings = get_settings()
-    resolved = {**settings, **resolve(settings)}  # einmal schätzen statt je Einheit
-    after_ride = _brick_check(activities)
-    for a in activities:
-        m, sport = a["metrics"], a["sport"]
-        entry = stats.get(f"stream:{a['id']}") or {}
-        hist = entry.get("hr")
-        lthr = lthr_for(sport, settings) if sport in LTHR_KEY else None
-        if m.get("hr_zones"):
-            m["hr_zones"], m["zones_source"] = five(m["hr_zones"]), "device"
-        if sport == "swim" and entry.get("swim") and settings.get("css"):
-            m["hr_zones"], m["zones_source"] = swim_zone_seconds(entry["swim"], float(settings["css"])), "pace"
-        elif hist and lthr:
-            m["hr_zones"], m["zones_source"] = hr_zone_seconds(hist, float(lthr), sport), "own"
-        if entry.get("signal"):
-            m["signal_zones"] = signal_zone_seconds(sport, entry["signal"], resolved)
-            m["signal_levels"] = signal_level_seconds(sport, entry["signal"], resolved)
-        if entry.get("decoupling") is not None:
-            m["decoupling"] = entry["decoupling"]
-        if m.get("tss_source") in RECOMPUTED_SOURCES:  # mit der Schwelle vom Tag der Einheit (threshold_history)
-            on_day = thresholds_on(settings, a["date"])
-            a["tss"] = activity_tss(sport, a.get("duration") or 0, on_day, m.get("np"), m.get("avg_hr"), hist)[0]
-        if entry.get("minutes"):
-            indoor = bool(m.get("indoor")) or any(w in (a.get("name") or "").lower() for w in INDOOR_WORDS)
-            context = {"heat": not indoor and (m.get("temp") or 0) > EF_MAX_TEMP, "indoor": indoor,
-                       "brick": sport == "run" and after_ride(a)}
-            m["zone_check"] = zone_agreement(sport, entry["minutes"], resolved, context)
-    return activities
+    m, entry, tss = json.loads(metrics), _parsed(stream) or {}, None
+    settings, estimated = _parsed(thresholds)
+    resolved, hist = {**settings, **estimated}, entry.get("hr")
+    lthr = lthr_for(sport, settings) if sport in LTHR_KEY else None
+    if m.get("hr_zones"):
+        m["hr_zones"], m["zones_source"] = five(m["hr_zones"]), "device"
+    if sport == "swim" and entry.get("swim") and settings.get("css"):
+        m["hr_zones"], m["zones_source"] = swim_zone_seconds(entry["swim"], float(settings["css"])), "pace"
+    elif hist and lthr:
+        m["hr_zones"], m["zones_source"] = hr_zone_seconds(hist, float(lthr), sport), "own"
+    if entry.get("signal"):
+        m["signal_zones"] = signal_zone_seconds(sport, entry["signal"], resolved)
+        m["signal_levels"] = signal_level_seconds(sport, entry["signal"], resolved)
+    if entry.get("decoupling") is not None:
+        m["decoupling"] = entry["decoupling"]
+    if m.get("tss_source") in RECOMPUTED_SOURCES:  # mit der Schwelle vom Tag der Einheit (threshold_history)
+        tss = activity_tss(sport, seconds, thresholds_on(settings, day), m.get("np"), m.get("avg_hr"), hist)[0]
+    if entry.get("minutes"):
+        indoor = bool(m.get("indoor")) or any(w in name.lower() for w in INDOOR_WORDS)
+        context = {"heat": not indoor and (m.get("temp") or 0) > EF_MAX_TEMP, "indoor": indoor, "brick": brick}
+        m["zone_check"] = zone_agreement(sport, entry["minutes"], resolved, context)
+    return m, tss
 
 
 def get_activity(activity_id: str) -> dict | None:
@@ -644,10 +669,10 @@ def get_cache(key: str) -> tuple[str, object] | None:
 
 
 def cache_entries(prefix: str) -> dict:
-    """Alle Einträge des Zwischenspeichers, deren Schlüssel mit prefix beginnt → {Schlüssel: Daten}."""
+    """Alle Einträge des Zwischenspeichers, deren Schlüssel mit prefix beginnt → {Schlüssel: Daten}, nur zum Lesen."""
     with connect() as c:
         rows = c.execute("SELECT key, data FROM cache WHERE key >= ? AND key < ?", (prefix, prefix + "\uffff")).fetchall()
-    return {r["key"]: json.loads(r["data"]) for r in rows}
+    return {r["key"]: _parsed(r["data"]) for r in rows}
 
 
 def set_cache(key: str, fetched_at: str, data) -> None:

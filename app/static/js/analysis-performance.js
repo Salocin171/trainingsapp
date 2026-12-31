@@ -151,9 +151,9 @@ function efficiency(card, ctx, sports) {
 // --- Kennzahlen von Garmin
 
 function garmin(card, ctx) {
-  const { garmin: g, garmin_error: error, garmin_at: at } = ctx.extra, s = state.settings;
+  const { garmin: g, garmin_error: error, garmin_at: at, garmin_due: due } = ctx.extra, s = state.settings;
   const head = `<div class="card-head"><h3>Kennzahlen von Garmin</h3><button class="icon" data-act="refresh" title="Neu laden" aria-label="Garmin-Kennzahlen neu laden">${icon("refresh")}</button></div>`;
-  if (!g) card.innerHTML = `${head}<p class="muted">Gerade nicht zu laden${error ? `: ${escapeHtml(error)}` : "."}</p>`;
+  if (!g) card.innerHTML = `${head}<p class="muted">${due ? "Lade Kennzahlen von Garmin …" : `Gerade nicht zu laden${error ? `: ${escapeHtml(error)}` : "."}`}</p>`;
   else {
     const st = g.training_status, pred = g.race_predictions || {};
     const races = [["5K", "5 km"], ["10K", "10 km"], ["HalfMarathon", "Halbmarathon"], ["Marathon", "Marathon"]].filter(([k]) => pred[k]);
@@ -169,7 +169,7 @@ function garmin(card, ctx) {
       <details class="an-details"><summary>Verläufe</summary><div class="plots">
         ${chart("vo2", "VO2max")}${g.endurance?.series?.length ? chart("endurance", "Endurance Score") : ""}
         ${g.ftp_series?.length ? chart("ftp", "FTP Rad", "aus Tests, automatischer Erkennung und Änderungen") : ""}</div></details>
-      <p class="muted small">Stand ${at ? new Date(at).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "unbekannt"}, wird 6 Stunden zwischengespeichert.</p>`;
+      <p class="muted small">Stand ${at ? new Date(at).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "unbekannt"}, wird ${due ? "gerade aktualisiert" : "6 Stunden zwischengespeichert"}.</p>`;
     const draw = () => {
       const box = (id) => card.querySelector(`[data-plot="${id}"]`);
       timeline(box("vo2"), { label: "VO2max im Verlauf", height: 180, format: (v) => fmtNum(Math.round(v * 10) / 10), series: ["run", "ride"].map((k) => ({

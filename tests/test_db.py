@@ -1,7 +1,12 @@
 """Datenbank: Speichern, Migration älterer Datenbanken, Einrichtung."""
+import json
+import sqlite3
 from datetime import date, timedelta
 
-from app import db, recommend
+from fastapi.testclient import TestClient
+
+from app import db, recommend, services
+from app.main import app
 
 
 def test_old_settings_are_migrated(tmp_path):
@@ -14,30 +19,24 @@ def test_old_settings_are_migrated(tmp_path):
     assert s["week_pattern"]["mon"] == [{"type": "hard", "sport": "run"}]
 
 
-def test_db_roundtrip(tmp_path):
-    db.set_db_path(tmp_path / "t.db")
-    saved = db.save_workout({"date": "2026-11-01", "name": "Test", "steps": []})
-    assert db.get_workout(saved["id"])["name"] == "Test"
-    assert db.save_settings({"ftp": 280})["ftp"] == 280
-
-
-def test_new_database_starts_setup_and_old_database_keeps_its_defaults(tmp_path):
-    import sqlite3
-
-    db.set_db_path(tmp_path / "neu.db")
-    fresh = db.get_settings()
-    assert fresh["setup_done"] is False and fresh["goal_date"] == "" and fresh["plant_based"] is False
-
-    # Datenbank aus einer Version vor dem Einrichtungsdialog: gilt als eingerichtet, gespeicherte Werte bleiben
+def test_new_and_old_databases_start_differently(tmp_path):
+    """Neu: Einrichtung offen, kein Hitzetraining, keine Einführung nötig. Ältere Datenbank: eingerichtet, alles wie bisher."""
+    client = TestClient(app)
+    for _ in range(2):  # auch beim zweiten Start der App mit derselben Datenbank
+        db._initialized.clear()
+        s = client.get("/api/settings").json()
+        assert (s["setup_done"], s["heat_training"], s["plant_based"], s["goal_date"]) == (False, False, False, "")
+        assert s["tour_seen"] == date.today().isoformat() and services.update_notice() is None
+        assert s["threshold_meta"]["ftp"]["source"] == "standard"
     old = tmp_path / "alt.db"
     with sqlite3.connect(old) as conn:
         conn.executescript(db.SCHEMA)
         conn.execute("INSERT INTO settings VALUES ('ftp', '300')")
     db.set_db_path(old)
-    s = db.get_settings()
-    assert s["ftp"] == 300 and s["setup_done"] is True
-    with sqlite3.connect(old) as conn:
-        assert conn.execute("SELECT value FROM settings WHERE key = 'setup_done'").fetchone()[0] == "true"
+    s = client.get("/api/settings").json()
+    assert (s["setup_done"], s["heat_training"], s["tour_seen"], s["ftp"]) == (True, True, "", 300)
+    assert client.put("/api/settings", json={"tour_seen": "2026-12-25"}).json()["tour_seen"] == "2026-12-25"
+    assert client.put("/api/settings", json={"tour_seen": "gestern"}).status_code == 422
 
 
 def test_schema_is_set_up_once_and_again_after_the_file_is_gone(tmp_path, monkeypatch):
@@ -56,11 +55,6 @@ def test_schema_is_set_up_once_and_again_after_the_file_is_gone(tmp_path, monkey
 
 def test_old_databases_keep_their_values_and_mark_presumed_defaults(tmp_path):
     """Ältere Datenbank: alte Standardwerte bleiben (vermutlich Standardwert), eigene Werte gelten als eigene Angabe."""
-    import json
-    import sqlite3
-
-    from app import services
-
     old = tmp_path / "alt.db"
     with sqlite3.connect(old) as conn:
         conn.executescript(db.SCHEMA)
@@ -75,14 +69,6 @@ def test_old_databases_keep_their_values_and_mark_presumed_defaults(tmp_path):
     assert {p["key"] for p in notice["presumed"]} >= {"lthr_run", "max_hr"} and "ftp" not in {p["key"] for p in notice["presumed"]}
     services.notice_seen(["max_hr"])
     assert services.update_notice() is None and db.get_settings()["threshold_meta"]["max_hr"]["source"] == "manuell"
-
-
-def test_new_database_starts_with_standard_values_and_no_notice():
-    from app import services
-
-    s = db.get_settings()
-    assert s["ftp"] == db.DEFAULT_SETTINGS["ftp"] and s["threshold_meta"]["ftp"]["source"] == "standard"
-    assert services.update_notice() is None
 
 
 def test_upcoming_circuits_lose_the_automatic_warmup():
@@ -101,28 +87,8 @@ def test_upcoming_circuits_lose_the_automatic_warmup():
     assert all(db.get_workout(i)["steps"][-1] == old[-1] for i in ids[1:])  # Vergangenes, Erledigtes und Eigenes bleibt
 
 
-def test_tour_shows_only_what_came_after_the_setup(tmp_path):
-    import sqlite3
-    from datetime import date
-
-    from fastapi.testclient import TestClient
-
-    from app.main import app
-
-    client = TestClient(app)
-    assert client.get("/api/settings").json()["tour_seen"] == date.today().isoformat()  # neu: kennt nur den heutigen Stand
-    with sqlite3.connect(tmp_path / "alt.db") as conn:
-        conn.executescript(db.SCHEMA)
-    db.set_db_path(tmp_path / "alt.db")
-    assert client.get("/api/settings").json()["tour_seen"] == ""  # bestehende Nutzer sehen die Einführung einmal
-    assert client.put("/api/settings", json={"tour_seen": "2026-12-25"}).json()["tour_seen"] == "2026-12-25"
-    assert client.put("/api/settings", json={"tour_seen": "gestern"}).status_code == 422
-
-
 def test_provider_profile_newer_value_wins():
     """Garmin/intervals.icu überschreiben einen getesteten Wert nur, wenn sich ihr Wert seitdem geändert hat."""
-    from app import services
-
     db.save_settings({"ftp": 280, "threshold_meta": {"ftp": {"source": "test"}}})
     values, kept = services._merge_profile(db.get_settings(), {"ftp": 260, "lthr_ride": 160}, "garmin_seen", "garmin")
     assert "ftp" not in values and kept[0]["key"] == "ftp" and values["lthr_ride"] == 160  # Standard-LTHR wird ersetzt
@@ -136,8 +102,6 @@ def test_provider_profile_newer_value_wins():
 
 
 def test_first_measured_threshold_replaces_the_default_for_older_activities_too():
-    from datetime import date
-
     ride = {"id": "garmin:1", "date": "2026-08-01", "sport": "ride", "name": "Rad", "duration": 3600, "tss": 0,
             "distance": 0, "metrics": {"np": 85, "tss_source": "np"}}
     db.upsert_activities([ride])
@@ -148,6 +112,24 @@ def test_first_measured_threshold_replaces_the_default_for_older_activities_too(
     assert db.get_activity("garmin:1")["tss"] == 59.7
     db.save_settings({"ftp": 125}, today=date(2026, 12, 1), source="test")     # Tippfehler am selben Tag
     assert db.get_settings()["threshold_history"]["ftp"] == [{"date": "", "value": 110}, {"date": "2026-12-01", "value": 125}]
+
+
+def test_remembered_metrics_follow_the_data_and_belong_to_each_caller():
+    """db._own_metrics merkt sich Ergebnisse: neuer Verlauf oder neue Schwelle zählt sofort, Ändern trifft nur die eigene Kopie."""
+    ride = {"id": "garmin:1", "date": "2026-08-01", "sport": "ride", "name": "Rad", "duration": 1200, "tss": 0, "distance": 0,
+            "metrics": {"np": 85}}
+    db.upsert_activities([ride])
+    zones = lambda: db.get_activity("garmin:1")["metrics"].get("hr_zones")  # noqa: E731
+    assert zones() is None
+    db.set_cache("stream:garmin:1", "2026-08-02T10:00", {"hr": {"130": 1200}})
+    db.save_settings({"lthr_ride": 160})
+    assert zones() == [0, 1200, 0, 0, 0]
+    db.save_settings({"lthr_ride": 130})
+    assert zones() == [0, 0, 0, 1200, 0]
+    db.get_activity("garmin:1")["metrics"].clear()
+    assert zones() == [0, 0, 0, 1200, 0]
+    db.set_cache("stream:garmin:1", "2026-08-02T10:00", None)
+    assert zones() is None
 
 
 def test_single_activity_knows_it_was_a_brick_run():

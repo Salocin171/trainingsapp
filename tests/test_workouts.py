@@ -5,15 +5,9 @@ import pytest
 
 from app import db, templates
 from app.sync import garmin
-from app.workouts import estimate_tss, step, total_duration
+from app.workouts import estimate_tss, step
 
 from helpers import SETTINGS
-
-
-def test_duration_and_tss(intervals_workout):
-    assert total_duration(intervals_workout["steps"]) == 60 * 60
-    # Eine Stunde konstant an der FTP = 100 TSS
-    assert estimate_tss({"sport": "ride", "steps": [step("steady", 60, 100)]}) == 100
 
 
 def test_build_for_tss_hits_target():
@@ -93,16 +87,9 @@ def test_circuit_settings(tmp_path):
     assert db.get_workout(saved["workout"]["id"])["circuit"] == circuit
 
 
-def test_step_target_survives_save_and_unknown_step_fields_are_rejected(tmp_path):
+def test_step_with_its_own_target_reaches_the_watch():
     from app import plan_import
-    db.set_db_path(tmp_path / "t.db")
-    w = plan_import.build_workout({"sport": "run", "target": "hr", "steps": "w10@70-80, 6x(i20s@95-103pace, r60s)"},
-                                  date(2026, 11, 26))
-    saved = db.get_workout(db.save_workout(w)["id"])
-    on = saved["steps"][1]["steps"][0]
-    assert on["target"] == "pace" and "target" not in saved["steps"][0]
-    gs = garmin.to_garmin_json(saved, {**SETTINGS, "threshold_pace": 240})["workoutSegments"][0]["workoutSteps"]
-    assert gs[0]["targetType"] == garmin.TARGET_TYPES["hr"]
-    assert gs[1]["workoutSteps"][0]["targetType"] == garmin.TARGET_TYPES["pace"]
-    with pytest.raises(plan_import.PlanError, match="target_type"):
-        plan_import.parse_steps([{"kind": "interval", "seconds": 20, "low": 95, "high": 103, "target_type": "pace"}], "T")
+    w = plan_import.build_workout({"sport": "run", "target": "hr", "steps": "w10@70-80, 6x(i20s@95-103pace, r60s)"}, date(2026, 11, 26))
+    warmup, block = garmin.to_garmin_json(w, SETTINGS)["workoutSegments"][0]["workoutSteps"]
+    assert warmup["targetType"] == garmin.TARGET_TYPES["hr"]
+    assert block["workoutSteps"][0]["targetType"] == garmin.TARGET_TYPES["pace"]

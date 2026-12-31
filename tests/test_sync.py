@@ -1,4 +1,6 @@
 """Übertragung an Garmin, intervals.icu, Zwift und die Kalender-App."""
+from pathlib import Path
+from threading import Barrier
 from xml.etree import ElementTree
 
 import pytest
@@ -43,11 +45,9 @@ def test_intervals_text(intervals_workout):
     text = intervals.to_text(intervals_workout)
     assert "- 10m ramp 50-70%" in text
     assert "5x\n- 4m 110-118%\n- 4m 50-55%" in text
-
-
-def test_intervals_text_without_target():
-    text = intervals.to_text({"sport": "strength", "steps": [step("interval", 10, 0)]})
-    assert text == "- 10m"
+    nested = [repeat(2, repeat(2, step("interval", 1, 110)), step("recovery", 2, 60))]  # verschachtelt geht dort nicht
+    assert intervals.to_text({"sport": "run", "target": "pace", "steps": nested}).splitlines() == [
+        "2x", "- 1m 110% Pace", "- 1m 110% Pace", "- 2m 60% Pace"]
 
 
 def test_steps_can_use_their_own_target():
@@ -98,9 +98,10 @@ def test_garmin_strength_circuit():
     assert "category" not in garmin.exercise("Copenhagen Adduktoren") and garmin.exercise("Copenhagen Adduktoren")["description"] == "Copenhagen Adduktoren"
     assert garmin.exercise("Kniebeugen einbeinig")["exerciseName"] == "PARTIAL_SINGLE_LEG_SQUAT"
     reps = {**workout, "circuit": {"work": 50, "rest": 0, "rounds": 1, "round_rest": 0, "exercises": [
-        {"name": "Split Squat", "reps": 8}, {"name": "Liegestütze", "reps": 0}, {"name": "Wandsitz", "seconds": 45}]}}
+        {"name": "Split Squat", "reps": 8, "weight": 12.5}, {"name": "Liegestütze", "reps": 0}, {"name": "Wandsitz", "seconds": 45}]}}
     split, push, wall = garmin.to_garmin_json(reps, db.DEFAULT_SETTINGS)["workoutSegments"][0]["workoutSteps"][0]["workoutSteps"]
     assert (split["endCondition"]["conditionTypeKey"], split["endConditionValue"]) == ("reps", 8)
+    assert split["description"] == "Split Squat · 12,5 kg" and "weightValue" not in split  # Einheit von weightValue unklar
     assert push["endCondition"]["conditionTypeKey"] == "lap.button" and "endConditionValue" not in push
     assert (wall["endCondition"]["conditionTypeKey"], wall["endConditionValue"]) == ("time", 45)
     ride = garmin.to_garmin_json({"sport": "ride", "steps": [repeat(2, step("interval", 1, 100))]}, db.DEFAULT_SETTINGS)
@@ -221,6 +222,15 @@ def test_zwift_folder_is_found_under_onedrive(tmp_path):
     assert zwift.workouts_dir(home=tmp_path) == ids
 
 
+def test_renamed_workout_leaves_one_file_in_zwift(tmp_path):
+    """Auch bei nur anderer Groß-/Kleinschreibung: Auf Mac und Windows ist das dieselbe Datei, sie darf nicht wegfallen."""
+    settings, sent = {**SETTINGS, "zwift_dir": str(tmp_path)}, {}
+    for name in ("sweet spot", "Sweet Spot", "Schwelle"):
+        w = {"id": 5, "date": "2027-01-05", "sport": "ride", "name": name, "steps": [step("steady", 30, 90)], "sync": {"zwift": sent}}
+        sent = zwift.push(w, settings)
+        assert len(list(tmp_path.iterdir())) == 1 and f"2027-01-05 {name}<" in Path(sent["path"]).read_text(encoding="utf-8")
+
+
 def test_zwift_only_steers_watts_other_targets_become_text():
     w = {"date": "2026-11-03", "sport": "ride", "name": "Puls", "target": "power", "id": 1,
          "steps": [{**step("warmup", 10, 60, 70), "target": "hr"},
@@ -242,11 +252,6 @@ def test_cadence_in_garmin_and_intervals():
     assert (steps[0]["secondaryTargetValueOne"], steps[0]["secondaryTargetValueTwo"]) == (85, 95)
     assert steps[1]["targetType"]["workoutTargetTypeKey"] == "cadence" and steps[1]["targetValueOne"] == 87
     assert intervals.to_text(w).splitlines() == ["- 10m 70% 85-95rpm", "- 5m 90rpm"]
-
-
-def test_intervals_text_flattens_nested_repeats():
-    w = {"sport": "run", "target": "pace", "steps": [repeat(2, repeat(2, step("interval", 1, 110)), step("recovery", 2, 60))]}
-    assert intervals.to_text(w).splitlines() == ["2x", "- 1m 110% Pace", "- 1m 110% Pace", "- 2m 60% Pace"]
 
 
 def test_garmin_push_uploads_before_deleting_the_old_workout(monkeypatch, intervals_workout):
@@ -272,3 +277,16 @@ def test_run_already_sent_to_zwift_saves_without_error():
     w = db.save_workout({"date": "2026-11-03", "sport": "run", "name": "Lauf", "steps": [step("steady", 30, 70)],
                          "sync": {"zwift": {"path": "/gibt/es/nicht.zwo"}}})
     assert services.store_workout(w, SETTINGS)["errors"] == {}
+
+
+def test_devices_are_served_at_the_same_time(monkeypatch):
+    """Gewartet wird nur auf das langsamste Ziel, ein Fehler hält die anderen nicht auf, doppelt genannte zählen einmal."""
+    from app import services
+
+    both = Barrier(2)  # löst erst aus, wenn zwei Ziele zugleich senden
+    monkeypatch.setattr(garmin, "push", lambda w, s: both.wait(5) < 2 and {"workout_id": 1})
+    monkeypatch.setattr(intervals, "push", lambda w, s: both.wait(5) < 2 and {"event_id": 2})
+    w = db.save_workout({"date": "2026-11-03", "sport": "run", "name": "Lauf", "steps": [step("steady", 30, 70)]})
+    res = services.sync_workout(w, ["garmin", "intervals", "zwift", "garmin"], SETTINGS)
+    assert db.get_workout(w["id"])["sync"] == {"garmin": {"workout_id": 1}, "intervals": {"event_id": 2}}
+    assert res["errors"] == {"zwift": "An Zwift gehen nur Rad-Workouts."}

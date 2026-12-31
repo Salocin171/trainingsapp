@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api")
 
 
 @router.get("/calendar")
-def calendar(start: str, end: str):
+def calendar(start: str, end: str) -> dict:
     return services.calendar(start[:10], end[:10])
 
 

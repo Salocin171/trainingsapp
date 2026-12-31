@@ -1,4 +1,5 @@
 """Online-Version: Anmeldung, strikt getrennte Daten je Nutzer, gesperrte Eingriffe in den Server."""
+import hashlib
 import importlib
 import json
 import re
@@ -18,7 +19,9 @@ WORKOUT = {"date": "2026-11-03", "sport": "run", "name": "Geheimer Lauf", "steps
 @pytest.fixture
 def online(tmp_path, monkeypatch):
     """App im Online-Modus neu zusammenbauen; liefert eine Funktion für frische Browser (Clients)."""
+    scrypt = hashlib.scrypt
     with monkeypatch.context() as m:
+        m.setattr(hashlib, "scrypt", lambda password, **k: scrypt(password, **{**k, "n": 2}))  # Tempo: echt 60 ms je Passwort
         m.setattr(config, "ONLINE_HOST", HOST)
         m.setattr(config, "DATA_DIR", tmp_path / "data")
         accounts._failures.clear()
@@ -31,6 +34,10 @@ def join(online, name):
     client = online()
     assert client.post("/api/password", json={"token": accounts.create_link(name), "password": PASSWORD}).status_code == 200
     return client
+
+
+def test_password_hash_works_with_its_real_cost():
+    assert accounts._scrypt(PASSWORD, b"salz" * 4)  # die Fixture rechnet billiger, zu hohe Werte lehnt OpenSSL ab
 
 
 def test_everything_needs_login(online):
@@ -93,6 +100,9 @@ def test_garmin_login_belongs_to_one_user(online, monkeypatch):
     assert ben.post("/api/setup/garmin", json={"code": "1"}).status_code == 400  # Bens Code gilt nicht für Anna
     assert anna.post("/api/setup/garmin", json={"code": "1"}).json()["name"] == "anna@x.de"
     assert anna.get("/api/status").json()["garmin"] is True and ben.get("/api/status").json()["garmin"] is False
+    monkeypatch.setattr(garmin, "push", lambda w, s: {"ordner": str(config.garmin_token_dir().parent)})
+    anna.put("/api/settings", json={"auto_sync": ["garmin"]})
+    assert anna.post("/api/workouts", json=WORKOUT).json()["workout"]["sync"]["garmin"]["ordner"] == str(accounts.user_folder(1))
     garmin._clients.clear()
 
 
@@ -119,17 +129,13 @@ def test_login_logout_and_lock(online):
     client.cookies.set(COOKIE, session)  # auch ein gemerktes Cookie gilt nach dem Abmelden nicht mehr
     assert client.get("/api/settings").status_code == 401
 
+    accounts.create_link("ben")  # Konto ohne Passwort
+    assert all(online().post("/api/login", json={"name": "ben", "password": p}).status_code == 400 for p in ("", "x"))
     wrong = [online().post("/api/login", json={"name": n, "password": "falsch"}).json() for n in ("anna", "niemand")]
     assert wrong[0] == wrong[1]
     for _ in range(accounts.MAX_FAILURES - 1):
         online().post("/api/login", json={"name": "anna", "password": "falsch"})
     assert "Zu viele" in online().post("/api/login", json={"name": "anna", "password": PASSWORD}).json()["detail"]
-
-
-def test_account_without_password_cannot_log_in(online):
-    accounts.create_link("anna")
-    for password in ("", "x"):
-        assert online().post("/api/login", json={"name": "anna", "password": password}).status_code == 400
 
 
 def test_remove_deletes_data_and_never_reuses_the_folder(online):

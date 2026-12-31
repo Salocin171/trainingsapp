@@ -47,12 +47,13 @@ def test_fitness_chart_without_data_is_a_single_day():
     chart = reports.fitness_chart({}, {}, [], date(2026, 12, 4))
     assert [p["date"] for p in chart["series"]] == ["2026-12-04"]
     assert chart["peak"] is None and chart["planned_until"] is None and chart["races"] == []
+    assert reports.fitness_chart({}, {"2026-12-06": 50.0}, [], date(2026, 12, 4))["series"][-1]["date"] == "2026-12-06"  # Geplantes
 
 
 def test_planned_tss_skips_done_and_past_workouts():
     today = date(2026, 12, 4)
     w = {"sport": "ride", "target": "power", "steps": [step("steady", 60, 75)]}
-    workouts = [{**w, "date": "2026-12-05", "status": "planned"}, {**w, "date": "2026-12-05", "status": "done"},
+    workouts = [{**w, "date": "2026-12-05", "status": "planned"}, {**w, "date": "2026-12-06", "status": "done"},
                 {**w, "date": "2026-12-03", "status": "planned"}]
     assert reports.planned_tss(workouts, today) == {"2026-12-05": 56.2}
 
@@ -132,7 +133,7 @@ def test_records_best_distances_and_power():
     assert reports.records(acts, items, [], since="2026-07-15")["sports"].keys() == {"run"}
 
 
-def test_analysis_api_has_long_term_sections(tmp_path):
+def test_analysis_api_has_long_term_sections():
     from fastapi.testclient import TestClient
     from app.main import app
 

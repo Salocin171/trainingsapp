@@ -31,14 +31,14 @@ let data = null;     // Antwort von /api/insights
 let extra = null;    // Antwort von /api/analysis, {error} wenn sie nicht zu laden war
 let tab = "uebersicht";
 let stale = true;    // Daten haben sich geändert, seit zuletzt geladen wurde
-let request = 0;
+let request = 0, extraRequest = 0;
 
 const saved = () => ({ ...DEFAULT, ...state.settings.analysis_filter });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Was die Bereiche brauchen: Daten, Filter und Wege, beides zu ändern
 const context = () => ({
-  data, filter, extra, set, refreshGarmin: () => loadExtra(true),
+  data, filter, extra, set, refreshGarmin: () => loadExtra("?refresh=1"),
   setYear: (y) => { year = y; load(); },
 });
 
@@ -55,7 +55,7 @@ async function load() {
   const { period, first, last, unit, sports, preload } = filter;
   const query = new URLSearchParams({ period, first, last, unit, sports: sports.join(","), preload, ...(year ? { year } : {}) });
   try {
-    const answer = await api(`/api/insights?${query}`);
+    const [answer] = await Promise.all([api(`/api/insights?${query}`), state.ready]);  // Hinweise hängen an den Verbindungen
     if (mine !== request) return;
     data = answer;
     stale = false;
@@ -70,10 +70,14 @@ async function load() {
   body.removeAttribute("aria-busy");
 }
 
-async function loadExtra(refresh = false) {
-  if (refresh) extra = null;
-  try { extra = await api(`/api/analysis${refresh ? "?refresh=1" : ""}`); } catch (e) { extra = { error: e.message }; }
+// Eigene Daten sofort, mit den zuletzt geladenen Garmin-Kennzahlen; veraltete kommen mit einem zweiten Abruf (dauert Sekunden)
+async function loadExtra(query = "?refresh=0") {
+  const mine = ++extraRequest;
+  const answer = await api(`/api/analysis${query}`).catch((e) => ({ error: e.message }));
+  if (mine !== extraRequest) return;
+  extra = answer;
   if (data && ["leistung", "bestwerte"].includes(tab) && document.body.dataset.page === "analyse") render();
+  if (extra.garmin_due) loadExtra("");
 }
 
 // Karten zeichnen sich neu: der Tastaturfokus bleibt auf demselben Bedienelement
@@ -81,10 +85,12 @@ const refocus = (name) => name && document.querySelector(`[name="${name}"]:check
 
 function render() {
   const focused = body.contains(document.activeElement) && document.activeElement.name;
+  const page = $("#page-analyse"), top = page.scrollTop;
   renderHead();
   body.className = `an-body tab-${tab}`;
   body.replaceChildren();
   TABS[tab][1](body, context());
+  page.scrollTop = top;  // leer war die Seite kurz zu niedrig dafür
   refocus(focused);
 }
 
@@ -189,6 +195,7 @@ export function bindAnalysis() {
   onDataChanged(() => {
     stale = true;
     extra = null;
+    request++, extraRequest++;  // noch laufende Antworten sind überholt
     if (document.body.dataset.page === "analyse") { load(); loadExtra(); }
   });
   const sheets = { period: periodSheet, unit: unitSheet, sports: sportsSheet, preload: () => preloadSheet(context()), body: () => bodySheet(context()) };

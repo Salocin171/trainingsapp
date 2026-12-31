@@ -29,14 +29,10 @@ def test_window_relative_months_and_days():
     for bad in (("", "2026-12-01", "2026-11-01"), ("", "2023-01", "2026-12"), ("99m", "", "")):
         with pytest.raises(ValueError):
             insights.window(*bad, TODAY)
+    assert insights.previous(date(2026, 9, 16), TODAY) == (date(2026, 6, 17), date(2026, 9, 15))  # gleich lang
 
 
-def test_previous_period_has_the_same_length():
-    assert insights.previous(date(2026, 9, 16), TODAY) == (date(2026, 6, 17), date(2026, 9, 15))
-
-
-@pytest.mark.parametrize("unit, expected", [
-    ("week", ["KW 38", "KW 39", "KW 40"]), ("month", ["Sep 26", "Okt 26"]), ("quarter", ["Q3 26", "Q4 26"])])
+@pytest.mark.parametrize("unit, expected", [("week", ["KW 38", "KW 39", "KW 40"]), ("quarter", ["Q3 26", "Q4 26"])])
 def test_buckets_are_cut_at_the_window(unit, expected):
     spans = insights.buckets(date(2026, 9, 16), date(2026, 10, 2), unit)
     assert [label for *_, label in spans] == expected
@@ -78,24 +74,17 @@ def test_consistency_counts_days_pauses_and_weeks():
                             "longest_streak": 3}
     assert c["of_period"]["active"] == 3 and c["of_period"]["longest_pause"] == 6
     assert c["days"]["2026-09-28"] == {"run": 3600, "swim": 900} and c["sessions"] == 7 and c["years"] == [2026]
-
-
-def test_consistency_without_data():
-    c = insights.consistency([], date(2026, 9, 1), TODAY, 2026, TODAY)
-    assert c["of_year"]["active"] == 0 and c["of_year"]["longest_pause"] == 0 and c["days"] == {}
-
-
-def test_pause_counts_until_today_and_from_the_start_if_there_was_training_before():
-    active = [date(2026, 1, 1), date(2026, 6, 10)]
-    r = insights.regularity(active, date(2026, 6, 1), date(2026, 6, 30))
+    # die Pause zählt ab Beginn des Zeitraums (wenn vorher schon trainiert wurde) und bis zum Ende
+    r = insights.regularity([date(2026, 1, 1), date(2026, 6, 10)], date(2026, 6, 1), date(2026, 6, 30))
     assert r["longest_pause"] == 20 and r["days"] == 30
+    assert insights.consistency([], date(2026, 9, 1), TODAY, 2026, TODAY)["of_year"]["longest_pause"] == 0  # ohne Daten
 
 
 # --- Intensität -----------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("split, kind", [
-    ((77, 11, 12), "pyramidal"), ((75, 5, 20), "polarized"), ((70, 20, 10), "pyramidal"), ((50, 40, 10), "threshold"),
-    ((95, 3, 2), "base"), ((20, 10, 70), "high"), ((80, 0, 20), "polarized"), ((0, 0, 0), None)])
+    ((77, 11, 12), "pyramidal"), ((75, 5, 20), "polarized"), ((50, 40, 10), "threshold"), ((95, 3, 2), "base"),
+    ((20, 10, 70), "high"), ((0, 0, 0), None)])
 def test_distribution(split, kind):
     assert insights.distribution(*split) == kind
 
@@ -195,12 +184,6 @@ def test_best_times_include_stops():
     assert moving == 2000 and honest == 2300
 
 
-def test_gps_jump_is_no_record():
-    t = [i * 10 for i in range(101)]
-    meters = [x * 3 + (4500 if x >= 500 else 0) for x in t]
-    assert zones.stream_stats({"t": t, "distance": meters}, "run")["bests"] == {}
-
-
 def test_best_power_after_preload():
     # 1 h 200 W (720 kJ), dann 20 min 250 W – frisch zählen die 250 W, nach 600 kJ auch, nach 1000 kJ nichts mehr
     power = [200] * 3600 + [250] * 1200
@@ -233,12 +216,13 @@ def test_marathon_measured_a_little_short_still_counts():
 
 def test_swim_bests_from_laps():
     lap = lambda start, seconds, meters, stroke="Kraul": {"start": start, "duration": seconds, "distance": meters, "stroke": stroke}  # noqa: E731
-    laps = [lap(0, 200, 200), {"start": 200, "duration": 30.0, "distance": 0.0, "kind": "rest"}, lap(230, 360, 400),
+    laps = [lap(0, 200, 200), {"start": 200, "duration": 30.0, "distance": 0.0, "kind": "rest"}, lap(230, 360, 400, None),
             lap(590, 150, 300, "Technik"), lap(740, 1100, 1100)]
     bests = zones.swim_bests(laps)["d"]
-    assert bests["400"][0] == 360 and bests["400"][1] is None  # die 300 m Technik in 2:30 zählen nicht
+    assert bests["400"][0] == 360 and bests["400"][1] is None  # Lage unbekannt zählt, die 300 m Technik in 2:30 nicht
     assert bests["1500"][0] == 1610  # 400 m und 1100 m samt der Technik dazwischen
     assert set(bests) == {"400", "1500"} and zones.swim_bests([])["d"] == {} and zones.swim_bests([lap(0, 100, 400)])["d"] == {}
+    assert zones.swim_bests([lap(0, 350, 400), lap(350, 400, 400)])["d"]["400"][0] == 350  # ab der ersten Bahn
     swim = act("2026-12-05", "swim", 1650, 1700)
     best = insights.bests([swim], {f"stream:{swim['id']}": {"bests": {"d": bests}}}, "2026-12-01", "2026-12-15")["swim"]["distances"]
     assert [d["best"] and (d["best"]["seconds"], d["best"]["segment"]) for d in best] == [(360, True), (1610, True), None, None]

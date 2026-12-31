@@ -40,6 +40,7 @@ Zonen der App (templates.ZONES) stehen immer mit dabei – danach richten sich d
 import re
 from bisect import bisect_left
 from datetime import date
+from functools import lru_cache
 from itertools import accumulate
 from math import exp, log, log10, sqrt
 from statistics import median, pstdev
@@ -403,6 +404,7 @@ def hr_for_signal(sport: str, value: float) -> float:
     return _interp(value, m["signal"], m["hr"])
 
 
+@lru_cache(maxsize=4096)  # für jede Trainingsminute gebraucht, aber nur ein paar hundert verschiedene Pulswerte
 def signal_for_hr(sport: str, hr_pct: float) -> float:
     m = ZONE_MODEL[_basis(sport, "hr")]
     return _interp(hr_pct, m["hr"], m["signal"])
@@ -1218,8 +1220,8 @@ def steady_minutes(minutes: list) -> list:
     """Gleichmäßige Minuten nach dem Einwärmen: kurze Intervalle und der Beginn jedes Abschnitts zählen nicht, dort hinkt
     der Puls hinterher."""
     usable = minutes[WARMUP_MINUTES:]
-    return [m for i, m in enumerate(usable) if 0 < i < len(usable) - 1 and m[0] > 0
-            and all(abs(usable[j][0] - m[0]) <= STEADY_TOLERANCE * m[0] for j in (i - 1, i + 1))]
+    return [m for before, m, after in zip(usable, usable[1:], usable[2:])
+            if m[0] > 0 and max(abs(before[0] - m[0]), abs(after[0] - m[0])) <= STEADY_TOLERANCE * m[0]]
 
 
 def zone_agreement(sport: str, minutes: list, s: dict, context: dict | None = None) -> dict | None:
@@ -1239,8 +1241,8 @@ def zone_agreement(sport: str, minutes: list, s: dict, context: dict | None = No
     half = len(diffs) // 2
     first, second, mean = sum(diffs[:half]) / half, sum(diffs[half:]) / (len(diffs) - half), sum(diffs) / len(diffs)
     hr_lows = ZONE_MODEL[_basis(sport, "hr")]["hr"]
-    expected = max(range(1, 6), key=lambda z: sum(zone_of(sport, p, "power") == z for p, _ in rows))
-    measured = max(range(1, 6), key=lambda z: sum(1 + sum(h >= low for low in hr_lows) == z for _, h in rows))
+    expected = max(range(1, 6), key=[zone_of(sport, p, "power") for p, _ in rows].count)
+    measured = max(range(1, 6), key=[1 + sum(h >= low for low in hr_lows) for _, h in rows].count)
     drift = second - first > DRIFT_LIMIT and abs(first) <= HR_TOLERANCE
     fits = abs(mean) <= HR_TOLERANCE or drift
     bpm_diff = round(mean * lthr / 100)

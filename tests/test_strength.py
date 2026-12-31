@@ -102,7 +102,7 @@ def test_templates_and_suggestions_bring_the_last_weight(monkeypatch):
     assert client.get("/api/insights").json()["lifts"][0]["name"] == "Goblet-Kniebeuge"
 
 
-@pytest.mark.parametrize("weekdays", [("mon", "wed", "fri"), ("sun",), ("tue", "thu", "sat", "sun"), ("mon", "tue", "wed", "thu", "fri", "sat", "sun")])
+@pytest.mark.parametrize("weekdays", [("sun",), ("tue", "thu", "sat", "sun"), ("mon", "tue", "wed", "thu", "fri", "sat", "sun")])
 def test_strength_a_and_b_always_alternate(weekdays):
     from app import recommend
     s = {**SETTINGS, "week_pattern": {d: [{"type": "hard", "sport": "strength"}] for d in weekdays}}

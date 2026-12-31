@@ -125,3 +125,20 @@ def test_ef_series_brick_runs_count_unless_hr_raised_by_ride():
     # Drift über 5 % schließt auch einen schnellen Koppellauf aus
     r = analysis.ef_series(acts, date(2026, 11, 25), drift={"k4": 7.0})["run"]
     assert any(x["name"] == "K4" and "Drift 7 %" in x["reason"] for x in r["excluded"])
+
+
+def test_analysis_does_not_wait_for_old_garmin_values(monkeypatch):
+    """Garmin braucht Sekunden: refresh=0 antwortet mit den letzten Kennzahlen, erst der Abruf danach holt neue."""
+    from fastapi.testclient import TestClient
+    from app import db
+    from app.main import app
+    from app.sync import garmin
+
+    monkeypatch.setattr(garmin, "is_connected", lambda: True)
+    monkeypatch.setattr(garmin, "import_metrics", lambda today: {"heat_acclimation": 20})
+    db.set_cache("garmin_metrics", "2026-01-01T00:00", {"heat_acclimation": 10})
+    answers = [TestClient(app).get("/api/analysis", params=p).json() for p in ({"refresh": 0}, {}, {"refresh": 0})]
+    assert [(a["garmin"]["heat_acclimation"], a["garmin_due"]) for a in answers] == [(10, True), (20, False), (20, False)]
+    monkeypatch.setattr(garmin, "import_metrics", lambda today: 1 / 0)
+    failed = TestClient(app).get("/api/analysis", params={"refresh": 1}).json()  # Garmin fällt aus: letzte Werte und die Meldung
+    assert (failed["garmin"]["heat_acclimation"], failed["garmin_error"], failed["garmin_due"]) == (20, "division by zero", False)

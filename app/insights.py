@@ -14,6 +14,7 @@ Auflösung und Sportarten. Reine Funktionen ohne Datenbank – die Daten stellt 
   Polarisierungs-Index von Treff et al. 2019 (log10(locker ÷ mittel · hart · 100) > 2).
 - Bestwerte: echte Teilstrecken aus dem Verlauf (zones.stream_stats), auf Wunsch erst nach einer Vorbelastung in kJ.
 """
+from bisect import bisect_left
 from calendar import monthrange
 from datetime import date, timedelta
 from math import log10, sqrt
@@ -207,14 +208,16 @@ def intensity(activities: list[dict], start: date, end: date, unit: str, hard_id
 
     → {"hr"|"power"|"pace": {"buckets": [{start, end, label, easy, moderate, hard}], "total", "type", "zones", "sports":
        {Sportart: {easy, moderate, hard, type}}, "sessions"}, "sessions", "hard", "checked", "mismatch"}"""
-    chosen = [a for a in activities if a["sport"] in ENDURANCE_SPORTS and start.isoformat() <= a["date"] <= end.isoformat()]
+    first, last = start.isoformat(), end.isoformat()
+    chosen = [a for a in activities if a["sport"] in ENDURANCE_SPORTS and first <= a["date"] <= last]
     spans = buckets(start, end, unit)
+    ends = [b.isoformat() for _, b, _ in spans]
     out: dict = {}
     for a in chosen:
         for basis, (levels, zone_seconds) in _split(a).items():
             entry = out.setdefault(basis, {"buckets": [dict.fromkeys(LEVELS, 0) for _ in spans], "total": dict.fromkeys(LEVELS, 0),
                                            "zones": [0] * 5, "sports": {}, "sessions": 0})
-            i = next(i for i, (_, last, _) in enumerate(spans) if a["date"] <= last.isoformat())
+            i = bisect_left(ends, a["date"])
             entry["sessions"] += 1
             entry["zones"] = [x + y for x, y in zip(entry["zones"], zone_seconds)]
             for target in (entry["buckets"][i], entry["total"], entry["sports"].setdefault(a["sport"], dict.fromkeys(LEVELS, 0))):
@@ -254,7 +257,7 @@ def _shown(sport: str, value: float) -> float:
 
 
 def threshold_sessions(activities: list[dict], stats: dict, sport: str, s: dict) -> list[dict]:
-    """Je Einheit die Schwelle, zu der ihr Tempo (Watt) und ihr Puls passen → [{date, value, sigma, hr_pct, weight}]."""
+    """Je Einheit die Schwelle, zu der ihr Tempo (Watt) und ihr Puls passen → [{day, value, sigma, hr_pct, weight}]."""
     lthr = zones.resolve(s).get(zones.LTHR_KEY[sport])
     if not lthr:
         return []
@@ -275,15 +278,15 @@ def threshold_sessions(activities: list[dict], stats: dict, sport: str, s: dict)
             value += weight * v / (share ** (1 / 3) if sport == "row" else share)  # Rudern: Modell rechnet in Leistung ~ v³
         hr_pct = sum(pct for _, pct in rows) / len(rows)
         confounded = ((a.get("metrics") or {}).get("zone_check") or {}).get("confounded")
-        out.append({"date": a["date"], "value": value / total, "sigma": _sigma(hr_pct), "hr_pct": hr_pct,
+        out.append({"day": date.fromisoformat(a["date"]), "value": value / total, "sigma": _sigma(hr_pct), "hr_pct": hr_pct,
                     "weight": CONFOUNDED_WEIGHT if confounded else 1.0})
-    return sorted(out, key=lambda p: p["date"])
+    return sorted(out, key=lambda p: p["day"])
 
 
 def threshold_on(sessions: list[dict], day: date) -> tuple[float, float] | None:
     """Geschätzte Schwelle an einem Tag → (Wert, Unsicherheit in %) | None, wenn zu wenig vergleichbare Einheiten da sind."""
     near = [(p["value"], p["weight"] * 0.5 ** (age / HALF_LIFE) / p["sigma"] ** 2) for p in sessions
-            if 0 <= (age := (day - date.fromisoformat(p["date"])).days) <= LOOKBACK]
+            if 0 <= (age := (day - p["day"]).days) <= LOOKBACK]
     if len(near) < MIN_SESSIONS:
         return None
     total = sum(w for _, w in near)
@@ -303,7 +306,7 @@ def _tips(sport: str, sessions: list[dict], now: tuple | None, s: dict, end: dat
             tips.append({"title": "Eingestellte Schwelle prüfen",
                          "text": f"Eingestellt ist {zones.fmt_threshold(key, setting)}, dein Training der letzten Wochen spricht für "
                                  f"{zones.fmt_threshold(key, low)} bis {zones.fmt_threshold(key, high)}. Ein Test klärt, was stimmt."})
-    recent = [p for p in sessions if 0 <= (end - date.fromisoformat(p["date"])).days <= 42]
+    recent = [p for p in sessions if 0 <= (end - p["day"]).days <= 42]
     if not any(p["hr_pct"] >= 92 for p in recent):
         example = {"ride": "2 × 20 min an der Schwelle", "run": "20 bis 30 min zügig am Stück",
                    "row": "2 × 15 min an der Schwelle"}[sport]
@@ -345,7 +348,7 @@ def threshold(activities: list[dict], stats: dict, sport: str, s: dict, start: d
     key = zones.THRESHOLD_OF[sport]
     now = threshold_on(sessions, end)
     return {"points": points, "setting": s.get(key), "key": key, "tips": _tips(sport, sessions, now, s, end),
-            "sessions": sum(start.isoformat() <= p["date"] <= end.isoformat() for p in sessions),
+            "sessions": sum(start <= p["day"] <= end for p in sessions),
             **({"predictions": predictions(points[-1]["value"])} if sport == "run" else {})}
 
 
@@ -356,8 +359,9 @@ PULSE_MIN_MINUTES = 5
 def _pulse_curve(activities: list[dict], stats: dict, sport: str, start: date, end: date) -> list[dict]:
     """Ø Puls je Tempo- bzw. Wattklasse aus gleichmäßigen Minuten → [{x, hr, minutes}], leicht geglättet."""
     step, classes = PULSE_STEP[sport], {}
+    first, last = start.isoformat(), end.isoformat()
     for a in activities:
-        if a["sport"] != sport or not start.isoformat() <= a["date"] <= end.isoformat():
+        if a["sport"] != sport or not first <= a["date"] <= last:
             continue
         for value, hr in zones.steady_minutes((stats.get(f"stream:{a['id']}") or {}).get("minutes") or []):
             x = round((PACE_METERS[sport] / value if sport in PACE_METERS else value) / step) * step

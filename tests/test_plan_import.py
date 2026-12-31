@@ -1,28 +1,25 @@
 """Plan-Import, KI-Auftrag und freie Zeiten aus iCal."""
+import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from app import db
-from app.workouts import repeat, step, total_duration
+from app.workouts import step, total_duration
 
 from helpers import SETTINGS
 
 
 def test_plan_import_example_file():
-    import json
-    from pathlib import Path
+    """Knopf „Beispiel einfügen“: die Datei lässt sich einlesen."""
     from app import plan_import
 
-    plan = json.loads(Path("app/static/plan-example.json").read_text())
+    plan = json.loads(Path("app/static/plan-example.json").read_text(encoding="utf-8"))
     workouts, first, last = plan_import.parse(plan, date(2026, 10, 23))
     assert first == date(2026, 10, 26) and last == date(2026, 11, 22)  # nächster Montag + 4 Wochen
     assert len({w["date"] for w in workouts}) == 28
-    tue = [w for w in workouts if w["date"] == "2026-10-27"]
-    assert [w["sport"] for w in tue] == ["ride", "strength"]
-    assert tue[0]["steps"][1] == repeat(3, step("interval", 12, 88, 93), step("recovery", 5, 50, 55))
-    swim = next(w for w in workouts if w["name"] == "CSS 8x200")
-    assert swim["steps"][1]["steps"][1]["duration"] == 20
+    assert [w["sport"] for w in workouts if w["date"] == "2026-10-27"] == ["ride", "strength"]  # zwei Einheiten an einem Tag
 
 
 def test_plan_import_days_dates_and_errors():
@@ -41,6 +38,17 @@ def test_plan_import_days_dates_and_errors():
     ]:
         with pytest.raises(plan_import.PlanError, match=message):
             plan_import.parse(bad, date(2026, 10, 23))
+    with pytest.raises(plan_import.PlanError, match="target_type"):  # unbekanntes Feld
+        plan_import.parse_steps([{"kind": "interval", "seconds": 20, "low": 95, "high": 103, "target_type": "pace"}], "T")
+
+
+def test_sport_names_are_understood():
+    from app import plan_import
+
+    for name, sport in (("bike", "ride"), ("Radfahren", "ride"), ("ride", "ride"), ("Running", "run"), ("yoga", "mobility")):
+        assert plan_import.build_workout({"sport": name, "steps": "s30"}, date(2026, 12, 7))["sport"] == sport
+    with pytest.raises(plan_import.PlanError, match="unbekannter Sport 'golf'.*bike"):
+        plan_import.build_workout({"sport": "golf", "steps": "s30"}, date(2026, 12, 7))
 
 
 def test_plan_import_compact_steps_time_fueling_and_warnings():
@@ -146,12 +154,3 @@ def test_plan_prompt_without_own_pattern_uses_free_times():
     own = plan_prompt.build({**SETTINGS, "week_pattern": {"mon": [{"sport": "run", "type": "easy"}]}}, date(2026, 11, 23),
                             1, [], default_pattern=db.DEFAULT_SETTINGS["week_pattern"])
     assert "Mein übliches Wochenmuster" in own and "Mo: Laufen locker" in own and "Wann ich trainieren kann" not in own
-
-
-def test_sport_names_are_understood():
-    from app import plan_import
-
-    for name, sport in (("bike", "ride"), ("Radfahren", "ride"), ("ride", "ride"), ("Running", "run"), ("yoga", "mobility")):
-        assert plan_import.build_workout({"sport": name, "steps": "s30"}, date(2026, 12, 7))["sport"] == sport
-    with pytest.raises(plan_import.PlanError, match="unbekannter Sport 'golf'.*bike"):
-        plan_import.build_workout({"sport": "golf", "steps": "s30"}, date(2026, 12, 7))

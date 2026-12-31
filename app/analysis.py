@@ -17,7 +17,9 @@ Optionale Felder (werden genutzt, wenn der Import sie liefert, sonst wird die Re
   m["start_time"] (ISO-Datum mit Uhrzeit), m["indoor"], m["event_type"], m["anaerobic_te"], m["temp"],
   m["elevation_gain"] (m), a["distance"] (m). Garmin liefert alle (siehe sync/garmin.activity_metrics).
 """
+from bisect import bisect_right
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from statistics import median
 
 from .db import DEFAULT_SETTINGS
@@ -111,8 +113,13 @@ def ftp_on(day: str, ftp) -> float:
     return valid[-1] if valid else (history[0]["watts"] if history else 0)
 
 
+@lru_cache(maxsize=4096)  # jede Einheit wird mit jeder verglichen
+def _day_number(day: str) -> int:
+    return date.fromisoformat(day[:10]).toordinal()
+
+
 def _days_between(d1: str, d2: str) -> int:
-    return abs((date.fromisoformat(d1[:10]) - date.fromisoformat(d2[:10])).days)
+    return abs(_day_number(d1) - _day_number(d2))
 
 
 def decoupling(stream: dict | None, sport: str, threshold_speed: float | None = None) -> float | None:
@@ -157,15 +164,13 @@ def decoupling(stream: dict | None, sport: str, threshold_speed: float | None = 
 
 def _brick_check(activities: list[dict]):
     """Funktion: startet der Lauf bis 60 min nach dem Ende einer Radeinheit? (braucht start_time)"""
-    ride_ends = []
-    for a in activities:
-        start = start_of(a)
-        if a["sport"] == "ride" and start:
-            ride_ends.append(start + timedelta(seconds=a.get("duration") or 0))
+    ride_ends = sorted(start + timedelta(seconds=a.get("duration") or 0) for a in activities
+                       if a["sport"] == "ride" and (start := start_of(a)))
 
     def after_ride(a: dict) -> bool:
         start = start_of(a)
-        return bool(start) and any(timedelta(0) <= start - end <= timedelta(seconds=EF_BRICK_GAP) for end in ride_ends)
+        before = bisect_right(ride_ends, start) if start else 0
+        return before > 0 and start - ride_ends[before - 1] <= timedelta(seconds=EF_BRICK_GAP)
     return after_ride
 
 

@@ -124,7 +124,8 @@ export function crosshair(box, opts) {
   return { show, hide };
 }
 
-// Rahmen mit Gitter und Achsen. y: niceScale-Ergebnis + {format, reverse}; x: [erster, letzter Wert]; xTicks: [[Wert, Text]].
+// Rahmen mit Gitter und Achsen. y: niceScale-Ergebnis + {format, reverse}; x: [erster, letzter Wert]; xTicks: [[Wert, Text,
+// Klasse, Breite]] (Breite in x-Einheiten: Text nur, wenn er hineinpasst).
 // content({sx, sy, W, bottom, top}) → SVG-Inhalt; hover: {xs, dots(i) → [[y-Wert, Farbe]], tip(i), onShow(i)} → wie crosshair
 export function plot(box, { height = 220, top = 14, x: [x0, x1], y, xTicks, label, content, hover }) {
   const W = Math.max(240, box.clientWidth), bottom = height - B;
@@ -133,9 +134,9 @@ export function plot(box, { height = 220, top = 14, x: [x0, x1], y, xTicks, labe
   let out = y.ticks.map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}"/>
     <text class="tick" x="${L - 8}" y="${sy(v) + 4}" text-anchor="end">${(y.format || String)(v)}</text>`).join("");
   let free = 0;
-  for (const [v, text, cls = ""] of xTicks) {  // Beschriftung nur, wo Platz ist
+  for (const [v, text, cls = "", room] of xTicks) {  // Beschriftung nur, wo Platz ist
     const w = String(text).length * 6.4, at = Math.min(Math.max(sx(v), L + w / 2 - 6), W - w / 2);
-    if (at - w / 2 < free) continue;
+    if (at - w / 2 < free || (room != null && w > sx(x0 + room) - L)) continue;
     free = at + w / 2 + 8;
     out += `<text class="tick ${cls}" x="${at}" y="${height - 6}" text-anchor="middle">${text}</text>`;
   }
@@ -215,18 +216,24 @@ export function bars(box, { rows, keys, color, y, height = 230, label, wide = 46
       return `<g class="bar" data-i="${i}" tabindex="${i === n - 1 ? 0 : -1}" role="img" aria-label="${r.aria || r.label}">${out}<rect class="hit" x="${sx(i)}" y="${top}" width="${slot}" height="${bottom - top}"/></g>`;
     }).join(""),
   });
+  barTips(box, rows.map((r) => r.tip));
+}
+
+// Tooltip je Säule (g.bar mit data-i und Fläche .hit) für Maus, Finger und Tastatur; tips: Inhalte wie bei fillTip
+export function barTips(box, tips) {
   const svg = box.querySelector("svg"), tip = box.querySelector(".chart-tip");
   svg.removeAttribute("role");  // die Säulen darin sind einzeln erreichbar
   const show = (g) => {
-    fillTip(tip, rows[Number(g.dataset.i)].tip);
+    fillTip(tip, tips[Number(g.dataset.i)]);
     const r = g.querySelector(".hit").getBoundingClientRect(), b = box.getBoundingClientRect();
     placeTip(box, tip, r.left - b.left + r.width / 2, r.top - b.top + r.height / 3);
   };
   svg.querySelectorAll("g.bar").forEach((g) => {
     g.addEventListener("pointerenter", () => show(g));
+    g.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && (tip.hidden = true));
     g.addEventListener("focus", () => show(g));
   });
-  svg.addEventListener("pointerleave", (e) => e.pointerType === "mouse" && (tip.hidden = true));
+  svg.addEventListener("pointercancel", () => (tip.hidden = true));  // der Finger scrollt
   svg.addEventListener("focusout", () => (tip.hidden = true));
   svg.addEventListener("keydown", (e) => {  // ein Tab-Stopp für alle Säulen, weiter mit ← →
     const g = e.target.closest("g.bar"), next = { ArrowLeft: g?.previousElementSibling, ArrowRight: g?.nextElementSibling }[e.key];

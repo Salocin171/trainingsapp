@@ -1,4 +1,6 @@
 """MCP-Server: Tools gegen die echte API."""
+from datetime import date, timedelta
+
 import pytest
 
 from app import db, templates
@@ -19,7 +21,6 @@ def test_mcp_server_tools(tmp_path, monkeypatch):
         method, url.removeprefix(mcp_server.BASE), **kwargs))
     call = lambda name, args: json.loads(asyncio.run(mcp_server.server.call_tool(name, args)).content[0].text)  # noqa: E731
 
-    from datetime import date
     db.upsert_activities([{"id": "file:a", "date": date.today().isoformat(), "sport": "run", "name": "Lauf", "duration": 3000,
                            "tss": 50, "distance": 10000, "metrics": {}}])
     analysis = call("get_analysis", {"section": "all"})
@@ -82,8 +83,9 @@ def test_mcp_conflict_tools(tmp_path, monkeypatch):
     from app.main import app
 
     db.set_db_path(tmp_path / "mcpconf.db")
-    db.save_race({"name": "10 km Silvesterlauf", "date": "2027-12-31", "priority": "C", "race_type": "run_10k"})
-    w = db.save_workout({"date": "2027-12-30", "status": "planned", **templates.build("vo2max", "run", 50)})
+    race = date.today() + timedelta(days=60)
+    db.save_race({"name": "10-km-Lauf", "date": race.isoformat(), "priority": "C", "race_type": "run_10k"})
+    w = db.save_workout({"date": (race - timedelta(days=1)).isoformat(), "status": "planned", **templates.build("vo2max", "run", 50)})
     client = TestClient(app)
     monkeypatch.setattr(mcp_server, "_api", lambda m, p, **kw: client.request(m, p, **kw).json())
     call = lambda name, args: json.loads(asyncio.run(mcp_server.server.call_tool(name, args)).content[0].text)  # noqa: E731

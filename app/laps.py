@@ -181,6 +181,8 @@ def _from_plan(stream: dict, workout: dict) -> list[dict]:
         if seg := _cut(stream, start, stop):
             segments.append({**seg, "kind": step.get("kind"), "group": group, "laps": 1, "planned": step})
         start = stop
+    if end - start >= 60 and (seg := _cut(stream, start, end + 1)):  # länger gefahren als geplant
+        segments.append({**seg, "kind": "extra", "laps": 1})
     return segments
 
 
@@ -230,6 +232,10 @@ def _interval_summaries(segments: list[dict]) -> list[dict]:
 def build(activity: dict, laps: list[dict], stream: dict | None, workout: dict | None, settings: dict) -> dict:
     """Abschnitte, Intervall-Zusammenfassung und Gesamtwerte einer Aktivität (siehe Moduldoku)."""
     sport = activity.get("sport")
+    # Garmin nennt auch gewöhnliche Runden „aktiv“ – Intervalle sind es nur mit einem Workout-Schritt
+    laps = [{**lap, "kind": None} if lap.get("kind") == "interval" and lap.get("step") is None else lap for lap in laps]
+    # Pausen mit winziger Minuszeit meldet Garmin als knapp 131.072 s (2^17, Zähler läuft rückwärts über) – das sind 0 s
+    laps = [{**lap, "duration": 0.0} if 131_000 < (lap.get("duration") or 0) < 131_072 else lap for lap in laps]
     total_seconds = sum(lap.get("duration") or 0 for lap in laps)
     step_seconds = sum(lap.get("duration") or 0 for lap in laps if lap.get("step") is not None)
     if total_seconds and step_seconds >= STEP_COVERAGE * total_seconds:

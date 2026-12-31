@@ -58,6 +58,7 @@ def test_copy_week_shifts_by_weekday_and_rejects_same_week():
     saved("2026-12-14", name="nächste Woche")
     res = services.copy_week(date(2026, 12, 9), date(2027, 1, 1))  # Mi → Woche ab Mo 28.12.
     assert sorted((w["date"], w["name"]) for w in res["workouts"]) == [("2026-12-28", "Mo"), ("2027-01-03", "So")]
+    assert {w["status"] for w in res["workouts"]} == {"planned"} and res["errors"] == []  # Vorlage war schon erledigt
     with pytest.raises(services.ServiceError, match="dieselbe Woche"):
         services.copy_week(date(2026, 12, 7), date(2026, 12, 13))
     with pytest.raises(services.ServiceError, match="nichts"):

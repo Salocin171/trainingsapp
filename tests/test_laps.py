@@ -51,7 +51,7 @@ def test_laps_of_the_same_step_are_merged_and_rated_against_the_plan():
 def test_ride_without_workout_on_the_device_is_cut_by_the_plan():
     plan = {"id": 3, "sport": "ride", "target": "power", "steps": [
         step("warmup", 2, 50, 60), repeat(2, step("interval", 3, 90, 95), step("recovery", 1, 50, 55))]}
-    t = list(range(0, 600, 5))
+    t = list(range(0, 900, 5))  # 10 min geplant, 15 min gefahren
     power = [150 if x < 120 else 280 if (x - 120) % 240 < 180 else 160 for x in t]
     stream = {"t": t, "power": power, "hr": [120 + p // 10 for p in power]}
     # nur die erste kurze Runde trägt einen Workout-Schritt – zu wenig, das Workout lief nicht auf der Uhr mit
@@ -63,6 +63,7 @@ def test_ride_without_workout_on_the_device_is_cut_by_the_plan():
     assert [s["power"] for s in intervals] == [280, 280] and [s["rep"] for s in intervals] == ["1/2", "2/2"]
     assert intervals[0]["target"] == {"type": "power", "low": 270, "high": 285} and intervals[0]["in_target"]
     assert res["intervals"][0]["in_target"] == 2
+    assert (res["segments"][-1]["kind"], res["segments"][-1]["duration"]) == ("extra", 295)  # der Rest gehört dazu
 
 
 def test_single_lap_is_cut_by_distance(monkeypatch):
@@ -79,16 +80,18 @@ def test_single_lap_is_cut_by_distance(monkeypatch):
     assert res["source"] == "splits" and [s["to"] for s in res["segments"]] == [1000, 2000, round(meters[-1])]
     assert [s["duration"] for s in res["segments"][:2]] == pytest.approx([300, 360], abs=0.2)
     assert [s["power"] for s in res["segments"]] == [400, 350, 350]
-    two = [lap(None, None, 450, 1300, 160)] * 2  # echte Runden gehen vor
-    assert laps.build({"id": "garmin:9", "sport": "run", "metrics": {}}, two, stream, None, RUN_SETTINGS)["source"] == "laps"
+    two = [lap("interval", None, 450, 1300, 160)] * 2  # echte Runden gehen vor; ohne Workout-Schritt sind es keine Intervalle
+    res = laps.build({"id": "garmin:9", "sport": "run", "metrics": {}}, two, stream, None, RUN_SETTINGS)
+    assert res["source"] == "laps" and [s["kind"] for s in res["segments"]] == [None, None]
 
 
 def test_swim_sets_of_equal_length_are_grouped():
     swim_laps = [lap(None, None, 90, 100, 130), lap("rest", None, 20, 0, 120), lap(None, None, 92, 100, 132),
-                 lap("rest", None, 20, 0, 121), lap(None, None, 400, 400, 140)]
+                 lap("rest", None, 131071.8, 0, 121), lap(None, None, 400, 400, 140)]  # Garmin: −0,2 s, als 36 h gemeldet
     res = laps.build({"id": "garmin:3", "sport": "swim", "metrics": {}}, swim_laps, None, None, RUN_SETTINGS)
     assert res["source"] == "laps" and [s.get("rep") for s in res["segments"]] == ["1/2", None, "2/2", None, None]
     assert res["intervals"][0]["count"] == 2 and res["intervals"][0]["avg_distance"] == 100
+    assert res["segments"][3]["duration"] == 0 and res["total"]["duration"] == 602
 
 
 def test_garmin_laps_and_stream_are_parsed():

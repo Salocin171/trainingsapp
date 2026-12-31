@@ -1,13 +1,12 @@
 """Mehr als Triathlon: Schwerpunkt-Sportart, Rudern, Wettkampfarten, Vorschläge abschaltbar, Aktivitäten ohne Garmin
 (FIT/GPX/TCX-Dateien, von Hand), intervals.icu-Zugang aus den Einstellungen."""
-import sqlite3
 import struct
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import activity_files, db, nutrition, periodization, plan_prompt, recommend, templates
+from app import activity_files, db, exercises, nutrition, periodization, plan_prompt, recommend, templates
 from app.main import app
 from app.sync import garmin, intervals
 from app.workouts import estimate_distance, estimate_tss
@@ -19,19 +18,6 @@ RUNNER = {**SETTINGS, "main_sport": "run", "race_type": "run_half", "goal_name":
 
 
 # --- Einstellungen und Datenbank ---------------------------------------------------------------------------------
-
-def test_heat_training_is_off_for_new_and_kept_for_old_databases(tmp_path):
-    db.set_db_path(tmp_path / "neu.db")
-    assert db.get_settings()["heat_training"] is False
-    db._initialized.clear()  # zweiter Start der App mit derselben (inzwischen alten) Datenbank
-    assert db.get_settings()["heat_training"] is False
-
-    old = tmp_path / "alt.db"
-    with sqlite3.connect(old) as conn:
-        conn.executescript(db.SCHEMA)
-    db.set_db_path(old)
-    assert db.get_settings()["heat_training"] is True
-
 
 def test_settings_accept_new_sports_and_race_types():
     client = TestClient(app)
@@ -105,9 +91,12 @@ def test_short_race_has_no_race_phase_fueling():
 
 
 def test_plan_prompt_fits_the_sport():
-    text = plan_prompt.build({**RUNNER, "weight": 65}, date(2027, 1, 4), 2, [])
+    settings = {**RUNNER, "weight": 65, "threshold_meta": {"threshold_pace": {"source": "test"}}}
+    text = plan_prompt.build(settings, date(2027, 1, 4), 2, [])
     assert "Lauftrainer" in text and "FTP" not in text and "CSS" not in text and "Zonen Laufen" in text
     assert "sport: run | strength | mobility" in text and "Koppel" not in text.split("## Regeln")[1]
+    assert ", ".join(exercises.COMMON) in text  # Kennungen der Übungen für die Uhr
+    assert "Schwelle Laufen 5:00/km · LTHR Laufen 170 (Standardwert, nicht gemessen)" in text  # nur Gemessenes gilt als Fakt
 
 
 # --- Aktivitäten ohne Garmin ----------------------------------------------------------------------------------------
@@ -290,12 +279,11 @@ def test_upload_and_manual_entry_via_api():
 
 
 def test_intervals_credentials_from_settings(monkeypatch):
-    monkeypatch.setattr(intervals.config, "INTERVALS_API_KEY", "")
-    monkeypatch.setattr(intervals.config, "INTERVALS_ATHLETE_ID", "")
     assert not intervals.is_connected({})
     assert intervals.is_connected({"intervals_api_key": "k", "intervals_athlete_id": "i1"})
     calls = []
     monkeypatch.setattr(intervals, "import_activities", lambda s, days: calls.append(s) or [])
+    monkeypatch.setattr(intervals, "import_profile", lambda s: {})
     client = TestClient(app)
     saved = client.post("/api/setup/intervals", json={"api_key": " k ", "athlete_id": "i1"}).json()
     assert saved["intervals_api_key"] == "k" and calls[0]["intervals_athlete_id"] == "i1"

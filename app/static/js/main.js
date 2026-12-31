@@ -57,17 +57,18 @@ async function main() {
   bindAccess();
   bindTour();
   onPage("kalender", (_, changed) => changed && updateCalendarSize());
+  const status = state.ready = refreshStatus().catch(() => {});
+  dataChanged();  // vor initNav, sonst lüde eine direkt geöffnete Analyse alles doppelt
   initNav();
   $("#btn-logout").onclick = withBusy($("#btn-logout"), async () => {
     await api("/api/logout", { method: "POST" });
     location.href = "/login";
   });
 
-  await refreshStatus().catch(() => {});
+  await status;
   let intro;  // einmalige Hinweise nach einem Update, nacheinander
   if (!state.settings.setup_done) openSetup();
   else intro = showNotice(openSettings).then(() => loaded).then(() => showTour()).then(askIllness).catch(() => {});
-  dataChanged();
   refreshFromGarmin().catch((e) => toast(e.message, 6000));
   // Beim Öffnen die letzten 14 Tage nachladen, damit Wochenstunden und Ziele aktuell sind
   importActivities(14).then(({ sources }) => sources.length && dataChanged()).catch((e) => toast(`Import: ${e.message}`, 6000))

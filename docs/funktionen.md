@@ -245,12 +245,15 @@ Laufen: Pace/km (steigungsbereinigt, falls vorhanden), Puls, Watt, Kadenz · Rad
 Schwimmen: Pace/100 m, SWOLF, Züge, Lage. Spalte **Puls passt?**: passt der Puls zur Watt- bzw. Tempozone (✓ oder „Z3
 statt Z2“) – erst ab 3 min, weil der Puls hinterherhinkt.
 
+Über der Tabelle zeigt ein Diagramm den **Ø Puls je Abschnitt**, mit Pausen, Ein- und Ausfahren: Breite = Dauer, Farbe =
+Pulszone nach deinen Schwellen (Schwimmen ohne Zonen). Abschnitte ohne Puls bleiben leer.
+
 - **Workout lief auf der Uhr**: Abschnitte = Workout-Schritte (Auto-Runden innerhalb eines Schritts werden
   zusammengefasst), jeder mit Ziel aus dem Plan; Intervalle und konstante Abschnitte werden grün/orange bewertet
   (2 % Spielraum, Pausen und Ein-/Auslaufen nicht; Pulsziele erst ab 3 min). Ziele in Watt mit der FTP vom Tag der
   Einheit.
 - **Rolle ohne Workout auf der Uhr** (z. B. Zwift): der Verlauf wird nach den geplanten Schrittdauern ab Start
-  geschnitten.
+  geschnitten; was länger dauert als der Plan, steht als „Danach“ am Ende.
 - **Nur eine Runde für die ganze Einheit** (typisch Triathlon): der Verlauf wird nach Strecke geschnitten, Laufen und
   Rudern je 1 km, Rad je 5 km, Schwimmen je 500 m (`laps.SPLIT_METERS`).
 - **Sonst** die Runden, wie aufgezeichnet; beim Schwimmen werden gleich lange Serien gruppiert (z. B. 6 × 100 m).
@@ -284,8 +287,7 @@ jünger sind als das FIT-Profil der App – ältere Uhren kennen sie evtl. noch 
 - **Was an Garmin geht** ([`app/exercises.py`](../app/exercises.py) `resolve`): die gespeicherte Kennung, wenn es
   sie im Katalog gibt; sonst (auch bei alten Zirkeln, die nur Namen speichern) ein eindeutiger Katalogname, dann die
   Suchmuster `PATTERNS` (z. B. „Wandsitz“ → `SQUAT/BODY_WEIGHT_WALL_SQUAT`); sonst nur die Notiz. Eine Kombination,
-  die es nicht gibt (z. B. eine Übung in der falschen Kategorie), geht nie an Garmin – `tests/test_exercises.py`
-  prüft das für Hunderte Katalog- und Freitext-Namen.
+  die es nicht gibt (z. B. eine Übung in der falschen Kategorie), geht nie an Garmin.
 - **Gewicht** steht auf der Uhr in der Notiz („Goblet-Kniebeuge · 16 kg“). Garmins Feld `weightValue` nutzt die App
   noch nicht: ob es Kilogramm oder Gramm erwartet, ist nicht verlässlich belegt.
 - **Warum es früher „komische“ Übungen gab**: Übungen ohne Treffer (z. B. „Bird Dog“ aus der Stabi-Vorlage) gingen
@@ -394,7 +396,7 @@ Für Laufen, Rad und Rudern aus den Verläufen der Einheiten:
 - **Effizienz**: Watt bzw. Tempo bei gleichem Puls (Referenzpuls) lockerer Einheiten mit 28-Tage-Trend. Der Filter
   nach NP/FTP greift nur mit gemessener FTP (sonst fielen bei einer falschen Standard-FTP alle Fahrten heraus).
 - **Kennzahlen** von Garmin: Trainingsstatus, VO2max, Endurance Score, Hitzeanpassung, Renn-Prognosen und FTP-Verlauf
-  (6 h zwischengespeichert).
+  (6 h zwischengespeichert; danach stehen erst die letzten Werte da, die neuen kommen nach).
 
 ### Intensität
 

@@ -99,6 +99,7 @@ def mac_calendars():
 
 
 # --- Import & Analyse ----------------------------------------------------------
+# „-> dict“ an großen Antworten: FastAPI schreibt das JSON dann direkt, ohne jeden Wert vorher einzeln umzuwandeln
 
 @router.post("/import/{source}")
 def import_data(source: str, days: int = 120):
@@ -142,7 +143,7 @@ def ftp_test_decide(activity_id: str, body: FtpTestDecisionIn):
 
 
 @router.get("/analysis")
-def get_analysis(refresh: bool = False):
+def get_analysis(refresh: bool | None = None) -> dict:
     """Efficiency Factor, Zonen, Leistungskurve (aus importierten Aktivitäten) und Garmin-Kennzahlen (gecacht)."""
     return services.analysis_data(refresh)
 
@@ -150,7 +151,7 @@ def get_analysis(refresh: bool = False):
 @router.get("/insights")
 def get_insights(period: str = "", first: Annotated[str, Query(pattern=DAY_OR_MONTH)] = "",
                  last: Annotated[str, Query(pattern=DAY_OR_MONTH)] = "", unit: str = "week", sports: str = "",
-                 year: Annotated[int | None, Query(ge=1990, le=2100)] = None, preload: int = 0):
+                 year: Annotated[int | None, Query(ge=1990, le=2100)] = None, preload: int = 0) -> dict:
     """Analyse-Seite: Zeitraum relativ (period: 1w, 4w, 3m, 6m, year, 12m) oder von/bis (first, last: Tag oder Monat),
     Auflösung (unit: day, week, month, quarter), Sportarten (Komma-Liste, leer = alle), Jahr der Heatmap, Vorbelastung in kJ."""
     if not period and not (first and last):

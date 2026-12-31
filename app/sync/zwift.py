@@ -107,7 +107,8 @@ def push(workout: dict, settings: dict) -> dict:
         raise RuntimeError("An Zwift gehen nur Rad-Workouts.")
     target = workouts_dir(settings.get("zwift_dir", "")) / _filename(workout)
     target.write_text(to_zwo(workout, settings), encoding="utf-8")
-    if (workout.get("sync") or {}).get("zwift", {}).get("path") != str(target):
+    old = (workout.get("sync") or {}).get("zwift", {}).get("path")
+    if old and Path(old).exists() and not target.samefile(old):  # „sweet spot“ und „Sweet Spot“ sind auf Mac/Windows eine Datei
         remove(workout)  # alte Datei erst weg, wenn die neue steht (bei gleichem Namen ist sie schon überschrieben)
     return {"path": str(target)}
 

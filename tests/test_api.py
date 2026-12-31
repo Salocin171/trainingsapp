@@ -1,5 +1,7 @@
 """HTTP-API gegen eine temporäre Datenbank (TestClient)."""
-from datetime import date
+import json
+import re
+from datetime import date, timedelta
 
 from app import db, templates
 from app.sync import garmin
@@ -54,14 +56,15 @@ def test_conflicts_api_apply(tmp_path):
     from app.main import app
 
     db.set_db_path(tmp_path / "conf.db")
-    db.save_settings({"goal_date": "2027-06-27"})
-    db.save_race({"name": "Marathon", "date": "2027-03-14", "priority": "B", "race_type": "run_marathon"})
-    hard = db.save_workout({"date": "2027-03-13", "status": "planned", **templates.build("threshold", "ride", 60)})
-    stabi = db.save_workout({"date": "2027-03-11", "status": "planned", **templates.build("stabi", "strength", 40)})
+    day = lambda i: (date.today() + timedelta(days=i)).isoformat()  # noqa: E731 – gesucht wird erst ab heute
+    db.save_settings({"goal_date": day(165)})
+    db.save_race({"name": "Marathon", "date": day(60), "priority": "B", "race_type": "run_marathon"})
+    hard = db.save_workout({"date": day(59), "status": "planned", **templates.build("threshold", "ride", 60)})
+    stabi = db.save_workout({"date": day(57), "status": "planned", **templates.build("stabi", "strength", 40)})
     client = TestClient(app)
     listed = client.get("/api/conflicts").json()
     assert {c["workout_id"] for c in listed} == {hard["id"], stabi["id"]}
-    cal = client.get("/api/calendar", params={"start": "2027-03-09", "end": "2027-03-15"}).json()
+    cal = client.get("/api/calendar", params={"start": day(55), "end": day(61)}).json()
     assert all(w["conflict"] for w in cal["workouts"])
     res = client.post("/api/conflicts/apply", json={"workout_ids": [hard["id"], stabi["id"]]}).json()
     assert len(res["applied"]) == 2 and not res["errors"]
@@ -231,3 +234,25 @@ def test_invalid_workout_input_is_422_not_500():
     ok = {"date": "2026-11-03", "sport": "ride", "steps": [{"kind": "steady", "duration": 600, "low": 70, "cadence": "85-95"}]}
     saved = client.post("/api/workouts", json=ok).json()
     assert db.get_workout(saved["workout"]["id"])["steps"][0]["cadence"] == [85, 95]
+
+
+def test_browser_keeps_scripts_until_they_change(tmp_path, monkeypatch):
+    """Alles ohne Stand in der Adresse prüft der Browser bei jedem Laden neu, sonst liefe nach einem Update altes neben neuem."""
+    from fastapi.testclient import TestClient
+    from app import config
+    from app.main import app
+
+    client = TestClient(app)
+
+    def address():
+        return json.loads(re.search(r'"importmap">(.*?)</script>', client.get("/").text)[1])["imports"]["/static/js/core.js"]
+    before = address()
+    assert "immutable" in client.get(before).headers["cache-control"]
+    assert not re.search(r'(src|href)="[^"]+[.](js|css)"', client.get("/").text)  # keine Datei ohne Stand
+    for path in ("/", "/?v=1", "/static/js/core.js", "/static/js/fehlt.js?v=1"):
+        assert client.get(path).headers["cache-control"] == "no-cache"
+    (tmp_path / "js").mkdir()
+    (tmp_path / "js" / "core.js").write_text("")
+    (tmp_path / "index.html").write_text("<head>")
+    monkeypatch.setattr(config, "STATIC_DIR", tmp_path)
+    assert address() != before

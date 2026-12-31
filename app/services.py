@@ -10,6 +10,8 @@ Services kennen kein HTTP. Erwartbare Fehler werfen sie als ServiceError (→ 40
 """
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import date, datetime, timedelta
 from threading import Lock
 
@@ -44,26 +46,37 @@ def connected(settings: dict | None = None) -> dict:
 
 # --- Workouts speichern, übertragen, löschen ---------------------------------
 
+def _on_devices(names, action) -> tuple[dict, dict]:
+    """action(Ziel) für alle Ziele gleichzeitig, gewartet wird nur auf das langsamste. Fehler pro Ziel sammeln statt
+    abzubrechen → ({Ziel: Ergebnis}, {Ziel: Fehler})."""
+    done, errors = {}, {}
+    with ThreadPoolExecutor() as pool:  # Kontext mitgeben: online steht darin der Nutzer
+        jobs = {name: pool.submit(copy_context().run, action, name) for name in dict.fromkeys(names)}
+    for name, job in jobs.items():
+        try:
+            done[name] = job.result()
+        except Exception as e:  # noqa: BLE001 – Fehlermeldung geht an die Oberfläche
+            errors[name] = str(e)
+    return done, errors
+
+
 def sync_workout(workout: dict, targets: list[str], settings: dict | None = None) -> dict:
-    """An die gewünschten Ziele senden. Fehler pro Ziel sammeln statt abzubrechen. Bei Krankheit wird nur gemerkt, wohin
-    das Workout soll (paused); update_devices holt es nach."""
+    """An die gewünschten Ziele senden. Bei Krankheit wird nur gemerkt, wohin das Workout soll (paused); update_devices
+    holt es nach."""
     if _current_illness():
         saved = db.save_workout({**workout, "paused": sorted({*(workout.get("paused") or []), *targets})})
         return {"workout": summarize(saved), "errors": {}, "warnings": [PAUSED]}
     settings = settings or db.get_settings()
-    sync = dict(workout.get("sync") or {})
-    errors = {}
-    for name in targets:
+
+    def push(name: str) -> dict:
         if not available(name):
-            errors[name] = "gibt es in der Online-Version nicht"
-            continue
-        try:
-            sync[name] = TARGETS[name].push(workout, settings)
-        except Exception as e:  # noqa: BLE001 – Fehlermeldung geht an die Oberfläche
-            errors[name] = str(e)
+            raise ServiceError("gibt es in der Online-Version nicht")
+        return TARGETS[name].push(workout, settings)
+
+    sent, errors = _on_devices(targets, push)
     waiting = [t for t in workout.get("paused") or [] if t not in targets or t in errors]
-    saved = db.save_workout({**{k: v for k, v in workout.items() if k != "paused"}, "sync": sync,
-                             **({"paused": waiting} if waiting else {})})
+    saved = db.save_workout({**{k: v for k, v in workout.items() if k != "paused"},
+                             "sync": {**(workout.get("sync") or {}), **sent}, **({"paused": waiting} if waiting else {})})
     return {"workout": summarize(saved), "errors": errors, **_sync_warnings(saved, targets, settings)}
 
 
@@ -117,12 +130,8 @@ def store_workout(data: dict, settings: dict | None = None, chosen: list[str] | 
 
 def remove_workout(workout: dict) -> dict:
     """Workout löschen, auch auf den Geräten. Liefert Fehler pro Ziel."""
-    errors = {}
-    for name in filter(available, workout.get("sync") or {}):  # online: alte Zwift-/Kalender-Einträge überspringen
-        try:
-            TARGETS[name].remove(workout)
-        except Exception as e:  # noqa: BLE001
-            errors[name] = str(e)
+    # online: alte Zwift-/Kalender-Einträge überspringen
+    _, errors = _on_devices(filter(available, workout.get("sync") or {}), lambda name: TARGETS[name].remove(workout))
     db.delete_workout(workout["id"])
     return errors
 
@@ -573,15 +582,12 @@ def _device_jobs() -> list[tuple[str, dict, dict | None]]:
 
 def _withdraw(workout: dict) -> tuple[dict, dict]:
     """Von allen Geräten nehmen und merken, wohin es wieder soll (paused) → (Workout, Fehler je Ziel)."""
-    sync, errors = {}, {}
-    for name, info in (workout.get("sync") or {}).items():
-        try:
-            if available(name):
-                TARGETS[name].remove(workout)
-        except Exception as e:  # noqa: BLE001 – beim nächsten Mal wieder versuchen
-            sync[name], errors[name] = info, str(e)
-    paused = sorted({*(workout.get("paused") or []), *(n for n in workout.get("sync") or {} if available(n))})
-    return {**workout, "sync": sync, "paused": paused}, errors
+    synced = workout.get("sync") or {}
+    reachable = [name for name in synced if available(name)]
+    _, errors = _on_devices(reachable, lambda name: TARGETS[name].remove(workout))
+    # was scheitert, bleibt in sync und kommt beim nächsten Mal wieder dran
+    return {**workout, "sync": {name: synced[name] for name in errors},
+            "paused": sorted({*(workout.get("paused") or []), *reachable})}, errors
 
 
 def update_devices(skip: int = 0) -> dict:
@@ -1159,20 +1165,24 @@ def setup_garmin(email: str, password: str, code: str) -> dict:
     return {**res, "profile": profile}
 
 
-def _garmin_metrics(today: date, refresh: bool) -> tuple[dict | None, str | None, str | None]:
-    """Garmin-Kennzahlen, 6 h zwischengespeichert → (Kennzahlen, Fehler, Abrufzeit)."""
+def _garmin_metrics(today: date, refresh: bool | None) -> tuple[dict | None, str | None, str | None, bool]:
+    """Garmin-Kennzahlen, 6 h zwischengespeichert → (Kennzahlen, Fehler, Abrufzeit, veraltet). refresh: True = neu abrufen,
+    None = nur veraltete, False = gar nicht (der Abruf dauert Sekunden, die Oberfläche holt ihn nach)."""
     cached = db.get_cache("garmin_metrics")
     if cached and not refresh and datetime.now() - datetime.fromisoformat(cached[0]) < GARMIN_METRICS_MAX_AGE:
-        return cached[1], None, cached[0]
+        return cached[1], None, cached[0], False
     if not TARGETS["garmin"].is_connected():
-        return None, None, None
+        return None, None, None, False
+    fetched_at, metrics = cached or (None, None)
+    if refresh is False:
+        return metrics, None, fetched_at, True
     try:
         metrics = TARGETS["garmin"].import_metrics(today)
     except Exception as e:  # noqa: BLE001
-        return (cached[1], str(e), cached[0]) if cached else (None, str(e), None)
+        return metrics, str(e), fetched_at, False
     fetched_at = datetime.now().isoformat(timespec="minutes")
     db.set_cache("garmin_metrics", fetched_at, metrics)
-    return metrics, None, fetched_at
+    return metrics, None, fetched_at, False
 
 
 # --- Zonenrechner ----------------------------------------------------------------
@@ -1387,13 +1397,13 @@ def _drifts(activities: list[dict]) -> dict:
     return out
 
 
-def analysis_data(refresh: bool) -> dict:
-    """Efficiency Factor, Zonen, Leistungskurve (aus importierten Aktivitäten) und Garmin-Kennzahlen,
-    dazu die Langzeit-Auswertungen (long_term)."""
+def analysis_data(refresh: bool | None) -> dict:
+    """Efficiency Factor, Zonen, Leistungskurve (aus importierten Aktivitäten) und Garmin-Kennzahlen (refresh: siehe
+    _garmin_metrics), dazu die Langzeit-Auswertungen (long_term)."""
     today = date.today()
     all_activities = db.list_activities("0000-01-01", today.isoformat())
     activities = [a for a in all_activities if a["date"] >= (today - timedelta(days=365)).isoformat()]
-    garmin_metrics, garmin_error, fetched_at = _garmin_metrics(today, refresh)
+    garmin_metrics, garmin_error, fetched_at, due = _garmin_metrics(today, refresh)
     settings = db.get_settings()
     ftp = settings["ftp"] or 0
     # FTP am Tag der Einheit (Garmin-Verlauf), heute = Einstellung
@@ -1408,6 +1418,6 @@ def analysis_data(refresh: bool) -> dict:
         "zones": analysis.zone_weeks(activities, today, volume.hard_ids(
             activities, db.list_workouts("0000-01-01", today.isoformat()), today, settings)),
         "power_curve": analysis.power_curve(activities, today, ftp),
-        "garmin": garmin_metrics, "garmin_at": fetched_at, "garmin_error": garmin_error,
+        "garmin": garmin_metrics, "garmin_at": fetched_at, "garmin_error": garmin_error, "garmin_due": due,
         **long_term(today, settings, all_activities),
     }

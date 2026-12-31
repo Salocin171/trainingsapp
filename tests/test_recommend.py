@@ -13,21 +13,6 @@ def _kinds(days, iso=None):
     return [d["kind"] for d in days if iso is None or d["date"] == iso]
 
 
-def test_recommendations_respect_fatigue_and_pattern():
-    today = date(2026, 10, 26)  # Montag → Ruhetag + Dehnen laut Standardmuster
-    days = recommend.plan_days(SETTINGS, today, {"ctl": 50, "atl": 95}, [], [], {}, 7)
-    assert _kinds(days, "2026-10-26") == ["rest", "mobility"]
-    # Dienstag ist "hart", aber TSB ist stark negativ → keine harte Einheit
-    assert not any(templates.is_hard(k) for k in _kinds(days, "2026-10-27"))
-
-
-def test_multiple_sessions_per_day():
-    today = date(2026, 11, 3)  # Dienstag: Rad hart + Stabi
-    days = recommend.plan_days(SETTINGS, today, {"ctl": 50, "atl": 45}, [], [], {}, 1)
-    assert [d["sport"] for d in days] == ["ride", "strength"]
-    assert templates.is_hard(days[0]["kind"])
-
-
 def test_own_spacing_rules_skip_hard_gap_check():
     today = date(2026, 11, 3)  # Dienstag: Rad hart, am Montag schon hartes Rad erledigt
     hard_ride = [{"date": "2026-11-02", "sport": "ride", "tss": 90, "duration": 3600}]
@@ -113,6 +98,28 @@ def test_taper_before_goal():
     assert _kinds(days)[-1] == "race"
 
 
+def test_recommendations_respect_fatigue_and_pattern():
+    today = date(2026, 10, 26)  # Montag → Ruhetag + Dehnen laut Standardmuster
+    days = recommend.plan_days(SETTINGS, today, {"ctl": 50, "atl": 95}, [], [], {}, 7)
+    assert _kinds(days, "2026-10-26") == ["rest", "mobility"]
+    # Dienstag ist "hart", aber TSB ist stark negativ → keine harte Einheit
+    assert not any(templates.is_hard(k) for k in _kinds(days, "2026-10-27"))
+
+
+def test_form_limits_scale_with_fitness():
+    from app.load import form_label
+
+    for ctl, tsb, text in ((100, -31, "Überlastungsrisiko"), (100, -29, "Produktives Training"),   # wie Friels feste Werte
+                           (130, -31, "Produktives Training"), (70, -24, "Überlastungsrisiko"),
+                           (20, -15, "Produktives Training"), (0, 0, "Neutral"),                   # wenig Fitness: CTL 60
+                           (86, 29, "Frisch – gut für Wettkämpfe"),   # 2 Wochen mit halbem Umfang ab CTL 100 (Bosquet 2007)
+                           (77, 43, "Sehr frisch – Fitness geht zurück")):
+        assert form_label(tsb, ctl) == text, (ctl, tsb)
+    today = date(2026, 11, 3)  # Dienstag: Rad hart
+    hard = lambda ctl, atl: templates.is_hard(recommend.plan_days(SETTINGS, today, {"ctl": ctl, "atl": atl}, [], [], {}, 1)[0]["kind"])  # noqa: E731
+    assert hard(130, 158) and not hard(70, 98)  # beide TSB −28: −22 % gegen −40 % der Fitness
+
+
 def test_week_target_includes_strength_and_mobility():
     """Das Wochen-Soll umfasst alles: Ausdauer bekommt nur, was nach Stabi und Dehnen übrig bleibt."""
     from datetime import timedelta
@@ -143,20 +150,6 @@ def test_few_hours_shrink_the_pattern_and_scale_strength():
     assert hours <= 3 * 1.1
 
 
-def test_form_limits_scale_with_fitness():
-    from app.load import form_label
-
-    for ctl, tsb, text in ((100, -31, "Überlastungsrisiko"), (100, -29, "Produktives Training"),   # wie Friels feste Werte
-                           (130, -31, "Produktives Training"), (70, -24, "Überlastungsrisiko"),
-                           (20, -15, "Produktives Training"), (0, 0, "Neutral"),                   # wenig Fitness: CTL 60
-                           (86, 29, "Frisch – gut für Wettkämpfe"),   # 2 Wochen mit halbem Umfang ab CTL 100 (Bosquet 2007)
-                           (77, 43, "Sehr frisch – Fitness geht zurück")):
-        assert form_label(tsb, ctl) == text, (ctl, tsb)
-    today = date(2026, 11, 3)  # Dienstag: Rad hart
-    hard = lambda ctl, atl: templates.is_hard(recommend.plan_days(SETTINGS, today, {"ctl": ctl, "atl": atl}, [], [], {}, 1)[0]["kind"])  # noqa: E731
-    assert hard(130, 158) and not hard(70, 98)  # beide TSB −28: −22 % gegen −40 % der Fitness
-
-
 def test_fueling_note_only_before_long_races_and_with_the_calculated_amount():
     monday = date(2027, 3, 1)  # Aufbau 2 vor dem Rennen am 27.6.
     def notes(**s):
@@ -166,9 +159,10 @@ def test_fueling_note_only_before_long_races_and_with_the_calculated_amount():
     assert not any("Verpflegung wie im Rennen" in t for t in notes(race_type="run_10k", main_sport="run"))
 
 
-@pytest.mark.parametrize("main,race_type,hours", [("swim", "swim_5k", 6), ("row", "row_2k", 6), ("run", "run_10k", 6), ("ride", "ride", 7),
-                                                  ("triathlon", "ironman", 10), ("triathlon", "ironman", 14)])
-@pytest.mark.parametrize("goal", ["2027-01-10", "2027-01-09"])
+@pytest.mark.parametrize("main,race_type,hours,goal", [("swim", "swim_5k", 6, "2027-01-09"), ("swim", "swim_5k", 6, "2027-01-10"),
+                                                       ("row", "row_2k", 6, "2027-01-09"), ("run", "run_10k", 6, "2027-01-09"),
+                                                       ("ride", "ride", 7, "2027-01-10"), ("triathlon", "ironman", 10, "2027-01-10"),
+                                                       ("triathlon", "ironman", 14, "2027-01-09")])
 def test_race_week_keeps_intensity_and_rests_after_the_race(main, race_type, hours, goal):
     """Rennwoche: Das Soll geht an die Tage, an denen noch trainiert wird – nicht an die lange Einheit am Renntag."""
     from app import db

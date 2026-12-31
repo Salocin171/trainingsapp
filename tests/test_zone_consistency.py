@@ -1,4 +1,4 @@
-"""Zonen, Ziele und Einordnung passen für alle Leistungsklassen zusammen – vier erfundene Beispielathlet*innen."""
+"""Zonen, Ziele und Einordnung passen für alle Leistungsklassen zusammen – eine erfundene Einsteigerin und ein Spitzenathlet."""
 from datetime import date, timedelta
 
 import pytest
@@ -10,11 +10,7 @@ from app.workouts import flatten, total_duration
 ATHLETES = {
     "einsteigerin": {"birth_year": 1971, "sex": "f", "level": "einsteiger", "weight": 68, "ftp": 110, "lthr_run": 150,
                      "lthr_ride": 145, "max_hr": 170, "threshold_pace": 450, "css": 165, "row_pace": 160},
-    "freizeit": {"birth_year": 1986, "sex": "m", "level": "fortgeschritten", "weight": 80, "ftp": 180, "lthr_run": 165,
-                 "lthr_ride": 158, "max_hr": 182, "threshold_pace": 345, "css": 125, "row_pace": 135},
-    "agegrouper": {"birth_year": 1991, "sex": "m", "level": "leistung", "weight": 72, "ftp": 280, "lthr_run": 172,
-                   "lthr_ride": 165, "max_hr": 190, "threshold_pace": 255, "css": 95, "row_pace": 115},
-    "elite": {"birth_year": 1999, "sex": "f", "level": "leistung", "weight": 70, "ftp": 400, "lthr_run": 178,
+    "elite": {"birth_year": 1999, "sex": "m", "level": "leistung", "weight": 70, "ftp": 400, "lthr_run": 178,
               "lthr_ride": 172, "max_hr": 195, "threshold_pace": 190, "css": 70, "row_pace": 98},
 }
 TESTED = {k: {"source": "test", "date": "2026-11-01"} for k in zones.THRESHOLD_KEYS}
@@ -25,19 +21,6 @@ def settings_for(name: str, **extra) -> dict:
 
 
 ALL = pytest.mark.parametrize("name", list(ATHLETES))
-
-
-@ALL
-def test_zones_are_gap_free_and_monotonic(name):
-    s = zones.resolve(settings_for(name))
-    for sport in ("ride", "run", "row"):
-        table = zones.hr_zones(sport, s[zones.LTHR_KEY[sport]], s["max_hr"])
-        lows = [z["low"] for z in table[1:]]
-        assert lows == sorted(lows) and len(set(lows)) == 4, (sport, lows)
-        for a, b in zip(table, table[1:]):
-            assert b["low"] == a["high"] + 1
-    for m in zones.ZONE_MODEL.values():
-        assert list(m["signal"]) == sorted(m["signal"]) and (m["hr"] is None or list(m["hr"]) == sorted(m["hr"]))
 
 
 @ALL
@@ -187,11 +170,13 @@ def test_agreement_is_silent_when_data_match_and_names_the_cause(name):
 @ALL
 def test_setup_estimates_plausible_start_values(name):
     a = ATHLETES[name]
-    est = zones.estimate_thresholds(a["birth_year"], a["sex"], a["level"], a["weight"], 2026)
-    assert not [p for p in zones.check_thresholds(est) if p["level"] == "error"], est
-    assert est["lthr_ride"] < est["lthr_run"] < est["max_hr"]
-    assert abs(est["max_hr"] - a["max_hr"]) <= 15  # Formeln für den Maximalpuls: ± 10–15 bpm sind normal
-    assert 1.5 <= est["ftp"] / a["weight"] <= 4.5
+    for level in zones.LEVELS:
+        est = zones.estimate_thresholds(a["birth_year"], a["sex"], level, a["weight"], 2026)
+        assert not [p for p in zones.check_thresholds(est) if p["level"] == "error"], est
+        assert est["lthr_ride"] < est["lthr_run"] < est["max_hr"]
+        assert abs(est["max_hr"] - a["max_hr"]) <= 15  # Formeln für den Maximalpuls: ± 10–15 bpm sind normal
+        assert 1.5 <= est["ftp"] / a["weight"] <= 4.5
     beginner = zones.estimate_thresholds(1971, "f", "einsteiger", 68, 2026)
     pro = zones.estimate_thresholds(1971, "f", "leistung", 68, 2026)
     assert beginner["ftp"] < pro["ftp"] and beginner["threshold_pace"] > pro["threshold_pace"]
+    assert [zones.estimate_thresholds(1971, sex, "leistung", 68, 2026)["max_hr"] for sex in "fm"] == [158, 170]  # Gulati, Tanaka

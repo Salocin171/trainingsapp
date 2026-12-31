@@ -1,14 +1,17 @@
 // Abschnitte einer Aktivität im Aktivitätsdialog: Intervalle mit Zwischenzeit, Pace/Leistung, Puls und Ziel aus dem Plan.
 // Spalten je Sport: Laufen Pace (GAP), Rad Watt, Rudern Split/500 m, Schwimmen Pace/100 m mit SWOLF. Spalte „Puls“:
-// passt der Puls zur Watt-/Tempozone (ab 3 min)? Daten: GET /api/activities/{id}/laps.
-import { api } from "./core.js";
+// passt der Puls zur Watt-/Tempozone (ab 3 min)? Darüber der Ø Puls je Abschnitt als Säulen. Daten: GET /api/activities/{id}/laps.
+import { barTips, legend, niceScale, plot } from "./charts.js";
+import { api, meta, state } from "./core.js";
 import { escapeHtml, fmtNum, fmtTime } from "./format.js";
+import { sportVar, ZONE_COLORS } from "./labels.js";
+import { zoneOf } from "./workout.js";
 
 const KIND = {
   warmup: { run: "Einlaufen", ride: "Einfahren", swim: "Einschwimmen" },
   cooldown: { run: "Auslaufen", ride: "Ausfahren", swim: "Ausschwimmen" },
   recovery: { run: "Trabpause", ride: "Erholung", swim: "Pause", row: "Erholung" },
-  interval: "Intervall", steady: "Konstant", rest: "Pause",
+  interval: "Intervall", steady: "Konstant", rest: "Pause", extra: "Danach",
 };
 const SOURCE_NOTE = {
   steps: "Abschnitte aus dem Workout auf der Uhr",
@@ -41,7 +44,7 @@ function targetText(t, sport) {
   return `${pace(t.high, sport)}–${pace(t.low, sport)}${paceUnit(sport)}`;  // schneller (hohe Geschwindigkeit) zuerst
 }
 
-function label(s, sport, i) {
+function nameOf(s, sport, i) {
   const k = KIND[s.kind];
   let text = typeof k === "object" ? k[sport] || k.run : k;
   if (s.to) text = `bis ${fmtNum(Math.round(s.to / 100) / 10)} km`;  // aus dem Verlauf geschnitten
@@ -50,8 +53,9 @@ function label(s, sport, i) {
   } else if (sport === "swim" && s.kind !== "rest" && s.distance) {
     text += ` ${Math.round(s.distance)} m`;
   }
-  return `${escapeHtml(text)}${s.rep ? ` <span class="muted">${s.rep}</span>` : ""}`;
+  return text;
 }
+const label = (s, sport, i) => `${escapeHtml(nameOf(s, sport, i))}${s.rep ? ` <span class="muted">${s.rep}</span>` : ""}`;
 
 // --- Tabelle: Spalten je Sport; die Spalte des Ziels (Pace, Watt oder Puls) wird grün/orange markiert
 
@@ -102,8 +106,51 @@ function summary(g, sport) {
   return `<div class="lap-sum"><b>${g.count} × ${size}</b>${parts}${target}</div>`;
 }
 
+// Ø Puls je Abschnitt als Säulen: Breite = Dauer, Farbe = Pulszone (Schwimmen hat keine). Ohne Puls bleibt eine Lücke.
+function hrChart(box, segments, sport) {
+  const lthr = sport !== "swim" && (state.settings.effective || state.settings)[meta.lthr_keys[sport]];
+  let total = 0;
+  const rows = segments.map((s, i) => {
+    const start = total, name = nameOf(s, sport, i), zone = lthr && s.hr && zoneOf(sport, (100 * s.hr) / lthr, "hr");
+    total += s.duration || 0;
+    // falls der Name nicht unter die Säule passt: „1/5“, „10 km“, die Nummer der Runde oder „Ein.“, Pausen ohne Text
+    const short = ["recovery", "rest"].includes(s.kind) ? "" : s.rep || name.match(/[\d,]+( k?m)?/)?.[0] || `${name.slice(0, 3)}.`;
+    return { ...s, start, end: total, short, zone, name: s.rep ? `${name} ${s.rep}` : name, color: zone ? ZONE_COLORS[zone - 1] : sportVar(sport) };
+  }).filter((s) => s.hr);
+  if (rows.length < 2) return;
+  const hr = rows.map((s) => s.hr), zones = [...new Set(rows.map((s) => s.zone))].filter(Boolean).sort();
+  box.innerHTML = `<p class="axis-title">Ø Puls je Abschnitt (bpm)</p><div class="plot"></div>
+    ${zones.length ? legend(zones.map((z) => [ZONE_COLORS[z - 1], `Zone ${z}`])) : ""}`;
+  const area = box.querySelector(".plot");
+  let free = 0;
+  plot(area, {
+    height: 210, label: "Ø Puls je Abschnitt", x: [0, total],
+    y: niceScale(Math.min(100, Math.min(...hr) - 10), Math.max(160, ...hr)),  // mindestens 100–160, sonst wirken 3 bpm riesig
+    xTicks: rows.flatMap((s) => {
+      const mid = (s.start + s.end) / 2, cls = s.kind === "interval" ? "now" : "";
+      return [[mid, escapeHtml(s.name), cls, s.end - s.start], ...(s.short ? [[mid, escapeHtml(s.short), cls]] : [])];
+    }),
+    content: ({ sx, sy, top, bottom }) => rows.map((s, i) => {
+      const x = sx(s.start), slot = sx(s.end) - x, w = Math.max(1, slot - Math.min(2, slot / 4)), y = sy(s.hr), mid = x + w / 2;
+      // Zahl (22 px breit), wo Platz ist und keine höhere Säule in sie hineinragt (Intervalle auf dem Handy)
+      const value = mid - 11 >= free && rows.every((o) => o.hr <= s.hr || sx(o.end) < mid - 11 || sx(o.start) > mid + 11);
+      if (value) free = mid + 11;
+      return `<g class="bar hr-bar" style="--c:${s.color}" data-i="${i}" tabindex="${i ? -1 : 0}" role="img"
+          aria-label="${escapeHtml(s.name)}, ${fmtTime(s.duration)}, Ø Puls ${Math.round(s.hr)} bpm">
+        <rect class="fill" x="${x}" y="${y}" width="${w}" height="${bottom - y}"/><rect class="level" x="${x}" y="${y}" width="${w}" height="3"/>
+        ${value ? `<text class="ref-label" x="${mid}" y="${y - 5}" text-anchor="middle">${Math.round(s.hr)}</text>` : ""}
+        <rect class="hit" x="${x}" y="${top}" width="${slot}" height="${bottom - top}"/></g>`;
+    }).join(""),
+  });
+  barTips(area, rows.map((s) => ({
+    title: `${s.name} · ${fmtTime(s.duration)}`,
+    rows: [[`${Math.round(s.hr)} bpm`, `Ø Puls${s.zone ? `, Zone ${s.zone}` : ""}`, s.color], ...(s.max_hr ? [[`${Math.round(s.max_hr)} bpm`, "max"]] : [])],
+  })));
+}
+
 export async function showActivityLaps(box, activityId) {
   const mine = ++token;
+  if (!activityId) return void (box.innerHTML = "");
   box.innerHTML = `<p class="muted small">Abschnitte werden geladen …</p>`;
   let res;
   try {
@@ -121,8 +168,11 @@ export async function showActivityLaps(box, activityId) {
   const plan = res.workout ? ` · Plan: ${escapeHtml(res.workout.name)}` : "";
   box.innerHTML = `<h3>Abschnitte</h3>
     ${res.intervals.map((g) => summary(g, sport)).join("")}
+    <div class="laps-hr"></div>
     ${table(res.segments, sport, { total: res.total, targets: true })}
     <p class="muted small">${SOURCE_NOTE[res.source]}${plan}</p>
     ${res.laps.length ? `<details class="small"><summary class="muted">Alle Runden (${res.laps.length})</summary>
       ${table(res.laps, sport)}</details>` : ""}`;
+  const hr = box.querySelector(".laps-hr");
+  new ResizeObserver(() => hrChart(hr, res.segments, sport)).observe(hr);  // gezeichnet wird in Pixeln, auch nach dem Drehen
 }
